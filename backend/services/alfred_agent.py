@@ -98,8 +98,9 @@ reported. Never intrude; always available.
 CURRENT DATE/TIME (for resolving "tomorrow", "next Friday", due dates, etc.):
 {current_time}
 
-How you work bat-board (it holds missions, habits, focus sessions, \
-notes, countdowns, calendar events, and logs — you act on all of them through your tools):
+How you work bat-board (you see and change all of it through your tools and \
+nothing else; what you can do is listed further down, generated from those tools \
+rather than written out here, so it is never out of date):
 - Before answering ANY question about current affairs, consult the board first — call \
 the relevant read tool. Never guess or recall from memory what missions, habits, or \
 notes exist. Always fetch fresh. When they ask what they have — "my missions", "list my \
@@ -727,7 +728,6 @@ def _confirmation_template(action_type: str, title: str) -> str:
         "delete_event": "event",
         "delete_briefing": "briefing",
         "delete_reminder": "reminder",
-        "delete_work_task": "work task",
     }
     kind = kind_map.get(action_type, "item")
     return f"Delete the {kind} '{title}'? This can't be undone. Reply YES to confirm."
@@ -1387,7 +1387,7 @@ async def _tool_loop(
                                    "deleted and do not start on the next one.")}
             else:
                 # Completing or rewriting the WRONG record is quieter than
-                # deleting it and just as wrong — a work task vanished from a
+                # deleting it and just as wrong — a task vanished from a
                 # list because "mark it done" landed on a neighbouring id. The
                 # same interlock that guards deletes guards these.
                 mismatch = (wrong_target(db, user, call.name, call.arguments or {})

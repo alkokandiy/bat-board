@@ -73,8 +73,9 @@ Never run a dev server to "check" something; run the tests.
    either: the adherence figure already says how it is going, and pricing the
    points by it made the number argue with the person. `best_streak` must
    never be reset.
-5. **Money earns no Bat Points.** The same boundary as the work track, for a
-   sharper reason: paying for logging rewards logging over accuracy, and paying
+5. **Money earns no Bat Points.** A track that is not the person earns none,
+   and money has a sharper reason still: paying for logging rewards logging
+   over accuracy, and paying
    for spending or saving gamifies money. `points` and `bat_level` are written
    in exactly three services — mission, habit, focus. Finance is not a fourth,
    and a test asserts it. Finance is also switchable off per user —

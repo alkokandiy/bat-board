@@ -6,7 +6,7 @@ import React from 'react';
  * the screens read as assembled rather than designed.
  *
  * `tone` follows the same colour roles as everything else: self for the one
- * action a screen wants, work for the corporate track, ghost for everything
+ * action a screen wants, work for the cool accent, ghost for everything
  * secondary, danger for destruction.
  */
 const TONES = {

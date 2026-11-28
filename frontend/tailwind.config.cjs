@@ -39,7 +39,7 @@ module.exports = {
         },
         signal: {
           self: '#FFD700',      // the person: points, level, primary action
-          work: '#38bdf8',      // the corporate track — never yellow
+          work: '#38bdf8',      // the cool accent: habits, cues, medium — never yellow
           late: '#f87171',      // overdue, broken
           warn: '#fbbf24',      // at risk
           good: '#4ade80',      // done, kept

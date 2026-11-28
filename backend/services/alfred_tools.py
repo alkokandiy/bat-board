@@ -756,8 +756,8 @@ def tools_for(db: Session, current_user: models.BatAccount) -> list:
     """The tool list this user should see.
 
     Kept as a function rather than exposing ALL_TOOLS directly: it is the one
-    place a per-user filter belongs, and the work track proved such a filter
-    is eventually wanted.
+    place a per-user filter belongs, and a track that can be switched off per
+    user — finance is one — eventually wants exactly that.
     """
     return ALL_TOOLS
 
