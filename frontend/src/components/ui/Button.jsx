@@ -6,12 +6,12 @@ import React from 'react';
  * the screens read as assembled rather than designed.
  *
  * `tone` follows the same colour roles as everything else: self for the one
- * action a screen wants, work for the cool accent, ghost for everything
+ * action a screen wants, steady for habits and the ordinary middle, ghost for everything
  * secondary, danger for destruction.
  */
 const TONES = {
   self: 'bg-signal-self text-bat-bg hover:brightness-110 shadow-tile',
-  work: 'bg-signal-work text-bat-bg hover:brightness-110 shadow-tile',
+  steady: 'bg-signal-steady text-bat-bg hover:brightness-110 shadow-tile',
   ghost: 'bg-bat-raised text-ink-muted ring-1 ring-bat-line hover:text-ink hover:ring-bat-line-strong',
   danger: 'bg-transparent text-signal-late ring-1 ring-signal-late/40 hover:bg-signal-late/10 hover:ring-signal-late/70',
 };

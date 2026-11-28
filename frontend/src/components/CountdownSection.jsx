@@ -14,7 +14,7 @@ const MIGRATED_FLAG = 'bat_countdown_migrated';
 // rendering with no colour at all.
 const TONES = {
   self: 'text-signal-self',
-  work: 'text-signal-work',
+  steady: 'text-signal-steady',
   warn: 'text-signal-warn',
   late: 'text-signal-late',
 };
@@ -166,7 +166,7 @@ export default function CountdownSection() {
   const defaults = useMemo(() => {
     const d = new Date(now);
     return [
-      { label: 'End of week', target: endOfWeek(d).toISOString(), tone: 'work' },
+      { label: 'End of week', target: endOfWeek(d).toISOString(), tone: 'steady' },
       { label: 'End of month', target: new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999).toISOString(), tone: 'warn' },
       { label: 'End of year', target: new Date(d.getFullYear(), 11, 31, 23, 59, 59, 999).toISOString(), tone: 'late' },
     ];

@@ -147,7 +147,7 @@ function parseSubtasks(val) {
 // `text-${tone}-400` are purged and rendered colourless).
 const PRIORITY_CHIP = {
   low: 'text-ink-faint ring-bat-line',
-  medium: 'text-signal-work ring-signal-work/30',
+  medium: 'text-signal-steady ring-signal-steady/30',
   high: 'text-signal-warn ring-signal-warn/30',
   critical: 'text-signal-late ring-signal-late/40',
 };

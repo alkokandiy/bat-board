@@ -112,7 +112,7 @@ function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, o
             {/* A rest they chose is not a day they failed, and the row has to
                 say so — otherwise it reads as outstanding all day. */}
             {resting && (
-              <span className="inline-flex items-center gap-1 text-[9px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded-chip ring-1 ring-bat-line text-signal-work">
+              <span className="inline-flex items-center gap-1 text-[9px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded-chip ring-1 ring-bat-line text-signal-steady">
                 <Moon size={9} /> Resting today
               </span>
             )}
@@ -121,7 +121,7 @@ function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, o
           {/* The cue is the strongest lever there is, so it reads as the
               instruction rather than as a grey afterthought. */}
           {habit.cue && (
-            <p className="text-[11px] text-signal-work/80 mt-1">{habit.cue}</p>
+            <p className="text-[11px] text-signal-steady/80 mt-1">{habit.cue}</p>
           )}
           {/* The floor, not a lesser option: doing this still fires the cue
               and closes the reward, which is the loop being built. */}

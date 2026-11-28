@@ -15,7 +15,7 @@ import React from 'react';
  */
 const TONES = {
   self: { text: 'text-signal-self', rail: 'bg-signal-self', glow: 'shadow-glow-self' },
-  work: { text: 'text-signal-work', rail: 'bg-signal-work', glow: 'shadow-glow-work' },
+  steady: { text: 'text-signal-steady', rail: 'bg-signal-steady', glow: 'shadow-glow-steady' },
   late: { text: 'text-signal-late', rail: 'bg-signal-late', glow: '' },
   warn: { text: 'text-signal-warn', rail: 'bg-signal-warn', glow: '' },
   good: { text: 'text-signal-good', rail: 'bg-signal-good', glow: '' },

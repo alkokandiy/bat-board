@@ -15,7 +15,7 @@ const fmtDuration = (minutes) => {
 // deliberately quiet: a day should read as its shape first, its labels second.
 const TYPE_STYLES = {
   mission: 'bg-signal-self',
-  habit: 'bg-signal-work/55',
+  habit: 'bg-signal-steady/55',
   work: 'bg-signal-good/45',
   none: 'bg-bat-line-strong/70 opacity-60',
 };

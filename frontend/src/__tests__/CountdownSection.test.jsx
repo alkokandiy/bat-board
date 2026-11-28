@@ -63,7 +63,7 @@ describe('the default tiles', () => {
     for (const label of ['End of week', 'End of month', 'End of year']) {
       const el = screen.getByText(label);
       expect(el.className).not.toMatch(/text-\$\{/);
-      expect(el.className).toMatch(/text-signal-(self|work|warn|late)/);
+      expect(el.className).toMatch(/text-signal-(self|steady|warn|late)/);
     }
   });
 });
