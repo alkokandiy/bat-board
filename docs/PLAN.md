@@ -1,7 +1,7 @@
 # bat-board — the plan
 
 **One document, one numbering.** Every phase this project has had lives
-here, 0 to 36, with its status. The reasoning behind phases 0–7 is in
+here, 0 to 38, with its status. The reasoning behind phases 0–7 is in
 `BEHAVIOUR_PLAN.md`; the reasoning behind 8–25 is below.
 
 Absorbed `ROADMAP.md` on 2026-11-15. That file carried a *second* phase
@@ -49,8 +49,61 @@ document you had open. Its content is at the end of this file under
 | 35 | Before you commit to it | open |
 | 36 | Alfred's financial register | open |
 | 37 | Alfred reads a receipt | open |
+| 38 | What Alfred cannot operate yet | open |
 
-**17 done, 14 open, 8 dropped.**
+**17 done, 15 open, 8 dropped.**
+
+---
+
+## The queue
+
+**One thing at a time, in this order.** Agreed with the owner 2026-11-28.
+Every open item is below as a single buildable step, so "what is next" is
+never a judgement call made twice. Fifteen open phases, twenty steps — phase
+38 splits into six.
+
+The order follows three rules, and deviates from none of them for taste:
+a gap that makes the app *wrong* outranks a gap that makes it *smaller*;
+nothing is built on a surface whose data is not yet true; and the dependency
+chains below are hard, not preferences.
+
+| # | Step | Why here |
+|---|---|---|
+| 1 | **38a** — every field he can write, he can read | Alfred writes `notes`, `location` and `subtasks` and cannot read any of them back. Not a missing feature, a wrong answer: he will deny knowing a checklist he wrote himself |
+| 2 | **38f** — the work-track drift | One dead mapping and one stale sentence, in the same two files 38a opens. Cheap now, archaeology later |
+| 3 | **38b** — the record behind a habit | Rule 4's own subject. He reasons about adherence from a streak number while the record sits behind an endpoint he cannot call |
+| 4 | **38c** — the day and the year | Four reads over services that already exist. "What did I actually do yesterday" is the question the app is for |
+| 5 | **38e** — what he is working with | He sets up briefings that only arrive over Telegram and cannot tell whether Telegram is linked. One read ends a class of confident wrong answers |
+| 6 | **38d** — sections he can see, lists he can tidy | The last of the Alfred reads, and the only one with a write worth gating |
+| 7 | **27** — Alfred can log it | Takes the queue-jump the finance order already permits. It is the phase that decides whether the ledger gets *used*, and 37 cannot start without it |
+| 8 | **28** — bringing the history in | Nothing downstream is true until the real months are loaded. Every report and budget before this is a demo |
+| 9 | **31** — where the money went | First surface worth building, because 28 just made it honest |
+| 10 | **20** — attachments | **Gated on the backups answer** (see below), not on code |
+| 11 | **37** — Alfred reads a receipt | Needs 20 for somewhere to keep the image and 27 for the tools to write the row. Riskiest thing in the project; it proposes and never posts |
+| 12 | **29** — budgets, and the month that starts on payday | Spend against a budget needs spend worth measuring, which is 28 and 31 |
+| 13 | **30** — the predictable half, posted for you | Removes the other half of the logging friction 27 started on |
+| 14 | **32** — what the next months look like | Gates 33 and 35; both are arithmetic on this projection |
+| 15 | **33** — things you are saving for | The car and the wedding, once there is a surplus figure to divide |
+| 16 | **34** — cards, loans, and what you actually owe | Makes net worth a real number rather than a cheerful one |
+| 17 | **35** — before you commit to it | What-if over a projection that must already exist |
+| 18 | **36** — Alfred's financial register | Last by design: the folklore block has to reason about everything above it |
+| 19 | **24** — quantified habit goals | An addition to `minimum_viable`, not a fix to it. Waits because nothing waits on it |
+| 20 | **21** — themes | Pure surface, the largest single piece of work here, and the only one that changes nothing a user can act on. Last for exactly that reason |
+
+**The one thing in this queue that is not mine to start.** Step 10 needs a
+decision before a line of it is written: Railway backs up Postgres, and a file
+volume is a separate story that must be confirmed *before* it holds the only
+copy of anything. A receipt the owner cannot get back is worse than no
+attachment feature. If the answer is slow in coming, 29 and 30 move up and 20
+and 37 wait — the chain tolerates that; nothing else does.
+
+**What this order does not do.** It does not reorder the finance track to put
+the enjoyable phases first. 31 and 37 are the two that would demo well, and
+both sit behind the import and the volume decision that make them true. It
+also does not promise all twenty. Ten of the fifteen open phases were written
+in one week; the owner has dropped nine phases after reading them back, which
+is the system working. Any step here may be dropped the same way, and dropping
+one costs nothing to the steps around it except where a dependency is named.
 
 ---
 
@@ -777,6 +830,12 @@ number.
 
 ### Order worth building it in
 
+**Superseded by *The queue* at the top of this file, which carries the whole
+order across every track.** Nothing below changed — the finance phases keep
+exactly this sequence inside it; the queue only says where the Alfred and
+surface work falls around them, and takes the queue-jump this section already
+allowed for 27.
+
 26 is done. The owner confirmed the order on 2026-11-21:
 **28 (import) → 31 (Stats) → 20 (receipts) → 29 (budgets)**, with 27 free to
 jump the queue if logging by chat is wanted before logging by form.
@@ -785,6 +844,139 @@ jump the queue if logging by chat is wanted before logging by form.
 loaded — the pie and the budget are demos until then. 37 waits for 20 and 27,
 since it needs both a place to keep the image and the tools to write the row.
 32 must precede 33 and 35, which are both arithmetic on the projection.
+
+---
+
+## 38 — What Alfred cannot operate yet
+
+Audited 2026-11-28 against the live registry: `alfred_tools.py` carries 56
+tools — 20 reads, 29 writes, 7 behind the delete gate — over missions, habits,
+focus, notes, calendar, countdowns, briefings, reminders, nudges and his own
+memory. The holes are not where they look. He is not short of *verbs* — he is
+short of **reads**, and the board has grown three areas since his tools were
+last extended.
+
+Three findings shape the order below.
+
+**He can write fields he cannot read back.** `create_mission` and
+`update_mission` accept `notes`, `location` and `subtasks`; `_mission_dict`
+returns none of them. So he will put a checklist on a mission and then, asked
+what is left on it, have nothing to look at — and the honesty floor leaves him
+saying he cannot see it. `create_note` accepts `tags`; `_note_dict` drops them.
+This is the worst class of gap in the project, because every other rule tells
+him to fetch fresh and he physically cannot.
+
+**The newest surfaces have no tool at all.** The finance track (phase 26) is
+invisible to him, which phases **27**, **36** and **37** already cover — nothing
+about money is planned here, and the order in those phases stands. But the
+habit record (phase 25), the focus day strip (phase 23) and the year view all
+shipped with endpoints and no tool: `GET /api/habits/{id}/history`,
+`GET /api/focus/day`, `GET /api/stats/day`, `GET /api/stats/year` and
+`GET /api/stats/focus/sessions` are all things the app can show and he cannot.
+Rule 4 is the sting: the one source of truth about how a habit is *actually*
+going is the record, and he is reasoning from a streak number instead.
+
+**Lists and sections are half-wired.** He can create a list and a section and
+file a mission into either by name, but he cannot list the sections that exist,
+rename anything, recolour a list, or reorder either. He discovers sections only
+by guessing a name at `_section_id_from_name`.
+
+---
+
+**38a — every field he can write, he can read.** `_mission_dict` gains
+`notes`, `location`, `subtasks`, `focus_minutes` and `completed_focus_sessions`;
+`_note_dict` gains `tags`. Add `get_mission` for one mission in full, since a
+board with four hundred rows should not have to come back whole to answer a
+question about one of them. Add `reopen_mission`: the service function has
+existed since the start and no tool reaches it, so "I ticked that by mistake"
+is currently something he must refuse. First, because it is the gap
+that makes him look like he is lying.
+
+**Done when** a test walks every write tool's schema, and asserts that each
+field it accepts appears in the read tool for that kind — the same
+generated-not-hand-written discipline as `CAPABILITY_GROUPS`, so the next field
+added cannot reopen this hole. Plus a test that a reopened mission does not
+re-award its points.
+
+**38b — the record behind a habit.** `get_habit_history` over
+`habit_service.history` (a month, day by day, with `before`, `rested` and
+`not_due` intact) and `get_habit_rest_days`. The states must survive the trip
+to him: a tool that flattens `rested` into `missed` would have him re-tell
+somebody the exact thing a rest day exists to stop saying.
+
+**Done when** he can answer "how has that habit actually been going?" from the
+record rather than the streak, and a test asserts `rested`, `before` and
+`not_due` days are never reported as misses.
+
+**38c — the day and the year.** `get_focus_day` (`focus_service.day_timeline`),
+`list_focus_sessions` (`/api/stats/focus/sessions`), `get_day_stats` and
+`get_year_activity`. Four reads, one PR, all over services that already exist
+and are already scoped by `owner_id`.
+
+**Done when** "what did I actually do yesterday?" is answered from the timeline,
+and the suggested-session-length rule still holds — these tools report the
+user's own figures and no stock number enters anywhere.
+
+**38d — lists and sections he can see and tidy.** `get_sections` (optionally for
+one list), `update_list` (name, colour) and `rename_section`. `delete_list` and
+`delete_section` go in `DESTRUCTIVE_TOOLS` behind the existing confirmation
+gate, and their confirmation text must say what happens to the missions inside:
+deleting a list sets its missions' `list_id` to NULL, which is the Inbox, not
+oblivion — and the section goes with it. Reordering stays out: dragging is a
+mouse gesture, and "put Health third" is not a sentence anyone says.
+
+**Done when** he can show the shape of a board without guessing a section name,
+and a test asserts the delete confirmations name the Inbox consequence and that
+neither delete touches another user's rows.
+
+**38e — what he is working with.** He sets up briefings and reminders that only
+arrive over Telegram, and cannot check whether Telegram is linked — the prompt
+tells him to warn about it and gives him no way to know. Add `get_setup_state`:
+Telegram linked or not, their timezone and form of address, which tracks are
+switched on (`finance_service.is_enabled`, tri-state), and whether a provider
+key is configured. One read, no writes.
+
+**Done when** "will that reach me?" has a true answer, and a test asserts the
+tool returns no key material and no key fragment — rule 6.
+
+**38f — the drift, both ways.** `_confirmation_template` in `alfred_agent.py`
+still maps `delete_work_task` to "work task": a leftover from the track removed
+on 2026-11-21 (rule 2). Dead rather than dangerous, since no such tool exists to
+arm it, but it is the one place in the codebase that still believes in the work
+track. The prompt's own inventory sentence — "it holds missions, habits, focus
+sessions, notes, countdowns, calendar events, and logs" — omits lists, sections,
+briefings and reminders, which he has had tools for since phase F.
+`board_search` searches five kinds and will need a sixth when 27 lands; note it
+there rather than here.
+
+**Done when** no reference to the work track survives outside this plan's own
+history, and the hand-written sentence either lists what `capability_summary`
+generates or stops enumerating at all.
+
+---
+
+**Gaps found and deliberately left open**, so nobody closes them later thinking
+they were missed:
+
+- **No finance write path to `points` or `bat_level`, ever.** Rule 5. When 27
+  gives him transaction tools they must not touch either column, and the
+  existing test that asserts only mission, habit and focus write them is the
+  thing that keeps 38 honest too.
+- **No `reset_points` tool.** The prompt already names it as something not done
+  in bat-board; it stays a Profile-page affair, as does unlinking Telegram and
+  changing a password.
+- **No tool resets `best_streak`.** Rule 4 says it must never be reset, and a
+  tool that could would make it a matter of asking nicely.
+- **Nothing in `admin.py` becomes a tool.** Disabling and deleting other users
+  is an operator action, and giving an LLM a path to it for one user's
+  convenience is not a trade worth making.
+- **Deletes stay behind the gate and stay one-per-call.** The gate is
+  deterministic and holds one pending action per user on purpose; widening it to
+  "delete the lot" to save round trips would trade the only interlock there is
+  for typing speed. The prompt already tells him six deletions are six calls.
+- **No tool writes an activity log entry.** `POST /api/logs` exists, but the log
+  is a record of what happened, and an agent that can write it can write a
+  history that did not.
 
 ---
 
