@@ -9,7 +9,8 @@ will call.
 """
 
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from typing import Optional
 
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,58 @@ def _completed_sessions_query(db: Session, current_user: models.BatAccount):
         models.BatFocus.end_time.isnot(None),
         models.BatFocus.duration_minutes > 0,
     )
+
+
+def focus_session_log(
+    db: Session,
+    current_user: models.BatAccount,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict:
+    base = _completed_sessions_query(db, current_user)
+    total = base.count()
+    sessions = (
+        base.order_by(models.BatFocus.start_time.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+
+    mission_ids = {s.mission_id for s in sessions if s.mission_id}
+    habit_ids = {s.habit_id for s in sessions if s.habit_id}
+    mission_names = {}
+    if mission_ids:
+        mission_names = {
+            m.id: m.title
+            for m in db.query(models.BatMission).filter(
+                models.BatMission.id.in_(mission_ids),
+                models.BatMission.owner_id == current_user.id,
+            ).all()
+        }
+    habit_names = {}
+    if habit_ids:
+        habit_names = {
+            h.id: h.name
+            for h in db.query(models.BatHabit).filter(
+                models.BatHabit.id.in_(habit_ids),
+                models.BatHabit.owner_id == current_user.id,
+            ).all()
+        }
+
+    items = []
+    for s in sessions:
+        items.append({
+            "id": s.id,
+            "start_time": s.start_time,
+            "end_time": s.end_time,
+            "duration_minutes": s.duration_minutes,
+            "mission_id": s.mission_id,
+            "mission_name": mission_names.get(s.mission_id) if s.mission_id else None,
+            "habit_id": s.habit_id,
+            "habit_name": habit_names.get(s.habit_id) if s.habit_id else None,
+        })
+
+    return {"total": total, "limit": limit, "offset": offset, "items": items}
 
 
 def _compute_focus_stats(db: Session, current_user: models.BatAccount, period: str) -> dict:
@@ -231,3 +284,134 @@ def year_activity(db: Session, current_user: models.BatAccount, year: int) -> di
         if day.year == year and (v["minutes"] or v["done"])
     ]
     return {"year": year, "days": cells}
+
+
+def _habit_scheduled_day(habit: models.BatHabit, day: date, tz) -> bool:
+    """Decide whether a habit is 'due' on a given local day, from its frequency field."""
+    if local_date(habit.created_at, tz) > day:
+        return False
+    anchor = habit.last_completed or habit.created_at
+    anchor_date = local_date(anchor, tz)
+    if habit.frequency == "daily":
+        return True
+    if habit.frequency == "weekly":
+        return anchor_date.weekday() == day.weekday()
+    if habit.frequency == "monthly":
+        return anchor_date.day == day.day
+    return True
+
+
+def day_stats(
+    db: Session,
+    current_user: models.BatAccount,
+    day: Optional[date] = None,
+) -> dict:
+    tz = user_tz(current_user)
+    today = local_today(current_user)
+    selected = day or today
+    # Completions (completed_at, HabitCompletionLog) are instants: bucket them
+    # by the user's local day. Due dates are calendar dates stored as UTC
+    # midnight, so they are matched on their UTC date.
+    day_start, day_end = day_bounds_utc(selected, tz)
+    due_start = datetime(selected.year, selected.month, selected.day, tzinfo=timezone.utc)
+    due_end = due_start + timedelta(days=1)
+
+    due_missions = db.query(models.BatMission).filter(
+        models.BatMission.owner_id == current_user.id,
+        models.BatMission.due_date >= due_start,
+        models.BatMission.due_date < due_end,
+    ).all()
+
+    completed_missions = db.query(models.BatMission).filter(
+        models.BatMission.owner_id == current_user.id,
+        models.BatMission.status == "completed",
+        models.BatMission.completed_at >= day_start,
+        models.BatMission.completed_at < day_end,
+    ).all()
+
+    on_time = 0
+    overdue = 0
+    uncompleted = 0
+    for m in due_missions:
+        due = local_date(m.due_date, timezone.utc)
+        completed = m.status == "completed" and m.completed_at is not None
+        completed_on_time = completed and local_date(m.completed_at, tz) <= due
+        if completed_on_time:
+            on_time += 1
+        elif completed:
+            # Completed but after its due date — not on time.
+            if due < today:
+                overdue += 1
+            else:
+                uncompleted += 1
+        elif due < today:
+            overdue += 1
+        else:
+            uncompleted += 1
+
+    user_habit_ids = {
+        h.id for h in db.query(models.BatHabit.id).filter(
+            models.BatHabit.owner_id == current_user.id
+        ).all()
+    }
+
+    completed_habit_ids = set()
+    if user_habit_ids:
+        logs = db.query(models.HabitCompletionLog.habit_id).filter(
+            models.HabitCompletionLog.habit_id.in_(user_habit_ids),
+            models.HabitCompletionLog.completed_at >= day_start,
+            models.HabitCompletionLog.completed_at < day_end,
+        ).all()
+        completed_habit_ids = {lid for (lid,) in logs}
+
+    scheduled_habit_ids = set()
+    if user_habit_ids:
+        habits = db.query(models.BatHabit).filter(
+            models.BatHabit.id.in_(user_habit_ids)
+        ).all()
+        scheduled_habit_ids = {h.id for h in habits if _habit_scheduled_day(h, selected, tz)}
+    total_count = len(due_missions) + len(scheduled_habit_ids)
+
+    # completed_count is a strict subset of total_count: only items that are
+    # BOTH due that day AND completed that day. Missions completed on a day
+    # they weren't due on are surfaced separately and never inflate the rate.
+    due_ids = {m.id for m in due_missions}
+    completed_due_missions = [m for m in completed_missions if m.id in due_ids]
+    completed_due_habits = len(completed_habit_ids & scheduled_habit_ids)
+
+    completed_count = len(completed_due_missions) + completed_due_habits
+    completed_not_due_today = (
+        len(completed_missions) - len(completed_due_missions)
+    ) + (len(completed_habit_ids) - completed_due_habits)
+    completion_rate = round(completed_count / total_count * 100, 2) if total_count else 0.0
+
+    type_distribution = []
+    if completed_due_missions:
+        type_distribution.append({"type": "mission", "count": len(completed_due_missions)})
+    if completed_due_habits:
+        type_distribution.append({"type": "habit", "count": completed_due_habits})
+
+    tag_counts = defaultdict(int)
+    for m in completed_due_missions:
+        tags = [t.strip() for t in (m.tags or "").split(",") if t.strip()]
+        if tags:
+            for t in tags:
+                tag_counts[t] += 1
+        else:
+            tag_counts["untagged"] += 1
+    tag_distribution = [{"tag": t, "count": c} for t, c in tag_counts.items()]
+    tag_distribution.sort(key=lambda item: (-item["count"], item["tag"] == "untagged"))
+    if tag_distribution and tag_distribution[-1]["tag"] == "untagged":
+        untagged = tag_distribution.pop(-1)
+        tag_distribution.append(untagged)
+
+    return {
+        "date": selected.isoformat(),
+        "completed_count": completed_count,
+        "total_count": total_count,
+        "completion_rate": completion_rate,
+        "completed_not_due_today": completed_not_due_today,
+        "status_distribution": {"on_time": on_time, "overdue": overdue, "uncompleted": uncompleted},
+        "type_distribution": type_distribution,
+        "tag_distribution": tag_distribution,
+    }

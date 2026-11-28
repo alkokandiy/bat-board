@@ -5,7 +5,7 @@ it touches: no schema exposes owner_id/user_id/current_user — the backend
 injects the already-resolved authenticated user server-side.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
@@ -377,6 +377,23 @@ READ_TOOLS = [
          "habit_id": {"type": "integer"},
          "limit": {"type": "integer", "description": "How many to return, newest first. Defaults to 60."},
      }, "required": ["habit_id"]}},
+    {"name": "get_focus_day", "description": "Every focus block that touched one local day, in order, with what each was on. THE tool for \"what did I actually do yesterday?\" — it is the record of the day, where get_focus_stats is only a total. Blocks are already placed on the user's own clock; never convert times yourself.",
+     "parameters": {"type": "object", "properties": {
+         "day": {"type": "string", "description": "YYYY-MM-DD. Defaults to today in the user's timezone."},
+     }}},
+    {"name": "list_focus_sessions", "description": "The focus session log, newest first, each with its length and the mission or habit it was on. Use it to talk about particular sessions; use get_focus_stats for totals and get_focus_day for one day laid out in order.",
+     "parameters": {"type": "object", "properties": {
+         "limit": {"type": "integer", "description": "1-100. Defaults to 20."},
+         "offset": {"type": "integer", "description": "Skip this many, for going further back."},
+     }}},
+    {"name": "get_day_stats", "description": "What one day asked of them and what came of it: how many missions were due, how many were kept, on time or late, and the breakdown by type and tag. `completion_rate` is out of what was due that day — report it as given and never recompute it.",
+     "parameters": {"type": "object", "properties": {
+         "day": {"type": "string", "description": "YYYY-MM-DD. Defaults to today in the user's timezone."},
+     }}},
+    {"name": "get_year_activity", "description": "A whole year, day by day: focus minutes and things finished. Sparse — only days with something in them come back, so a quiet year is a short answer, not an error. This is for questions about a year or a season; for one day use get_day_stats or get_focus_day rather than fetching a year and picking through it.",
+     "parameters": {"type": "object", "properties": {
+         "year": {"type": "integer", "description": "Four digits, 2000-2100."},
+     }, "required": ["year"]}},
     {"name": "list_upcoming_events", "description": "List calendar events that have not finished yet, soonest first. Each event carries `starts`/`ends` already converted to the user's own clock — read those, never convert `start_time` yourself. Use `days` for 'this week' or 'today', and `include_past` only when they ask about events that have already happened.",
      "parameters": {"type": "object", "properties": {
          "days": {"type": "integer", "description": "Only events starting within this many days from now."},
@@ -702,7 +719,9 @@ CAPABILITY_GROUPS = [
     ("Focus sessions", [
         "start_focus_session", "stop_focus_session", "end_focus_session",
         "get_active_focus_session", "log_past_focus", "suggest_focus_length",
-        "get_focus_stats", "show_focus_chart"]),
+        "get_focus_stats", "show_focus_chart",
+        "get_focus_day", "list_focus_sessions", "get_day_stats",
+        "get_year_activity"]),
     ("Notes", ["list_notes", "create_note", "update_note", "delete_note", "toggle_pin"]),
     ("Calendar and countdowns", [
         "list_upcoming_events", "create_event", "update_event", "delete_event",
@@ -1070,6 +1089,27 @@ def execute_tool(
             return {"error": "Habit not found"}
         return {"habit_id": int(args["habit_id"]), "rest_days": rows,
                 "count": len(rows)}
+    if name in ("get_focus_day", "get_day_stats"):
+        # A plain calendar date, not an instant: "yesterday" is a day on the
+        # user's clock, and _parse_dt would hand back a moment in UTC.
+        try:
+            day = date.fromisoformat(args["day"]) if args.get("day") else None
+        except (TypeError, ValueError):
+            return {"error": "day must be YYYY-MM-DD."}
+        if name == "get_focus_day":
+            return focus_service.day_timeline(db, current_user, day)
+        return stats_service.day_stats(db, current_user, day)
+    if name == "list_focus_sessions":
+        # Clamped to the same range the HTTP endpoint validates, so a tool
+        # call cannot pull a page the API would have refused.
+        limit = max(1, min(100, int(args["limit"]) if args.get("limit") else 20))
+        offset = max(0, int(args["offset"]) if args.get("offset") else 0)
+        return stats_service.focus_session_log(db, current_user, limit, offset)
+    if name == "get_year_activity":
+        year = int(args["year"])
+        if not 2000 <= year <= 2100:
+            return {"error": "year must be between 2000 and 2100."}
+        return stats_service.year_activity(db, current_user, year)
     if name == "get_lists":
         rows = list_service.list_lists(db, current_user)
         counts = list_service.open_counts(db, current_user)
