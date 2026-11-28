@@ -55,6 +55,58 @@ document you had open. Its content is at the end of this file under
 
 ---
 
+## The queue
+
+**One thing at a time, in this order.** Agreed with the owner 2026-11-28.
+Every open item is below as a single buildable step, so "what is next" is
+never a judgement call made twice. Fifteen open phases, twenty steps — phase
+38 splits into six.
+
+The order follows three rules, and deviates from none of them for taste:
+a gap that makes the app *wrong* outranks a gap that makes it *smaller*;
+nothing is built on a surface whose data is not yet true; and the dependency
+chains below are hard, not preferences.
+
+| # | Step | Why here |
+|---|---|---|
+| 1 | **38a** — every field he can write, he can read | Alfred writes `notes`, `location` and `subtasks` and cannot read any of them back. Not a missing feature, a wrong answer: he will deny knowing a checklist he wrote himself |
+| 2 | **38f** — the work-track drift | One dead mapping and one stale sentence, in the same two files 38a opens. Cheap now, archaeology later |
+| 3 | **38b** — the record behind a habit | Rule 4's own subject. He reasons about adherence from a streak number while the record sits behind an endpoint he cannot call |
+| 4 | **38c** — the day and the year | Four reads over services that already exist. "What did I actually do yesterday" is the question the app is for |
+| 5 | **38e** — what he is working with | He sets up briefings that only arrive over Telegram and cannot tell whether Telegram is linked. One read ends a class of confident wrong answers |
+| 6 | **38d** — sections he can see, lists he can tidy | The last of the Alfred reads, and the only one with a write worth gating |
+| 7 | **27** — Alfred can log it | Takes the queue-jump the finance order already permits. It is the phase that decides whether the ledger gets *used*, and 37 cannot start without it |
+| 8 | **28** — bringing the history in | Nothing downstream is true until the real months are loaded. Every report and budget before this is a demo |
+| 9 | **31** — where the money went | First surface worth building, because 28 just made it honest |
+| 10 | **20** — attachments | **Gated on the backups answer** (see below), not on code |
+| 11 | **37** — Alfred reads a receipt | Needs 20 for somewhere to keep the image and 27 for the tools to write the row. Riskiest thing in the project; it proposes and never posts |
+| 12 | **29** — budgets, and the month that starts on payday | Spend against a budget needs spend worth measuring, which is 28 and 31 |
+| 13 | **30** — the predictable half, posted for you | Removes the other half of the logging friction 27 started on |
+| 14 | **32** — what the next months look like | Gates 33 and 35; both are arithmetic on this projection |
+| 15 | **33** — things you are saving for | The car and the wedding, once there is a surplus figure to divide |
+| 16 | **34** — cards, loans, and what you actually owe | Makes net worth a real number rather than a cheerful one |
+| 17 | **35** — before you commit to it | What-if over a projection that must already exist |
+| 18 | **36** — Alfred's financial register | Last by design: the folklore block has to reason about everything above it |
+| 19 | **24** — quantified habit goals | An addition to `minimum_viable`, not a fix to it. Waits because nothing waits on it |
+| 20 | **21** — themes | Pure surface, the largest single piece of work here, and the only one that changes nothing a user can act on. Last for exactly that reason |
+
+**The one thing in this queue that is not mine to start.** Step 10 needs a
+decision before a line of it is written: Railway backs up Postgres, and a file
+volume is a separate story that must be confirmed *before* it holds the only
+copy of anything. A receipt the owner cannot get back is worse than no
+attachment feature. If the answer is slow in coming, 29 and 30 move up and 20
+and 37 wait — the chain tolerates that; nothing else does.
+
+**What this order does not do.** It does not reorder the finance track to put
+the enjoyable phases first. 31 and 37 are the two that would demo well, and
+both sit behind the import and the volume decision that make them true. It
+also does not promise all twenty. Ten of the fifteen open phases were written
+in one week; the owner has dropped nine phases after reading them back, which
+is the system working. Any step here may be dropped the same way, and dropping
+one costs nothing to the steps around it except where a dependency is named.
+
+---
+
 What to build after the behaviour work, in the order worth building it.
 
 Written 2026-11-13, from the owner's TickTick screenshots plus
@@ -777,6 +829,12 @@ number.
 ---
 
 ### Order worth building it in
+
+**Superseded by *The queue* at the top of this file, which carries the whole
+order across every track.** Nothing below changed — the finance phases keep
+exactly this sequence inside it; the queue only says where the Alfred and
+surface work falls around them, and takes the queue-jump this section already
+allowed for 27.
 
 26 is done. The owner confirmed the order on 2026-11-21:
 **28 (import) → 31 (Stats) → 20 (receipts) → 29 (budgets)**, with 27 free to
