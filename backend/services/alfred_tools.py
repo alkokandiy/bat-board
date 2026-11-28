@@ -29,7 +29,7 @@ from services import (
     telegram_service,
 )
 from services import habit_schedule, reminder_feedback
-from services.timezones import user_tz
+from services.timezones import local_today, user_tz
 
 FOCUS_NO_LIVE_SYNC_NOTE = (
     "The session is recorded in the database, but there is NO live sync to "
@@ -398,6 +398,14 @@ READ_TOOLS = [
      }, "required": ["year"]}},
     {"name": "get_setup_state", "description": "How this user is set up: whether Telegram is linked, their timezone and what to call them, which tracks are switched on, and whether an AI provider is configured. Read it BEFORE promising that a briefing or a reminder will arrive — those are delivered over Telegram and nowhere else, so if `telegram_linked` is false the thing you just scheduled will reach nobody, and saying so is the honest answer to \"will that reach me?\". Never contains their API key.",
      "parameters": {"type": "object", "properties": {}}},
+    {"name": "get_finance_overview", "description": "The money picture WITHOUT individual transactions: every account with its balance, the categories that exist, and income/expense/net so far this calendar month. Read this first — it carries the account and category IDs that logging needs, and it is the right answer to almost any question about money. Amounts come as both a plain string to say out loud and a minor-unit integer; use the string and never do the arithmetic yourself.",
+     "parameters": {"type": "object", "properties": {}}},
+    {"name": "list_transactions", "description": "Individual money records, newest first. Only when they ask about particular transactions — 'what did I spend on Tuesday', 'find that transfer'. For anything about totals, balances or a month, use get_finance_overview instead: these rows are the most private thing on the board and there is no reason to pull a merchant-by-merchant list to answer a question about a sum.",
+     "parameters": {"type": "object", "properties": {
+         "start": {"type": "string", "description": "YYYY-MM-DD, inclusive."},
+         "end": {"type": "string", "description": "YYYY-MM-DD, inclusive."},
+         "limit": {"type": "integer", "description": "1-100. Defaults to 20."},
+     }}},
     {"name": "list_upcoming_events", "description": "List calendar events that have not finished yet, soonest first. Each event carries `starts`/`ends` already converted to the user's own clock — read those, never convert `start_time` yourself. Use `days` for 'this week' or 'today', and `include_past` only when they ask about events that have already happened.",
      "parameters": {"type": "object", "properties": {
          "days": {"type": "integer", "description": "Only events starting within this many days from now."},
@@ -521,6 +529,31 @@ WRITE_TOOLS = [
          "mission_id": {"type": "integer"},
          "status": {"type": "string", "enum": ["pending", "active"], "description": "What to reopen it as. Defaults to pending."},
      }, "required": ["mission_id"]}},
+    {"name": "log_expense", "description": "Record money spent. Needs the account it came out of, by ID from get_finance_overview. A category is optional but worth asking for once if they did not say.",
+     "parameters": {"type": "object", "properties": {
+         "amount": {"type": "string", "description": "The amount in the account's OWN currency, as the person said it — \"45000\", \"12.50\". Not minor units: the system converts, and it refuses rather than rounds. Never a negative number; the kind of record carries the direction."},
+         "from_account": {"type": "integer", "description": "The account ID it came out of."},
+         "category": {"type": "integer", "description": "An expense category ID."},
+         "note": {"type": "string", "description": "What it was, in their words. At most 200 characters."},
+         "when": {"type": "string", "description": "YYYY-MM-DD. Defaults to today on their own clock."},
+     }, "required": ["amount", "from_account"]}},
+    {"name": "log_income", "description": "Record money received. Needs the account it landed in, by ID from get_finance_overview.",
+     "parameters": {"type": "object", "properties": {
+         "amount": {"type": "string", "description": "The amount in the account's OWN currency, as the person said it — \"45000\", \"12.50\". Not minor units: the system converts, and it refuses rather than rounds. Never a negative number; the kind of record carries the direction."},
+         "to_account": {"type": "integer", "description": "The account ID it landed in."},
+         "category": {"type": "integer", "description": "An income category ID."},
+         "note": {"type": "string"},
+         "when": {"type": "string", "description": "YYYY-MM-DD. Defaults to today on their own clock."},
+     }, "required": ["amount", "to_account"]}},
+    {"name": "log_transfer", "description": "Record money moved between two of their own accounts — paying a card off is this, not an expense. A transfer has no category, because moving your own money is not spending and counting it would double it in every report. Both accounts must be in the same currency.",
+     "parameters": {"type": "object", "properties": {
+         "amount": {"type": "string", "description": "The amount in the account's OWN currency, as the person said it — \"45000\", \"12.50\". Not minor units: the system converts, and it refuses rather than rounds. Never a negative number; the kind of record carries the direction."},
+         "from_account": {"type": "integer", "description": "The account ID it leaves."},
+         "to_account": {"type": "integer", "description": "The account ID it arrives in."},
+         "fee": {"type": "string", "description": "A fee charged on the transfer, in the same currency."},
+         "note": {"type": "string"},
+         "when": {"type": "string", "description": "YYYY-MM-DD. Defaults to today on their own clock."},
+     }, "required": ["amount", "from_account", "to_account"]}},
     {"name": "create_section", "description": "Create a section inside one of their lists. Only when they asked for one.",
      "parameters": {"type": "object", "properties": {
          "list": {"type": "string", "description": "The NAME of the list it goes in."},
@@ -700,6 +733,10 @@ DESTRUCTIVE_TOOLS = [
      "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the item you believe you are deleting, copied from a list you have JUST read. The system compares it with the real record and REFUSES if they differ, so never guess an id from memory."}, 
          "event_id": {"type": "integer"},
      }, "required": ["event_id", "expected_title"]}},
+    {"name": "delete_transaction", "description": "Delete one money record. Requires user confirmation — never call directly. Deleting a record changes every total after it, so be sure it is the one they meant.",
+     "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "How the record reads in the list you JUST read, e.g. 'expense of 45000.00 UZS'. The system compares it with the real record and refuses if they differ."}, 
+         "transaction_id": {"type": "integer"},
+     }, "required": ["transaction_id", "expected_title"]}},
     {"name": "delete_list", "description": "Delete one of their lists. Requires user confirmation — never call directly. The missions in it are NOT deleted: they move to the Inbox. Any sections in it do go. Tell them that, in those words, rather than warning that it cannot be undone — the list cannot, the work can.",
      "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact name of the record you believe you are acting on, copied from a get_lists you have JUST read. The system compares it with the real record and refuses if they differ, so a mix-up between two lines of that list is caught rather than acted on."}, 
          "list": {"type": "string", "description": "The list's NAME, copied from a get_lists you have JUST read."},
@@ -756,6 +793,9 @@ CAPABILITY_GROUPS = [
         "list_reminders", "create_reminder", "update_reminder", "delete_reminder",
         "reminder_history", "resume_reminder",
         "show_daily_brief"]),
+    ("Money (only if their finance track is on)", [
+        "get_finance_overview", "list_transactions",
+        "log_expense", "log_income", "log_transfer", "delete_transaction"]),
     ("Himself and the board at large", [
         "find_on_board", "alfred_remember", "alfred_recall", "alfred_list_memory_topics",
         "get_profile", "get_setup_state", "list_recent_logs",
@@ -812,10 +852,109 @@ def tools_for(db: Session, current_user: models.BatAccount) -> list:
     """The tool list this user should see.
 
     Kept as a function rather than exposing ALL_TOOLS directly: it is the one
-    place a per-user filter belongs, and a track that can be switched off per
-    user — finance is one — eventually wants exactly that.
+    place a per-user filter belongs, and finance is switchable off per user.
+
+    "Off" has to mean off everywhere (rule 5), and the honest way to do that
+    is to never show him the tools: a model that cannot see a tool does not
+    offer it, apologise for it, or argue about it. The refusal in
+    `execute_tool` is the second line, for a stale tool list or a hallucinated
+    name — not the first.
     """
-    return ALL_TOOLS
+    if finance_service.is_enabled(db, current_user):
+        return ALL_TOOLS
+    return [t for t in ALL_TOOLS if t["name"] not in FINANCE_TOOL_NAMES]
+
+
+FINANCE_TOOL_NAMES = {
+    "get_finance_overview", "list_transactions",
+    "log_expense", "log_income", "log_transfer", "delete_transaction",
+}
+
+
+def _money(amount_minor, currency) -> dict:
+    """Both forms: the string to say, and the integer the ledger stores.
+
+    He is given the string so he never multiplies or divides a currency in
+    his head — the figure a person hears should be the one the row holds.
+    """
+    return {"amount": finance_service.from_minor(amount_minor, currency),
+            "currency": currency, "amount_minor": int(amount_minor)}
+
+
+def _month_to_date(totals, start, today, main) -> dict:
+    """The three figures, and no invented currency.
+
+    `period_totals` converts each row by its `rate_to_main`, so the sum only
+    means something once a main currency is set. The first draft of this
+    formatted it as USD when none was — a stock default standing in for the
+    user's own setting, which would print a JPY total with two decimal places
+    and read as authoritative. So: minor units always, the readable strings
+    only when there is a currency to read them in, and otherwise a plain
+    statement that the per-account balances are the honest answer.
+    """
+    out = {"from": start.isoformat(), "to": today.isoformat(),
+           "currency": main,
+           "income_minor": totals["income_minor"],
+           "expense_minor": totals["expense_minor"],
+           "net_minor": totals["net_minor"]}
+    if main:
+        out["income"] = finance_service.from_minor(totals["income_minor"], main)
+        out["expense"] = finance_service.from_minor(totals["expense_minor"], main)
+        out["net"] = finance_service.from_minor(totals["net_minor"], main)
+    else:
+        out["note"] = ("They have not set a main currency, so these totals mix "
+                       "whatever currencies their accounts are in. Do not quote "
+                       "them as one figure — give the per-account balances "
+                       "instead, and say a main currency would fix it.")
+    return out
+
+
+def _txn_dict(txn) -> dict:
+    out = {"id": txn.id, "kind": txn.kind,
+           "occurred_on": txn.occurred_on.isoformat() if txn.occurred_on else None,
+           "note": txn.note, "description": txn.description,
+           "from_account_id": txn.from_account_id,
+           "to_account_id": txn.to_account_id,
+           "category_id": txn.category_id}
+    out.update(_money(txn.amount_minor, txn.currency))
+    if txn.fee_minor:
+        out["fee"] = finance_service.from_minor(txn.fee_minor, txn.currency)
+    return out
+
+
+def _log_money(db, current_user, kind: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    """One path for all three kinds, through `resolve_posting` like every
+    other writer. The currency is the ANCHOR ACCOUNT'S, never the caller's:
+    converting "45000" needs to know how many minor digits it has, and
+    guessing that is how a ledger ends up out by a factor of a hundred."""
+    anchor_arg = args.get("to_account") if kind == "income" else args.get("from_account")
+    try:
+        anchor_id = finance_service.resolve_account(db, current_user, anchor_arg)
+    except ValueError as exc:
+        return {"error": str(exc)}
+    if anchor_id is None:
+        return {"error": ("Name the account, by id from get_finance_overview — "
+                          "income has to land somewhere and spending has to "
+                          "come out of something.")}
+    anchor = finance_service.get_account(db, current_user, anchor_id)
+    try:
+        amount_minor = finance_service.to_minor(args.get("amount"), anchor.currency)
+        fee_minor = (finance_service.to_minor(args["fee"], anchor.currency)
+                     if args.get("fee") else None)
+        when = (date.fromisoformat(args["when"]) if args.get("when")
+                else local_today(current_user))
+        txn = finance_service.create_transaction(
+            db, current_user, kind, amount_minor, when,
+            from_account=args.get("from_account"),
+            to_account=args.get("to_account"),
+            category=args.get("category"),
+            note=args.get("note"), fee_minor=fee_minor)
+    except ValueError as exc:
+        return {"error": str(exc)}
+    return {"transaction": _txn_dict(txn),
+            "account_balance": _money(
+                finance_service.account_balance_minor(db, current_user, anchor_id),
+                anchor.currency)}
 
 
 def describe_tool_target(
@@ -874,6 +1013,18 @@ def _describe_tool_target(
     if name == "update_note":
         note = notes_service.get_note(db, current_user, int(args.get("note_id")))
         return note.title if note else None
+    if name == "delete_transaction":
+        txn = (db.query(models.FinanceTransaction)
+               .filter(models.FinanceTransaction.id == int(args.get("transaction_id")),
+                       models.FinanceTransaction.owner_id == current_user.id)
+               .first())
+        if txn is None:
+            return None
+        # A transaction has no title. What identifies it to a person is the
+        # kind, the amount and what they wrote on it — so that is what the
+        # confirmation shows, rather than an id they cannot check.
+        label = f"{txn.kind} of {finance_service.from_minor(txn.amount_minor, txn.currency)} {txn.currency}"
+        return f"{label} — {txn.note}" if txn.note else label
     # Lists and sections are addressed by name throughout, because `get_lists`
     # gives him names and no ids. The name IS the title, so there is no stale
     # id to catch — but the gate still needs the REAL row's name to show, so a
@@ -919,6 +1070,13 @@ def execute_tool(
     """
     if name in DESTRUCTIVE_TOOL_NAMES:
         raise RuntimeError(f"Tool {name} requires confirmation and cannot execute directly")
+    # Second line, not the first: `tools_for` already hides these from a user
+    # with finance off. This catches a stale tool list or a guessed name, so
+    # that "off" cannot be worked around by calling the tool anyway.
+    if name in FINANCE_TOOL_NAMES and not finance_service.is_enabled(db, current_user):
+        return {"error": "Their finance track is switched off, so there is no "
+                         "ledger to read or write. Do not offer to turn it on "
+                         "yourself — that is a choice they make in Settings."}
 
 
     if name == "list_missions":
@@ -1174,6 +1332,39 @@ def execute_tool(
         if not 2000 <= year <= 2100:
             return {"error": "year must be between 2000 and 2100."}
         return stats_service.year_activity(db, current_user, year)
+    if name == "get_finance_overview":
+        accounts = finance_service.list_accounts(db, current_user)
+        today = local_today(current_user)
+        start = today.replace(day=1)
+        totals = finance_service.period_totals(db, current_user, start, today)
+        main = finance_service.main_currency(current_user)
+        return {
+            "main_currency": main,
+            "accounts": [
+                {"id": a.id, "name": a.name, "group": a.group,
+                 **_money(finance_service.account_balance_minor(db, current_user, a.id),
+                          a.currency)}
+                for a in accounts],
+            "categories": [{"id": c.id, "name": c.name, "kind": c.kind}
+                           for c in finance_service.list_categories(db, current_user)],
+            # The calendar month, named as such. A period that starts on
+            # payday is phase 29's, and inventing it here would give two
+            # different answers to "this month" before that work is done.
+            "month_to_date": _month_to_date(totals, start, today, main),
+        }
+    if name == "list_transactions":
+        try:
+            start = date.fromisoformat(args["start"]) if args.get("start") else None
+            end = date.fromisoformat(args["end"]) if args.get("end") else None
+        except (TypeError, ValueError):
+            return {"error": "start and end are YYYY-MM-DD."}
+        limit = max(1, min(100, int(args["limit"]) if args.get("limit") else 20))
+        rows = finance_service.list_transactions(db, current_user, start, end, limit)
+        return {"transactions": [_txn_dict(t) for t in rows], "count": len(rows)}
+    if name in ("log_expense", "log_income", "log_transfer"):
+        return _log_money(db, current_user,
+                          {"log_expense": "expense", "log_income": "income",
+                           "log_transfer": "transfer"}[name], args)
     if name == "get_lists":
         rows = list_service.list_lists(db, current_user)
         counts = list_service.open_counts(db, current_user)
