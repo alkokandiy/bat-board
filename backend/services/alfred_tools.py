@@ -17,12 +17,14 @@ from services import (
     briefing_service,
     calendar_service,
     countdown_service,
+    finance_service,
     focus_service,
     habit_service,
     logs_service,
     mission_service,
     notes_service,
     profile_service,
+    provider_config_service,
     stats_service,
     telegram_service,
 )
@@ -394,6 +396,8 @@ READ_TOOLS = [
      "parameters": {"type": "object", "properties": {
          "year": {"type": "integer", "description": "Four digits, 2000-2100."},
      }, "required": ["year"]}},
+    {"name": "get_setup_state", "description": "How this user is set up: whether Telegram is linked, their timezone and what to call them, which tracks are switched on, and whether an AI provider is configured. Read it BEFORE promising that a briefing or a reminder will arrive — those are delivered over Telegram and nowhere else, so if `telegram_linked` is false the thing you just scheduled will reach nobody, and saying so is the honest answer to \"will that reach me?\". Never contains their API key.",
+     "parameters": {"type": "object", "properties": {}}},
     {"name": "list_upcoming_events", "description": "List calendar events that have not finished yet, soonest first. Each event carries `starts`/`ends` already converted to the user's own clock — read those, never convert `start_time` yourself. Use `days` for 'this week' or 'today', and `include_past` only when they ask about events that have already happened.",
      "parameters": {"type": "object", "properties": {
          "days": {"type": "integer", "description": "Only events starting within this many days from now."},
@@ -733,7 +737,8 @@ CAPABILITY_GROUPS = [
         "show_daily_brief"]),
     ("Himself and the board at large", [
         "find_on_board", "alfred_remember", "alfred_recall", "alfred_list_memory_topics",
-        "get_profile", "list_recent_logs", "review_loose_ends",
+        "get_profile", "get_setup_state", "list_recent_logs",
+        "review_loose_ends",
         "get_nudge_settings", "set_nudge_settings"]),
 ]
 
@@ -936,6 +941,29 @@ def execute_tool(
         ]}
     if name == "get_focus_stats":
         return stats_service.get_focus_stats(db, current_user, args.get("period") or "week")
+    if name == "get_setup_state":
+        cfg = provider_config_service.get_config_row(db, current_user)
+        return {
+            "address": current_user.alfred_address,
+            # The EFFECTIVE zone, not the column: a null column means UTC is
+            # being used, and reporting null would have him tell someone he
+            # does not know what time it is for them when in fact he is
+            # assuming. `timezone_is_default` is what makes "you have not told
+            # me where you are" a true sentence rather than a guess.
+            "timezone": str(user_tz(current_user)),
+            "timezone_is_default": current_user.timezone is None,
+            "telegram_linked": telegram_service.is_telegram_linked(db, current_user),
+            "scheduled_delivery": "telegram_only",
+            "tracks": {"finance": finance_service.is_enabled(db, current_user)},
+            # The provider and model are the user's own choice and safe to
+            # discuss. The key is not, in whole or in part: rule 6, and a
+            # test asserts no fragment of it appears here.
+            "ai_provider": {
+                "configured": cfg is not None,
+                "provider": cfg.provider if cfg else None,
+                "model": cfg.model_name if cfg else None,
+            },
+        }
     if name == "get_profile":
         u = profile_service.get_profile(db, current_user)
         return {"username": u.username, "points": u.points, "bat_level": u.bat_level}
