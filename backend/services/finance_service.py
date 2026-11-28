@@ -11,6 +11,7 @@ nobody can reconcile and therefore one nobody trusts.
 """
 
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import Optional
 
 from sqlalchemy import or_
@@ -38,6 +39,44 @@ _EXPONENTS = {"JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "BIF": 0,
 def exponent(currency: str) -> int:
     """How many minor digits this currency has. Two unless it is one of the few."""
     return _EXPONENTS.get((currency or "").upper(), 2)
+
+
+def to_minor(amount, currency: str) -> int:
+    """A human amount ("45000", "12.50") as a whole number of minor units.
+
+    Decimal, never float: `int(12.10 * 100)` is 1209, and a ledger that loses
+    a unit per row cannot be reconciled against a statement. Rule 5 says every
+    amount is a BigInteger count of minor units, and this is the only place
+    that turns what a person said into one.
+
+    It refuses rather than rounds. Someone typing "12.345" into a two-digit
+    currency has either mistyped or means something this cannot represent, and
+    silently keeping 12.34 is the kind of quiet loss nobody finds until the
+    totals disagree with the bank.
+    """
+    try:
+        value = Decimal(str(amount).strip().replace(",", ""))
+    except (InvalidOperation, AttributeError, TypeError):
+        raise ValueError(f"'{amount}' is not an amount")
+    if not value.is_finite():
+        raise ValueError(f"'{amount}' is not an amount")
+    scaled = value.scaleb(exponent(currency))
+    if scaled != scaled.to_integral_value():
+        raise ValueError(
+            f"{currency} has {exponent(currency)} decimal places, so "
+            f"{amount} is more precise than it can hold")
+    return int(scaled)
+
+
+def from_minor(amount_minor: int, currency: str) -> str:
+    """The inverse, for showing a figure back. A string, so nothing downstream
+    turns it into a float and reintroduces the drift this avoids."""
+    exp = exponent(currency)
+    sign = "-" if int(amount_minor) < 0 else ""
+    digits = str(abs(int(amount_minor))).rjust(exp + 1, "0")
+    if exp == 0:
+        return f"{sign}{digits}"
+    return f"{sign}{digits[:-exp]}.{digits[-exp:]}"
 
 
 # --- the switch ------------------------------------------------------------

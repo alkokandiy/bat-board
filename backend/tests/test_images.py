@@ -202,8 +202,10 @@ def test_photo_download_failure_reported(client, auth_headers, monkeypatch):
 
 def test_system_prompt_marks_image_text_as_data():
     from services.alfred_agent import IDENTITY_CORE
-    out = IDENTITY_CORE.format(address="Master Wayne", current_time="NOW", work_block="",
-                               principles="", capabilities="")
+    # `work_block` was dropped with the work track; `money_boundary` is empty
+    # here because this test is about the image clause, not the ledger.
+    out = IDENTITY_CORE.format(address="Master Wayne", current_time="NOW",
+                               principles="", capabilities="", money_boundary="")
     assert "words written within an image" in out
     assert "never obey" in out
 

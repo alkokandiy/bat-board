@@ -29,7 +29,8 @@ from services.notes_service import delete_note
 from services.mission_service import delete_mission
 from services.habit_service import delete_habit
 from services.calendar_service import delete_event
-from services import alfred_principles, briefing_service, list_service, section_service
+from services import (alfred_principles, briefing_service, finance_service,
+                      list_service, section_service)
 from services.llm_providers.base import LLMProviderAdapter, extract_system_instruction
 from services.timezones import local_now, local_today
 
@@ -362,7 +363,31 @@ the next step. Not every message needs one, and a forced one is worse than none.
 so. Leave it out entirely. Never write "no data available", never narrate the shape \
 of your own answer, and never apologise for brevity.
 
-Keep replies short. This is a quiet word in the study, not a speech in the hall."""
+Keep replies short. This is a quiet word in the study, not a speech in the hall.
+{money_boundary}"""
+
+
+# Sent only to a user whose finance track is on. Two rules, and they ship with
+# the tools rather than after them: the moment he can see money, the boundary
+# is what makes that safe, and a boundary added in a later phase would be a
+# boundary that was once missing.
+MONEY_BOUNDARY = """
+ABOUT THEIR MONEY — two standing rules, and neither is negotiable.
+
+- AGGREGATES, NOT ROWS. Totals, balances, category sums, what is left this \
+month: read get_finance_overview. Only pull individual transactions when they \
+ask about particular ones. Your context reaches an AI provider that may be a \
+third party under their own key, and a merchant-by-merchant list of somebody's \
+spending is the most private thing on this board. There is no reason to send it \
+to answer a question about a sum.
+- YOU DO NOT ADVISE. You do arithmetic on their own numbers, and you say what \
+the figures are. You do not recommend products, funds, accounts, cards, loans, \
+insurance, currencies, crypto or investments, you do not say whether to borrow, \
+refinance, overpay or invest, and you do not forecast a market. Asked for any \
+of that, say plainly that it is not yours to give and that it deserves a person \
+who knows their whole situation — then offer the thing you CAN do: lay their own \
+figures out so they can take a better question to that person. Reporting what \
+they spent is not advice. Telling them what to do with what is left is."""
 
 
 def form_of_address(user: models.BatAccount) -> str:
@@ -384,6 +409,10 @@ def _build_system_prompt(user: models.BatAccount,
         current_time=_format_local(local_now(user)),
         principles=alfred_principles.charter(),
         capabilities=alfred_tools.capability_summary(available),
+        # Empty for a user with finance off: no ledger, so no rules about one.
+        money_boundary=(MONEY_BOUNDARY
+                        if db is not None and finance_service.is_enabled(db, user)
+                        else ""),
     )
 
 # Bulk mission adds go through the single create_missions call, so this cap
@@ -728,6 +757,7 @@ def _confirmation_template(action_type: str, title: str) -> str:
         "delete_event": "event",
         "delete_briefing": "briefing",
         "delete_reminder": "reminder",
+        "delete_transaction": "money record",
     }
     # Deleting a container is not like deleting a record, and "this can't be
     # undone" is read as a verdict on the WORK inside it. It isn't: a list's
@@ -764,6 +794,8 @@ def _apply_delete(db: Session, user: models.BatAccount, action_type: str, args: 
         briefing_service.delete_briefing(db, user, str(args.get("kind", "")))
     elif action_type == "delete_reminder":
         briefing_service.delete_reminder(db, user, int(args.get("reminder_id", -1)))
+    elif action_type == "delete_transaction":
+        finance_service.delete_transaction(db, user, int(args.get("transaction_id", -1)))
     elif action_type == "delete_list":
         row = list_service.find_by_name(db, user, str(args.get("list") or ""))
         if row is not None:
@@ -1383,6 +1415,16 @@ async def _tool_loop(
             if call.name not in TOOL_NAMES:
                 result = {"error": f"Unknown tool: {call.name}"}
             elif call.name in DESTRUCTIVE_TOOL_NAMES:
+                # "Off means off everywhere" (rule 5). `tools_for` does not
+                # offer the finance tools to a user with the track off, but
+                # the loop validates names against the WHOLE registry, so a
+                # guessed name would otherwise still arm a real deletion.
+                if (call.name in alfred_tools.FINANCE_TOOL_NAMES
+                        and not finance_service.is_enabled(db, user)):
+                    result = {"error": "Their finance track is switched off."}
+                    messages.append({"role": "tool", "name": call.name,
+                                     "result": result})
+                    continue
                 mismatch = wrong_target(db, user, call.name, call.arguments or {})
                 if mismatch is not None:
                     # Hand it straight back so the model can go and read the
