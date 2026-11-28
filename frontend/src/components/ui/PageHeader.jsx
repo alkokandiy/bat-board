@@ -14,14 +14,14 @@ import React from 'react';
 // has to appear literally somewhere it can see.
 const ACCENTS = {
   self: 'bg-signal-self',
-  work: 'bg-signal-work',
+  steady: 'bg-signal-steady',
   late: 'bg-signal-late',
   plain: 'bg-bat-line-strong',
 };
 
 const STAT_TONES = {
   self: 'text-signal-self',
-  work: 'text-signal-work',
+  steady: 'text-signal-steady',
   late: 'text-signal-late',
   warn: 'text-signal-warn',
   good: 'text-signal-good',

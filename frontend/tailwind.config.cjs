@@ -39,7 +39,7 @@ module.exports = {
         },
         signal: {
           self: '#FFD700',      // the person: points, level, primary action
-          work: '#38bdf8',      // the corporate track — never yellow
+          steady: '#38bdf8',    // the steady middle: habits, cues, medium — never yellow
           late: '#f87171',      // overdue, broken
           warn: '#fbbf24',      // at risk
           good: '#4ade80',      // done, kept
@@ -62,7 +62,7 @@ module.exports = {
         tile: '0 1px 0 0 rgba(255,255,255,0.03) inset, 0 2px 8px -2px rgba(0,0,0,0.6)',
         lift: '0 1px 0 0 rgba(255,255,255,0.05) inset, 0 8px 24px -6px rgba(0,0,0,0.7)',
         'glow-self': '0 0 0 1px rgba(255,215,0,0.25), 0 6px 20px -6px rgba(255,215,0,0.25)',
-        'glow-work': '0 0 0 1px rgba(56,189,248,0.25), 0 6px 20px -6px rgba(56,189,248,0.25)',
+        'glow-steady': '0 0 0 1px rgba(56,189,248,0.25), 0 6px 20px -6px rgba(56,189,248,0.25)',
       },
       transitionTimingFunction: {
         // iOS-ish: quick to start, settles rather than stops.

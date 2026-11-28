@@ -654,23 +654,6 @@ class BatNudgeLog(Base):
     owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"), nullable=False, index=True)
 
 
-# --- Corporate / work track -------------------------------------------------
-# Deliberately a SEPARATE domain from missions, not a flag on them. Work must
-# never leak into personal lists, counts, briefings, nudges, stats or Bat
-# Points — keeping it in its own tables makes that true by construction rather
-# than by remembering to filter in a dozen queries. Bat Points are a measure of
-# the person, not of the job, so nothing here ever awards them.
-
-WORK_STATUSES = ("todo", "doing", "blocked", "done")
-WORK_NOTE_KINDS = ("note", "learning", "reflection")
-
-
-
-
-
-
-
-
 # ---------------------------------------------------------------------------
 # Finance. Three tables and one invariant, in the shape Money Manager proved:
 # every record MOVES MONEY BETWEEN ACCOUNTS. There is no fourth record type and

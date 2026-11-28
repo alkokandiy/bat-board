@@ -1034,7 +1034,7 @@ def log_past_focus(
 
     This existed only as an Alfred tool, so somebody at the keyboard had no
     way to say "I did two hours on this yesterday" — and asking Alfred before
-    the tool existed produced a work NOTE claiming hours that the report then
+    the tool existed produced a NOTE claiming hours that the report then
     read as zero. Same service, same rules: no Bat Points, no overlapping
     blocks, nothing running into the future.
     """

@@ -73,7 +73,15 @@ def _mission_dict(m):
         "id": m.id, "title": m.title, "description": m.description,
         "status": m.status, "priority": m.priority,
         "due_date": _iso(m.due_date), "tags": m.tags,
-        "is_pinned": m.is_pinned, "completed_at": _iso(m.completed_at),
+        "is_pinned": m.is_pinned, "is_dismissed": m.is_dismissed,
+        "completed_at": _iso(m.completed_at),
+        # He can WRITE all five of these and, until 38a, could read none of
+        # them back — so he would put a checklist on a mission and then deny
+        # knowing it was there. Every field a write tool accepts belongs here;
+        # test_read_write_parity.py holds that open.
+        "location": m.location, "notes": m.notes, "subtasks": m.subtasks,
+        "focus_minutes": m.focus_minutes,
+        "completed_focus_sessions": m.completed_focus_sessions,
         # The name, not the id: he is told lists by name and has to say them
         # back. "Inbox" rather than null for the same reason — "its list is
         # None" is not a sentence anyone wants read to them.
@@ -243,7 +251,7 @@ def _local_str(dt, tz):
 def _note_dict(n):
     return {
         "id": n.id, "title": n.title, "body": n.body,
-        "category": n.category, "is_pinned": n.is_pinned,
+        "category": n.category, "tags": n.tags, "is_pinned": n.is_pinned,
         "created_at": _iso(n.created_at), "updated_at": _iso(n.updated_at),
     }
 
@@ -353,6 +361,10 @@ READ_TOOLS = [
          "due_date": {"type": "string", "description": "ISO date to filter missions due on that day."},
          "status": {"type": "string", "enum": ["pending", "completed", "all"], "description": "Which missions to return (default pending). `counts` always covers everything regardless."},
      }}},
+    {"name": "get_mission", "description": "One mission in full, by id. The way to re-read a mission's notes, subtasks or location after writing them — list_missions is a summary and a long board does not need fetching whole to answer a question about one row.",
+     "parameters": {"type": "object", "properties": {
+         "mission_id": {"type": "integer"},
+     }, "required": ["mission_id"]}},
     {"name": "list_habits", "description": "List the user's habits with streaks.",
      "parameters": {"type": "object", "properties": {}}},
     {"name": "list_upcoming_events", "description": "List calendar events that have not finished yet, soonest first. Each event carries `starts`/`ends` already converted to the user's own clock — read those, never convert `start_time` yourself. Use `days` for 'this week' or 'today', and `include_past` only when they ask about events that have already happened.",
@@ -460,6 +472,11 @@ WRITE_TOOLS = [
          "is_pinned": {"type": "boolean"}, "is_dismissed": {"type": "boolean"},
          "list": {"type": "string", "description": "Move it to this list, by NAME. 'Inbox' takes it out of whatever list it is in."},
          "section": {"type": "string", "description": "Move it to this section of its list, by NAME. 'none' takes it out of its section but leaves it in the list."},
+     }, "required": ["mission_id"]}},
+    {"name": "reopen_mission", "description": "Move a completed mission back to an open status, for when they say they ticked something by mistake. This TAKES BACK the points the completion awarded, so say so. Not for abandoning a mission — that is update_mission with is_dismissed.",
+     "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the record you believe this id refers to, copied from a list you have JUST read. The system compares it with the real record and refuses if they differ."}, 
+         "mission_id": {"type": "integer"},
+         "status": {"type": "string", "enum": ["pending", "active"], "description": "What to reopen it as. Defaults to pending."},
      }, "required": ["mission_id"]}},
     {"name": "create_section", "description": "Create a section inside one of their lists. Only when they asked for one.",
      "parameters": {"type": "object", "properties": {
@@ -665,7 +682,8 @@ TOOL_NAMES = {t["name"] for t in ALL_TOOLS}
 CAPABILITY_GROUPS = [
     ("Missions (their own work)", [
         "list_missions", "create_mission", "create_missions", "update_mission",
-        "complete_mission", "delete_mission", "get_lists", "create_list",
+        "complete_mission", "reopen_mission", "get_mission",
+        "delete_mission", "get_lists", "create_list",
         "create_section"]),
     ("Habits", [
         "list_habits", "create_habit", "update_habit", "check_in_habit",
@@ -738,8 +756,8 @@ def tools_for(db: Session, current_user: models.BatAccount) -> list:
     """The tool list this user should see.
 
     Kept as a function rather than exposing ALL_TOOLS directly: it is the one
-    place a per-user filter belongs, and the work track proved such a filter
-    is eventually wanted.
+    place a per-user filter belongs, and a track that can be switched off per
+    user — finance is one — eventually wants exactly that.
     """
     return ALL_TOOLS
 
@@ -800,13 +818,20 @@ def _describe_tool_target(
     if name == "update_note":
         note = notes_service.get_note(db, current_user, int(args.get("note_id")))
         return note.title if note else None
+    # Its own fetch rather than the list above: this one's target is always a
+    # COMPLETED mission, and a status filter added to list_missions later
+    # would silently stop the guard resolving anything — which reads as
+    # "checks out" rather than as a failure.
+    if name == "reopen_mission":
+        m = mission_service.get_mission(db, current_user, int(args.get("mission_id")))
+        return m.title if m else None
     return None
 
 
 # Tools that act on one existing record and must say which one they mean.
 # Deletes are covered by DESTRUCTIVE_TOOL_NAMES and go through the same check.
 TARGETED_TOOL_NAMES = {
-    "complete_mission", "update_mission",
+    "complete_mission", "update_mission", "reopen_mission",
     "check_in_habit", "update_habit", "rest_habit", "unrest_habit",
     "update_note",
 }
@@ -993,6 +1018,26 @@ def execute_tool(
         if m is None:
             return {"error": "Mission not found"}
         return {"mission": _mission_dict(m)}
+    if name == "get_mission":
+        m = mission_service.get_mission(db, current_user, int(args["mission_id"]))
+        if m is None:
+            return {"error": "Mission not found"}
+        return {"mission": _mission_dict(m)}
+    if name == "reopen_mission":
+        m = mission_service.get_mission(db, current_user, int(args["mission_id"]))
+        if m is None:
+            return {"error": "Mission not found"}
+        new_status = args.get("status") or "pending"
+        if new_status not in ("pending", "active"):
+            return {"error": "status must be 'pending' or 'active'."}
+        points_before = current_user.points
+        mission_service.reopen_mission(db, current_user, m, new_status)
+        # reopen_mission flushes and leaves the commit to its caller, so
+        # without this the points it took back are rolled away with the row.
+        db.commit()
+        db.refresh(m)
+        return {"mission": _mission_dict(m),
+                "points_taken_back": points_before - current_user.points}
     if name == "get_lists":
         rows = list_service.list_lists(db, current_user)
         counts = list_service.open_counts(db, current_user)

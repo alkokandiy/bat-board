@@ -715,7 +715,7 @@ HELP_TEXT = """Commands, sir.
 /setkey <provider> <model> <key> — set it in one line
 /cancel — call off anything awaiting your confirmation
 
-Everything else, just say it. He has the run of the board: missions, habits, focus sessions, notes, the calendar, countdowns, reminders, briefings and the work track. Ask for several things at once and he will do them at once."""
+Everything else, just say it. He has the run of the board: missions, habits, focus sessions, notes, the calendar, countdowns, reminders and briefings. Ask for several things at once and he will do them at once."""
 
 
 # Telegram clears the typing indicator after ~5s, so it is refreshed while a
