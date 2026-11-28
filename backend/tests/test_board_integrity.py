@@ -20,7 +20,7 @@ import pytest
 
 import models
 from database import SessionLocal
-from services import alfred_agent, alfred_tools, focus_service
+from services import alfred_agent, alfred_tools, list_service, section_service, focus_service
 
 _n = [990000]
 
@@ -86,6 +86,9 @@ def test_the_resolver_knows_every_targeted_tool():
         m = models.BatMission(owner_id=uid, title="A mission", status="pending")
         h = models.BatHabit(owner_id=uid, name="A habit", frequency="daily")
         note = models.BatNote(owner_id=uid, title="A note")
+        lst = list_service.create_list(db, user, name="A list")
+        sec = section_service.create_section(db, user, list_id=lst.id,
+                                             name="A section")
         db.add_all([m, h, note])
         db.flush()
         db.commit()
@@ -101,6 +104,11 @@ def test_the_resolver_knows_every_targeted_tool():
             "rest_habit": ({"habit_id": h.id}, "A habit"),
             "unrest_habit": ({"habit_id": h.id}, "A habit"),
             "update_note": ({"note_id": note.id}, "A note"),
+            # Lists and sections are addressed by NAME: `get_lists` gives him
+            # names and no ids, so the name is the title the gate shows.
+            "update_list": ({"list": "A list"}, "A list"),
+            "rename_section": ({"list": "A list", "section": "A section"},
+                               "A section"),
         }
         assert set(cases) == alfred_tools.TARGETED_TOOL_NAMES
         for name, (args, title) in cases.items():

@@ -17,12 +17,14 @@ from services import (
     briefing_service,
     calendar_service,
     countdown_service,
+    finance_service,
     focus_service,
     habit_service,
     logs_service,
     mission_service,
     notes_service,
     profile_service,
+    provider_config_service,
     stats_service,
     telegram_service,
 )
@@ -394,6 +396,8 @@ READ_TOOLS = [
      "parameters": {"type": "object", "properties": {
          "year": {"type": "integer", "description": "Four digits, 2000-2100."},
      }, "required": ["year"]}},
+    {"name": "get_setup_state", "description": "How this user is set up: whether Telegram is linked, their timezone and what to call them, which tracks are switched on, and whether an AI provider is configured. Read it BEFORE promising that a briefing or a reminder will arrive — those are delivered over Telegram and nowhere else, so if `telegram_linked` is false the thing you just scheduled will reach nobody, and saying so is the honest answer to \"will that reach me?\". Never contains their API key.",
+     "parameters": {"type": "object", "properties": {}}},
     {"name": "list_upcoming_events", "description": "List calendar events that have not finished yet, soonest first. Each event carries `starts`/`ends` already converted to the user's own clock — read those, never convert `start_time` yourself. Use `days` for 'this week' or 'today', and `include_past` only when they ask about events that have already happened.",
      "parameters": {"type": "object", "properties": {
          "days": {"type": "integer", "description": "Only events starting within this many days from now."},
@@ -488,6 +492,18 @@ WRITE_TOOLS = [
      "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the record you believe this id refers to, copied from a list you have JUST read. The system compares it with the real record and refuses if they differ."}, 
          "mission_id": {"type": "integer"},
      }, "required": ["mission_id"]}},
+    {"name": "update_list", "description": "Rename a list or change its colour. Identify it by its CURRENT name, from get_lists. Does not touch the missions in it.",
+     "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact name of the record you believe you are acting on, copied from a get_lists you have JUST read. The system compares it with the real record and refuses if they differ, so a mix-up between two lines of that list is caught rather than acted on."}, 
+         "list": {"type": "string", "description": "The list's current NAME."},
+         "name": {"type": "string", "description": "Its new name."},
+         "color": {"type": "string", "description": "A new colour."},
+     }, "required": ["list"]}},
+    {"name": "rename_section", "description": "Rename a section inside one of their lists. Identify both by name, from get_lists. Does not touch the missions in it.",
+     "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact name of the record you believe you are acting on, copied from a get_lists you have JUST read. The system compares it with the real record and refuses if they differ, so a mix-up between two lines of that list is caught rather than acted on."}, 
+         "list": {"type": "string", "description": "The NAME of the list the section is in."},
+         "section": {"type": "string", "description": "The section's current NAME."},
+         "name": {"type": "string", "description": "Its new name."},
+     }, "required": ["list", "section", "name"]}},
     {"name": "update_mission", "description": "Update an existing mission's fields (due date, priority, title, etc).",
      "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the record you believe this id refers to, copied from a list you have JUST read. The system compares it with the real record and refuses if they differ."}, 
          "mission_id": {"type": "integer"},
@@ -684,6 +700,15 @@ DESTRUCTIVE_TOOLS = [
      "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the item you believe you are deleting, copied from a list you have JUST read. The system compares it with the real record and REFUSES if they differ, so never guess an id from memory."}, 
          "event_id": {"type": "integer"},
      }, "required": ["event_id", "expected_title"]}},
+    {"name": "delete_list", "description": "Delete one of their lists. Requires user confirmation — never call directly. The missions in it are NOT deleted: they move to the Inbox. Any sections in it do go. Tell them that, in those words, rather than warning that it cannot be undone — the list cannot, the work can.",
+     "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact name of the record you believe you are acting on, copied from a get_lists you have JUST read. The system compares it with the real record and refuses if they differ, so a mix-up between two lines of that list is caught rather than acted on."}, 
+         "list": {"type": "string", "description": "The list's NAME, copied from a get_lists you have JUST read."},
+     }, "required": ["list", "expected_title"]}},
+    {"name": "delete_section", "description": "Delete a section inside one of their lists. Requires user confirmation — never call directly. The missions in it are NOT deleted and do not move list: they are simply no longer grouped.",
+     "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact name of the record you believe you are acting on, copied from a get_lists you have JUST read. The system compares it with the real record and refuses if they differ, so a mix-up between two lines of that list is caught rather than acted on."}, 
+         "list": {"type": "string", "description": "The NAME of the list it is in."},
+         "section": {"type": "string", "description": "The section's NAME, copied from a get_lists you have JUST read."},
+     }, "required": ["list", "section", "expected_title"]}},
     {"name": "delete_briefing", "description": "Delete (turn off and remove) a morning or night briefing. Requires user confirmation — never call directly.",
      "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the item you believe you are deleting, copied from a list you have JUST read. The system compares it with the real record and REFUSES if they differ, so never guess an id from memory."}, 
          "kind": {"type": "string", "enum": ["morning", "night"]},
@@ -710,8 +735,8 @@ CAPABILITY_GROUPS = [
     ("Missions (their own work)", [
         "list_missions", "create_mission", "create_missions", "update_mission",
         "complete_mission", "reopen_mission", "get_mission",
-        "delete_mission", "get_lists", "create_list",
-        "create_section"]),
+        "delete_mission", "get_lists", "create_list", "update_list",
+        "delete_list", "create_section", "rename_section", "delete_section"]),
     ("Habits", [
         "list_habits", "get_habit_history", "get_habit_rest_days",
         "create_habit", "update_habit", "check_in_habit",
@@ -733,7 +758,8 @@ CAPABILITY_GROUPS = [
         "show_daily_brief"]),
     ("Himself and the board at large", [
         "find_on_board", "alfred_remember", "alfred_recall", "alfred_list_memory_topics",
-        "get_profile", "list_recent_logs", "review_loose_ends",
+        "get_profile", "get_setup_state", "list_recent_logs",
+        "review_loose_ends",
         "get_nudge_settings", "set_nudge_settings"]),
 ]
 
@@ -848,6 +874,20 @@ def _describe_tool_target(
     if name == "update_note":
         note = notes_service.get_note(db, current_user, int(args.get("note_id")))
         return note.title if note else None
+    # Lists and sections are addressed by name throughout, because `get_lists`
+    # gives him names and no ids. The name IS the title, so there is no stale
+    # id to catch — but the gate still needs the REAL row's name to show, so a
+    # near-miss of case or spacing is confirmed as what it actually matched.
+    if name in ("delete_list", "update_list"):
+        row = list_service.find_by_name(db, current_user, str(args.get("list") or ""))
+        return row.name if row else None
+    if name in ("delete_section", "rename_section"):
+        parent = list_service.find_by_name(db, current_user, str(args.get("list") or ""))
+        if parent is None:
+            return None
+        row = section_service.find_by_name(
+            db, current_user, parent.id, str(args.get("section") or ""))
+        return row.name if row else None
     # Its own fetch rather than the list above: this one's target is always a
     # COMPLETED mission, and a status filter added to list_missions later
     # would silently stop the guard resolving anything — which reads as
@@ -862,6 +902,7 @@ def _describe_tool_target(
 # Deletes are covered by DESTRUCTIVE_TOOL_NAMES and go through the same check.
 TARGETED_TOOL_NAMES = {
     "complete_mission", "update_mission", "reopen_mission",
+    "update_list", "rename_section",
     "check_in_habit", "update_habit", "rest_habit", "unrest_habit",
     "update_note",
 }
@@ -936,6 +977,29 @@ def execute_tool(
         ]}
     if name == "get_focus_stats":
         return stats_service.get_focus_stats(db, current_user, args.get("period") or "week")
+    if name == "get_setup_state":
+        cfg = provider_config_service.get_config_row(db, current_user)
+        return {
+            "address": current_user.alfred_address,
+            # The EFFECTIVE zone, not the column: a null column means UTC is
+            # being used, and reporting null would have him tell someone he
+            # does not know what time it is for them when in fact he is
+            # assuming. `timezone_is_default` is what makes "you have not told
+            # me where you are" a true sentence rather than a guess.
+            "timezone": str(user_tz(current_user)),
+            "timezone_is_default": current_user.timezone is None,
+            "telegram_linked": telegram_service.is_telegram_linked(db, current_user),
+            "scheduled_delivery": "telegram_only",
+            "tracks": {"finance": finance_service.is_enabled(db, current_user)},
+            # The provider and model are the user's own choice and safe to
+            # discuss. The key is not, in whole or in part: rule 6, and a
+            # test asserts no fragment of it appears here.
+            "ai_provider": {
+                "configured": cfg is not None,
+                "provider": cfg.provider if cfg else None,
+                "model": cfg.model_name if cfg else None,
+            },
+        }
     if name == "get_profile":
         u = profile_service.get_profile(db, current_user)
         return {"username": u.username, "points": u.points, "bat_level": u.bat_level}
@@ -1134,6 +1198,39 @@ def execute_tool(
                 db, current_user, list_id=list_id, name=args.get("name"))
         except ValueError as exc:
             return {"error": str(exc)}
+        return {"section": {"name": row.name, "list": row.bat_list.name}}
+    if name == "update_list":
+        try:
+            list_id = _list_id_from_name(db, current_user, args.get("list"))
+            if list_id is None:
+                return {"error": "The Inbox is not a list — it is where unfiled "
+                                 "missions sit, so it cannot be renamed or deleted."}
+            extra = {}
+            if "name" in args:
+                extra["name"] = args["name"]
+            if "color" in args:
+                extra["color"] = args["color"]
+            if not extra:
+                return {"error": "Give a new name or a new colour."}
+            row = list_service.update_list(db, current_user, list_id, **extra)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        if row is None:
+            return {"error": "List not found"}
+        return {"list": {"name": row.name}}
+    if name == "rename_section":
+        try:
+            list_id = _list_id_from_name(db, current_user, args.get("list"))
+            section_id = _section_id_from_name(
+                db, current_user, args.get("section"), list_id)
+            if section_id is None:
+                return {"error": "Name the section to rename."}
+            row = section_service.rename_section(
+                db, current_user, section_id, args.get("name"))
+        except ValueError as exc:
+            return {"error": str(exc)}
+        if row is None:
+            return {"error": "Section not found"}
         return {"section": {"name": row.name, "list": row.bat_list.name}}
     if name == "update_mission":
         # Only passed on when he actually sent it: `update_mission` leaves a

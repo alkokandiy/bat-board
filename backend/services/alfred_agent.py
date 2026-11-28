@@ -29,7 +29,7 @@ from services.notes_service import delete_note
 from services.mission_service import delete_mission
 from services.habit_service import delete_habit
 from services.calendar_service import delete_event
-from services import alfred_principles, briefing_service
+from services import alfred_principles, briefing_service, list_service, section_service
 from services.llm_providers.base import LLMProviderAdapter, extract_system_instruction
 from services.timezones import local_now, local_today
 
@@ -729,6 +729,18 @@ def _confirmation_template(action_type: str, title: str) -> str:
         "delete_briefing": "briefing",
         "delete_reminder": "reminder",
     }
+    # Deleting a container is not like deleting a record, and "this can't be
+    # undone" is read as a verdict on the WORK inside it. It isn't: a list's
+    # missions are refiled to the Inbox and a section's are merely ungrouped.
+    # Saying the generic line here would frighten someone out of tidying their
+    # board, or worse, have them believe they had just destroyed the contents.
+    if action_type == "delete_list":
+        return (f"Delete the list '{title}'? Its missions move to the Inbox — "
+                f"they are not deleted. Any sections in it go. "
+                f"Reply YES to confirm.")
+    if action_type == "delete_section":
+        return (f"Delete the section '{title}'? Its missions stay in the list, "
+                f"just no longer grouped. Reply YES to confirm.")
     kind = kind_map.get(action_type, "item")
     return f"Delete the {kind} '{title}'? This can't be undone. Reply YES to confirm."
 
@@ -752,6 +764,17 @@ def _apply_delete(db: Session, user: models.BatAccount, action_type: str, args: 
         briefing_service.delete_briefing(db, user, str(args.get("kind", "")))
     elif action_type == "delete_reminder":
         briefing_service.delete_reminder(db, user, int(args.get("reminder_id", -1)))
+    elif action_type == "delete_list":
+        row = list_service.find_by_name(db, user, str(args.get("list") or ""))
+        if row is not None:
+            list_service.delete_list(db, user, row.id)
+    elif action_type == "delete_section":
+        parent = list_service.find_by_name(db, user, str(args.get("list") or ""))
+        if parent is not None:
+            row = section_service.find_by_name(
+                db, user, parent.id, str(args.get("section") or ""))
+            if row is not None:
+                section_service.delete_section(db, user, row.id)
 
 
 def _execute_pending(
@@ -783,20 +806,10 @@ def _execute_pending(
 
     # Fresh read of the title at execution time, not the stale pending record.
     title = describe_tool_target(db, user, row.action_type, args) or "item"
-    if row.action_type == "delete_note":
-        delete_note(db, user, int(args.get("note_id", -1)))
-    elif row.action_type == "delete_countdown":
-        delete_countdown(db, user, int(args.get("countdown_id", -1)))
-    elif row.action_type == "delete_mission":
-        delete_mission(db, user, int(args.get("mission_id", -1)))
-    elif row.action_type == "delete_habit":
-        delete_habit(db, user, int(args.get("habit_id", -1)))
-    elif row.action_type == "delete_event":
-        delete_event(db, user, int(args.get("event_id", -1)))
-    elif row.action_type == "delete_briefing":
-        briefing_service.delete_briefing(db, user, str(args.get("kind", "")))
-    elif row.action_type == "delete_reminder":
-        briefing_service.delete_reminder(db, user, int(args.get("reminder_id", -1)))
+    # Through _apply_delete, not a second copy of the same chain: this branch
+    # used to repeat all seven, so a newly gated tool added to one and not the
+    # other would be armed, confirmed, reported as deleted — and still there.
+    _apply_delete(db, user, row.action_type, args)
     db.delete(row)
     db.commit()
     return f"Deleted '{title}'."
