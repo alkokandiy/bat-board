@@ -365,8 +365,18 @@ READ_TOOLS = [
      "parameters": {"type": "object", "properties": {
          "mission_id": {"type": "integer"},
      }, "required": ["mission_id"]}},
-    {"name": "list_habits", "description": "List the user's habits with streaks.",
+    {"name": "list_habits", "description": "List the user's habits with their streaks and a short adherence summary. A streak is only what is unbroken RIGHT NOW, and it reads a deliberate rest and a collapse identically — for how a habit has actually been going, read get_habit_history.",
      "parameters": {"type": "object", "properties": {}}},
+    {"name": "get_habit_history", "description": "One month of a habit's actual record, day by day — the thing to read when asked how a habit is REALLY going. The streak says only what is unbroken right now; this says what happened. Each day carries a `state`, and only `missed` is a failure: `rested` is a rest the user called deliberately, `not_due` is a day the habit never asked for, `before` predates the habit existing, and `upcoming` includes today, which is still running. Never describe any of those four as a miss or a gap — report `missed_this_month` for that. `check_in_rate` is out of the occasions that actually asked, rest days excluded, and is null (NOT 0) when nothing was due yet.",
+     "parameters": {"type": "object", "properties": {
+         "habit_id": {"type": "integer"},
+         "month": {"type": "string", "description": "YYYY-MM. Defaults to the current month in the user's timezone."},
+     }, "required": ["habit_id"]}},
+    {"name": "get_habit_rest_days", "description": "The days the user deliberately rested this habit, newest first, with whatever reason they gave. A rest is a decision they made, never a lapse — read these before saying anything about a gap in a habit.",
+     "parameters": {"type": "object", "properties": {
+         "habit_id": {"type": "integer"},
+         "limit": {"type": "integer", "description": "How many to return, newest first. Defaults to 60."},
+     }, "required": ["habit_id"]}},
     {"name": "list_upcoming_events", "description": "List calendar events that have not finished yet, soonest first. Each event carries `starts`/`ends` already converted to the user's own clock — read those, never convert `start_time` yourself. Use `days` for 'this week' or 'today', and `include_past` only when they ask about events that have already happened.",
      "parameters": {"type": "object", "properties": {
          "days": {"type": "integer", "description": "Only events starting within this many days from now."},
@@ -686,7 +696,8 @@ CAPABILITY_GROUPS = [
         "delete_mission", "get_lists", "create_list",
         "create_section"]),
     ("Habits", [
-        "list_habits", "create_habit", "update_habit", "check_in_habit",
+        "list_habits", "get_habit_history", "get_habit_rest_days",
+        "create_habit", "update_habit", "check_in_habit",
         "rest_habit", "unrest_habit", "delete_habit"]),
     ("Focus sessions", [
         "start_focus_session", "stop_focus_session", "end_focus_session",
@@ -1038,6 +1049,27 @@ def execute_tool(
         db.refresh(m)
         return {"mission": _mission_dict(m),
                 "points_taken_back": points_before - current_user.points}
+    if name == "get_habit_history":
+        try:
+            # Returned verbatim. Reshaping it here would give the web API and
+            # Alfred two different versions of the same record, and the states
+            # are the whole point of 38b — a flattened `rested` would have him
+            # re-tell someone the exact thing a rest day exists to stop saying.
+            out = habit_service.history(
+                db, current_user, int(args["habit_id"]), args.get("month"))
+        except ValueError as exc:
+            return {"error": str(exc)}
+        if out is None:
+            return {"error": "Habit not found"}
+        return out
+    if name == "get_habit_rest_days":
+        rows = habit_service.rest_days(
+            db, current_user, int(args["habit_id"]),
+            limit=int(args["limit"]) if args.get("limit") else 60)
+        if rows is None:
+            return {"error": "Habit not found"}
+        return {"habit_id": int(args["habit_id"]), "rest_days": rows,
+                "count": len(rows)}
     if name == "get_lists":
         rows = list_service.list_lists(db, current_user)
         counts = list_service.open_counts(db, current_user)
