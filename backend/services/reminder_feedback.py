@@ -4,8 +4,8 @@ Until now, nothing. `BatReminderLog` recorded that an occurrence was sent and
 stopped there, the message carried no buttons, and the scheduler fired on
 schedule for ever. A reminder the user never acted on and a reminder they
 relied on every day were indistinguishable to the system, so it treated both
-the same way — which is why a month of ignored medicine reminders kept
-arriving unchanged.
+the same way — which is why a month of ignored reminders kept arriving
+unchanged.
 
 This module is the return path. It is deliberately small: record the answer,
 count the silence, and say when a reminder has stopped working. What to *do*
@@ -66,8 +66,8 @@ def record_outcome(db: Session, current_user: models.BatAccount,
 
     Returns the row, or None for an unknown/foreign reminder or one that was
     never actually sent. Answering twice is harmless — the last answer wins,
-    because a user who taps "not today" and then takes the medicine anyway is
-    telling the truth the second time.
+    because a user who taps "not today" and then does it anyway is telling
+    the truth the second time.
     """
     if outcome not in OUTCOMES:
         raise ValueError(f"Unknown outcome {outcome!r}. One of: {', '.join(OUTCOMES)}")

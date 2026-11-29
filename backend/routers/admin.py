@@ -28,8 +28,8 @@ def _admin_names() -> set:
     """Configured admin usernames, case-folded.
 
     Folding matters in both directions: it stops a case variant of the
-    configured name being claimable, and stops an owner configured as "Thomas"
-    silently having no powers because they registered as "thomas".
+    configured name being claimable, and stops an owner configured as "Bruce"
+    silently having no powers because they registered as "bruce".
     """
     raw = get_settings().admin_usernames or ""
     return {n.strip().casefold() for n in raw.split(",") if n.strip()}

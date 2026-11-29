@@ -1,15 +1,14 @@
 """Alfred can see what he said, and what the user replied to.
 
-Three failures the owner reported from one screenshot:
+Three failures reported from one screenshot:
 
-  "it's just firing messages without knowing the context, what sent last
-   time and what received."
-  "if i reply to older message it doesn't know i am replying."
-  "the shittest thing here is telling me to another mission."
+  - messages fired without any sense of what was last sent or received
+  - a reply to an older message was not recognised as a reply to it
+  - a reply about one thing was answered about a completely different one
 
-The third is the one that matters. He replied to a message about his
-medication reminder with "Change it's time" and was answered "I have found
-the mission to learn dots, sir." None of the three were prompt failures:
+The third is the one that matters. A reply to a reminder, saying "Change
+it's time", was answered "I have found the mission to learn dots, sir."
+None of the three were prompt failures:
 proactive messages were never written to the message table, reply_to_message
 was never read, and the board matcher scored any substring at 0.92.
 """
@@ -96,7 +95,7 @@ class TestHeCanSeeWhatHeSent:
         try:
             user = db.get(models.BatAccount, uid)
             alfred_context.record_outbound(
-                db, user, "Your medication reminder has been suspended.",
+                db, user, "Your stretches reminder has been suspended.",
                 origin="reminder", telegram_message_id=4242)
             session = alfred_agent.get_active_session(db, user)
             assert session is not None
@@ -120,10 +119,10 @@ class TestHeCanSeeWhatHeSent:
             s = alfred_agent.create_session(db, user, "t")
             alfred_agent.set_active_session(db, user, s.id)
             alfred_agent.store_turn(db, user, s.id, "morning", "Good morning.")
-            alfred_context.record_outbound(db, user, "Reminder: medication.",
+            alfred_context.record_outbound(db, user, "Reminder: stretches.",
                                            origin="reminder")
             history = alfred_agent.get_history(db, user, s.id)
-            assert any("Reminder: medication." in m["content"] for m in history)
+            assert any("Reminder: stretches." in m["content"] for m in history)
         finally:
             db.close()
 
@@ -211,11 +210,11 @@ class TestHeKnowsWhatYouRepliedTo:
         try:
             user = db.get(models.BatAccount, uid)
             r = briefing_service.create_reminder(
-                db, user, message="Take the medicine", recurrence="daily",
+                db, user, message="Do the stretches", recurrence="daily",
                 send_time="21:00")
             alfred_context.record_outbound(
                 db, user,
-                "The daily reminder for your medication has been suspended.",
+                "The daily reminder for your stretches has been suspended.",
                 origin="reminder", telegram_message_id=777,
                 about=("reminder", r.id))
 
@@ -223,7 +222,7 @@ class TestHeKnowsWhatYouRepliedTo:
             assert quoted is not None
             assert quoted.recognised is True
             assert quoted.about == ("reminder", r.id)
-            assert quoted.about_label == "Take the medicine"
+            assert quoted.about_label == "Do the stretches"
             assert quoted.role == "assistant"
         finally:
             db.close()
@@ -235,19 +234,19 @@ class TestHeKnowsWhatYouRepliedTo:
         try:
             user = db.get(models.BatAccount, uid)
             r = briefing_service.create_reminder(
-                db, user, message="Take the medicine", recurrence="daily",
+                db, user, message="Do the stretches", recurrence="daily",
                 send_time="21:00")
             alfred_context.record_outbound(
-                db, user, "The daily reminder for your medication has been suspended.",
+                db, user, "The daily reminder for your stretches has been suspended.",
                 origin="reminder", telegram_message_id=777,
                 about=("reminder", r.id))
             quoted = alfred_context.resolve_reply(db, user, {"message_id": 777})
             annotated = alfred_context.annotate(user, "Change it's time", quoted)
 
             assert f"reminder id {r.id}" in annotated
-            assert "Take the medicine" in annotated
+            assert "Do the stretches" in annotated
             assert "do not call find_on_board" in annotated
-            assert "medication has been suspended" in annotated
+            assert "stretches has been suspended" in annotated
             # The user's own words survive intact.
             assert annotated.rstrip().endswith("Change it's time")
         finally:
@@ -383,10 +382,10 @@ class TestATapIsAnAnswer:
         try:
             user = db.get(models.BatAccount, uid)
             r = briefing_service.create_reminder(
-                db, user, message="Take the medicine", recurrence="daily",
+                db, user, message="Do the stretches", recurrence="daily",
                 send_time="21:00")
             alfred_context.record_action(
-                db, user, '[Marked done the reminder "Take the medicine"]',
+                db, user, '[Marked done the reminder "Do the stretches"]',
                 about=("reminder", r.id))
             row = db.query(models.BatAlfredMessage).filter_by(
                 owner_id=uid, origin="button").one()
@@ -402,7 +401,7 @@ class TestATapIsAnAnswer:
             user = db.get(models.BatAccount, uid)
             s = alfred_agent.create_session(db, user, "t")
             alfred_agent.set_active_session(db, user, s.id)
-            alfred_context.record_outbound(db, user, "Reminder: medication.",
+            alfred_context.record_outbound(db, user, "Reminder: stretches.",
                                            origin="reminder")
             alfred_context.record_action(db, user, "[Marked done the reminder]")
             history = alfred_agent.get_history(db, user, s.id)
@@ -478,7 +477,7 @@ class TestHisOwnVoiceIsNotAConversation:
         db = SessionLocal()
         try:
             user = db.get(models.BatAccount, uid)
-            alfred_context.record_outbound(db, user, "Reminder: medication.",
+            alfred_context.record_outbound(db, user, "Reminder: stretches.",
                                            origin="reminder")
             row = db.query(models.BatAlfredMessage).filter_by(owner_id=uid).one()
             now = datetime.now(timezone.utc)

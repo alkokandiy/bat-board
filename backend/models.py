@@ -45,7 +45,7 @@ class BatAccount(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     # IANA zone name (e.g. "Asia/Tashkent"); day boundaries are computed in it.
     timezone = Column(String, nullable=True)
-    # How Alfred addresses this user (e.g. "Master Al-Kokandiy"); None = username.
+    # How Alfred addresses this user (e.g. "Master Wayne"); None = username.
     alfred_address = Column(String, nullable=True)
     # Proactive check-ins ("nudges"): Alfred reaching out unprompted when
     # something on the board deserves a word. Quiet hours are local HH:MM.
@@ -547,7 +547,7 @@ class BatBriefingLog(Base):
 
 
 class BatReminder(Base):
-    """A user-defined reminder Alfred pushes on a schedule (take medicine, etc.)."""
+    """A user-defined reminder Alfred pushes on a schedule (do the stretches, etc.)."""
 
     __tablename__ = "bat_reminders"
 

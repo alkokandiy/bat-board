@@ -331,14 +331,11 @@ class TestCategories:
 # --- the switch and the settings -------------------------------------------
 
 class TestTheSwitch:
-    def test_finance_is_off_until_there_is_data_or_a_choice(self, client, auth_headers):
+    def test_finance_is_on_unless_it_was_switched_off(self, client, auth_headers):
+        """It used to be off until finance data existed — which made it
+        unreachable, since the only way to create that data was through a
+        panel the sidebar hid until it existed. See TestItIsReachableAtAll."""
         h = auth_headers("fin_sw1")
-        assert client.get("/api/finance/settings", headers=h).json()["finance_enabled"] is False
-
-    def test_creating_an_account_turns_it_on_without_being_asked(self, client, auth_headers):
-        h = auth_headers("fin_sw2")
-        client.post("/api/finance/accounts", headers=h, json={
-            "name": "Cash", "group": "cash", "currency": "UZS"})
         assert client.get("/api/finance/settings", headers=h).json()["finance_enabled"] is True
 
     def test_switching_it_off_destroys_nothing(self, client, auth_headers):
@@ -399,3 +396,34 @@ class TestCurrencyExponents:
         assert fs.exponent("JPY") == 0
         assert fs.exponent("KWD") == 3
         assert fs.exponent("uzs") == 2
+
+
+class TestItIsReachableAtAll:
+    """The deadlock: finance resolved NULL to "on if they already have data",
+    but the only way to create that data was through a panel the sidebar
+    hid until the data existed. Nobody could ever reach it."""
+
+    def test_a_new_user_can_find_it(self, client, auth_headers):
+        h = auth_headers("fin_reach1")
+        assert client.get("/api/finance/settings", headers=h).json()["finance_enabled"] is True
+
+    def test_switching_it_off_is_an_explicit_choice_that_sticks(self, client, auth_headers):
+        h = auth_headers("fin_reach2")
+        client.put("/api/finance/settings", headers=h, json={"finance_enabled": False})
+        assert client.get("/api/finance/settings", headers=h).json()["finance_enabled"] is False
+
+    def test_it_can_always_be_switched_back_on(self, client, auth_headers):
+        h = auth_headers("fin_reach3")
+        client.put("/api/finance/settings", headers=h, json={"finance_enabled": False})
+        client.put("/api/finance/settings", headers=h, json={"finance_enabled": True})
+        assert client.get("/api/finance/settings", headers=h).json()["finance_enabled"] is True
+
+    def test_switching_it_off_still_destroys_nothing(self, client, auth_headers):
+        h = auth_headers("fin_reach4")
+        cash, _, food, _ = _setup(client, h)
+        _expense(client, h, cash["id"], food["id"], 6_000)
+        client.put("/api/finance/settings", headers=h, json={"finance_enabled": False})
+        client.put("/api/finance/settings", headers=h, json={"finance_enabled": True})
+        rows = client.get("/api/finance/ledger", headers=h, params={
+            "start": "2026-11-01", "end": "2026-11-30"}).json()["transactions"]
+        assert len(rows) == 1

@@ -89,14 +89,22 @@ def has_finance_data(db: Session, user: models.BatAccount) -> bool:
 def is_enabled(db: Session, user: models.BatAccount) -> bool:
     """Is the finance track active for this user?
 
-    Tri-state rather than a boolean. An explicit choice wins; NULL resolves to
-    "on if they already have finance data", so nobody who never asked for it
-    gets a money module, and nobody using one loses it.
+    Tri-state rather than a boolean, and NULL means ON.
+
+    It used to resolve NULL to "on if they already have finance data", a rule
+    borrowed from a module that also had a settings toggle to turn it back on.
+    This one did not. The result was a deadlock: no data meant no entry in the
+    sidebar, no entry meant no way to reach the panel, and the panel was the
+    only place an account could be created. The module was unreachable by
+    anyone who had not already used it, which was nobody.
+
+    So the default is on, and switching it off is an explicit choice made in
+    the profile — where it can also be switched back.
     """
     explicit = getattr(user, "finance_enabled", None)
     if explicit is not None:
         return bool(explicit)
-    return has_finance_data(db, user)
+    return True
 
 
 def set_enabled(db: Session, user: models.BatAccount, enabled: bool) -> bool:

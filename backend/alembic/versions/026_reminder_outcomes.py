@@ -1,7 +1,7 @@
 """A reminder can be answered.
 
-The owner's medicine reminder fired every evening for a month. He took none of
-them, and it kept going, because the system had no way to know. `BatReminder`
+A daily reminder fired every evening for a month and was acted on none of
+those times, and it kept going, because the system had no way to know. `BatReminder`
 held no outcome field of any kind, `BatReminderLog` recorded only `sent_at`,
 and the message went out as plain text with no buttons — so even a user who
 wanted to answer had nothing to press.

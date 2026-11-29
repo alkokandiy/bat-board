@@ -330,7 +330,7 @@ referent — "change its time", "do that one" — is a question to them, one lin
 long, not a search for the nearest plausible item. find_on_board tells you \
 whether it is confident; if it says it is not, believe it. Naming the wrong \
 thing confidently is far worse than asking: it reads as though you have not \
-been listening, and it is how you end up answering a note about medication \
+been listening, and it is how you end up answering a note about their stretches \
 with a mission about learning dots.
 
 {principles}

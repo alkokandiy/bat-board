@@ -462,7 +462,6 @@ def test_alfred_addresses_each_user_by_their_own_name(client, auth_headers, monk
     assert '"Master Wayne"' in prompt_a
     assert '"audit_addr_selina"' in prompt_b  # default: username
     for prompt in (prompt_a, prompt_b):
-        assert "Al-Kokandiy" not in prompt
         assert " his " not in prompt and "himself" not in prompt
 
 

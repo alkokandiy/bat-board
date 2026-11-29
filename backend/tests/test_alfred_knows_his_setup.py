@@ -169,9 +169,16 @@ def test_it_is_a_read_that_touches_nothing():
 
 
 def test_it_reports_whether_finance_is_on():
+    """Finance is on by default — it used to resolve to "on only once there is
+    finance data", which made the module unreachable, since the only way to
+    create that data was through a panel the sidebar hid until it existed.
+    What matters here is that Alfred reports the state truthfully either way."""
     uid = _mk_user()
     db = SessionLocal()
     try:
+        assert _state(db, uid)["tracks"]["finance"] is True
+        db.get(models.BatAccount, uid).finance_enabled = False
+        db.commit()
         assert _state(db, uid)["tracks"]["finance"] is False
         db.get(models.BatAccount, uid).finance_enabled = True
         db.commit()
