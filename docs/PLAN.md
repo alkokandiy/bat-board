@@ -39,7 +39,7 @@ document you had open. Its content is at the end of this file under
 | 25 | A habit detail panel | done (2026-11-20) |
 | 26 | The ledger | done (2026-11-20) |
 | 27 | Alfred can log it, and what he is allowed to say | open |
-| 28 | Bringing the history in, and getting it out | open |
+| 28 | Bringing the history in, and getting it out | done (2026-11-29) |
 | 29 | Budgets, and the month that starts on payday | open |
 | 30 | The predictable half, posted for you | open |
 | 31 | Where the money went | open |
@@ -51,7 +51,7 @@ document you had open. Its content is at the end of this file under
 | 37 | Alfred reads a receipt | open |
 | 38 | What Alfred cannot operate yet | open |
 
-**17 done, 15 open, 8 dropped.**
+**18 done, 14 open, 8 dropped.**
 
 ---
 
@@ -59,8 +59,8 @@ document you had open. Its content is at the end of this file under
 
 **One thing at a time, in this order.** Agreed with the owner 2026-11-28.
 Every open item is below as a single buildable step, so "what is next" is
-never a judgement call made twice. Fifteen open phases, twenty steps — phase
-38 splits into six.
+never a judgement call made twice. Fourteen open phases, nineteen remaining steps — phase
+38 splits into six, and step 8 (phase 28) is done.
 
 The order follows three rules, and deviates from none of them for taste:
 a gap that makes the app *wrong* outranks a gap that makes it *smaller*;
@@ -76,7 +76,7 @@ chains below are hard, not preferences.
 | 5 | **38e** — what he is working with | He sets up briefings that only arrive over Telegram and cannot tell whether Telegram is linked. One read ends a class of confident wrong answers |
 | 6 | **38d** — sections he can see, lists he can tidy | The last of the Alfred reads, and the only one with a write worth gating |
 | 7 | **27** — Alfred can log it | Takes the queue-jump the finance order already permits. It is the phase that decides whether the ledger gets *used*, and 37 cannot start without it |
-| 8 | **28** — bringing the history in | Nothing downstream is true until the real months are loaded. Every report and budget before this is a demo |
+| ~~8~~ | ~~**28** — bringing the history in~~ **done 2026-11-29** | Built out of queue order because the owner sent the export. 403 rows, every month verified against Money Manager's own figures |
 | 9 | **31** — where the money went | First surface worth building, because 28 just made it honest |
 | 10 | **20** — attachments | **Gated on the backups answer** (see below), not on code |
 | 11 | **37** — Alfred reads a receipt | Needs 20 for somewhere to keep the image and 27 for the tools to write the row. Riskiest thing in the project; it proposes and never posts |
@@ -671,7 +671,43 @@ boundary matters:
 **Done when** the owner can log a day's spending in Telegram without opening the
 app, and the prompt work is reviewed by hand rather than generated.
 
-## 28 — Bringing the history in, and getting it out
+## 28 — Bringing the history in, and getting it out ✅ done 2026-11-29
+
+Built against the owner's real export — 411 rows, 20 June to 29 November —
+and verified the only way that means anything: the totals it produces were
+checked against the figures Money Manager itself displayed, month by month.
+All six months matched to the som, 403 transactions created, nothing failed.
+
+Three things about the format were found by reading a real file rather than
+assumed, and each would have been a silent corruption:
+
+- **Blank cells are absent from the XML, not empty.** A row with no
+  subcategory simply has no cell for that column, so a positional reader
+  slides every later value one place left — the amount lands in Currency and
+  the kind lands in Amount. Everything is indexed by column reference.
+- **A transfer is exported as TWO rows**, out of one account and into the
+  other, same instant and amount. Imported naively that is two transactions
+  and a ledger with money invented in it. The OUT row becomes the transaction;
+  the IN row is the same movement seen from the far end and is skipped.
+- **The last column repeats the header "Accounts" while holding the amount.**
+  Trusting a header name would file every row against an account called
+  "5000". The counterpart account comes from the Category column, where the
+  format actually puts it.
+
+Idempotent by content hash (migration 037), including an occurrence counter so
+two genuinely identical purchases in the same second both import while the
+same file twice adds nothing. The preview writes nothing and is shown first.
+
+**One honest gap, surfaced in the interface rather than left to be
+discovered:** the export carries transactions, not opening balances, so
+accounts begin at zero and balances are the sum of the imported flows. Anyone
+with money before the file begins sets an opening balance afterwards.
+
+Export is CSV, and deliberately in major units with the currency beside them:
+that file is for people and other programs, not for re-entry into the
+minor-unit arithmetic the ledger uses internally.
+
+### Original plan
 
 Early on purpose. Every report, budget and projection downstream is only as
 interesting as the history behind it, and the owner has years of it in Money

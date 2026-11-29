@@ -14,8 +14,8 @@ Merging to `main` therefore ships to real users — treat it that way.
 ## Commands
 
 ```bash
-cd backend && .venv/bin/python -m pytest tests/ -q      # 884 tests
-cd frontend && npx vitest run                           # 440 tests
+cd backend && .venv/bin/python -m pytest tests/ -q      # 1000 tests
+cd frontend && npx vitest run                           # 450 tests
 cd frontend && npm run build
 ```
 
@@ -43,7 +43,7 @@ Never run a dev server to "check" something; run the tests.
   create a real list to stand in for it, and never let a `list_id` reach a
   mission without `list_service.resolve` — it is the only thing stopping a
   mission being filed into another user's list.
-- Migrations are numbered (`036` is current head). New migration = next number,
+- Migrations are numbered (`037` is current head). New migration = next number,
   additive where possible, and must be reversible.
 - Comments explain **why**, not what — especially the non-obvious decision behind a
   line. Match the surrounding density; don't narrate the code.
@@ -87,6 +87,12 @@ Never run a dev server to "check" something; run the tests.
    place that knows what shape each of the three kinds takes — routers, Alfred's
    tools and any importer all go through it.
 6. Secrets come from env via `config.py`. Never log or return an API key.
+   **No real user data in the repository, ever — it is public.** Test fixtures
+   get invented figures; real amounts, balances and ledgers live in the
+   database and nowhere else. This was broken once: the finance tests were
+   seeded from the owner's own export, which put a month of his income into a
+   public `.js` file. When building against a real file, read it from outside
+   the repo and invent the numbers that go in.
 7. Tests are part of the change, not an afterthought — and a bug fix gets a test
    that fails before the fix.
 

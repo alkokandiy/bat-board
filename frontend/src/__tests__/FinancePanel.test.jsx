@@ -48,7 +48,7 @@ beforeEach(() => {
   api.getFinanceAccounts.mockResolvedValue([CASH, CARD]);
   api.getFinanceCategories.mockResolvedValue(CATEGORIES);
   api.getLedger.mockResolvedValue(ledger([txn()], {
-    income_minor: 101850000, expense_minor: 136050000, net_minor: -34200000,
+    income_minor: 987654321, expense_minor: 1111111111, net_minor: -123456790,
   }));
 });
 
@@ -58,9 +58,9 @@ describe('the three figures at the top', () => {
   it('shows income, expense and the net for the window', async () => {
     render(<FinancePanel />);
     const totals = await screen.findByTestId('finance-totals');
-    expect(within(totals).getByText('1 018 500,00')).toBeTruthy();
-    expect(within(totals).getByText('1 360 500,00')).toBeTruthy();
-    expect(within(totals).getByText('-342 000,00')).toBeTruthy();
+    expect(within(totals).getByText('9 876 543,21')).toBeTruthy();
+    expect(within(totals).getByText('11 111 111,11')).toBeTruthy();
+    expect(within(totals).getByText('-1 234 567,90')).toBeTruthy();
   });
 
   it('renders a negative net as negative, never as a bare number', async () => {
@@ -78,7 +78,7 @@ describe('the daily record', () => {
 
   it('shows a transfer as an account-to-account move, not as spending', async () => {
     api.getLedger.mockResolvedValue(ledger([
-      txn({ id: 5, kind: 'transfer', amount_minor: 31000000, category_id: null,
+      txn({ id: 5, kind: 'transfer', amount_minor: 44400000, category_id: null,
             category_name: null, category_icon: null, note: null,
             from_account_id: 1, to_account_id: 2,
             from_account_name: 'Cash', to_account_name: 'Card' }),
@@ -122,7 +122,7 @@ describe('moving between months', () => {
 describe('the calendar', () => {
   it('leaves transfers out of a day cell', async () => {
     api.getLedger.mockResolvedValue(ledger([
-      txn({ id: 9, kind: 'transfer', amount_minor: 31000000, category_id: null,
+      txn({ id: 9, kind: 'transfer', amount_minor: 44400000, category_id: null,
             from_account_id: 1, to_account_id: 2 }),
     ]));
     render(<FinancePanel />);

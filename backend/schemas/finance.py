@@ -2,7 +2,7 @@
 
 Amounts cross the wire as integer minor units under `*_minor` names, so there
 is no point at which a float could round somebody's money. Formatting into
-"UZS 1 018 500,00" is the browser's job, from the currency and its exponent.
+"UZS 9 876 543,21" is the browser's job, from the currency and its exponent.
 """
 
 from datetime import date, datetime

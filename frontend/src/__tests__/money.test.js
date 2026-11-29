@@ -3,7 +3,7 @@ import { formatMinor, formatMoney, parseToMinor, exponent, monthWindow, toDateSt
 
 describe('formatting minor units', () => {
   it('renders a real figure the way the ledger reads it', () => {
-    expect(formatMinor(101850000, 'UZS')).toBe('1 018 500,00');
+    expect(formatMinor(987654321, 'UZS')).toBe('9 876 543,21');
   });
 
   it('keeps the minor part even when it is zeros', () => {
@@ -20,7 +20,7 @@ describe('formatting minor units', () => {
   });
 
   it('puts the sign in front, never inside the digits', () => {
-    expect(formatMinor(-34200000, 'UZS')).toBe('-342 000,00');
+    expect(formatMinor(-55500000, 'UZS')).toBe('-555 000,00');
   });
 
   it('marks a positive only when asked', () => {
@@ -31,7 +31,7 @@ describe('formatting minor units', () => {
   });
 
   it('prefixes the currency when there is one', () => {
-    expect(formatMoney(101850000, 'UZS')).toBe('UZS 1 018 500,00');
+    expect(formatMoney(987654321, 'UZS')).toBe('UZS 9 876 543,21');
     expect(formatMoney(100, null)).toBe('1,00');
   });
 });
@@ -74,8 +74,8 @@ describe('parsing what someone typed', () => {
   });
 
   it('ignores the spaces a grouped number is typed with', () => {
-    expect(parseToMinor('1 018 500', 'UZS')).toBe(101850000);
-    expect(parseToMinor('1 018 500', 'UZS')).toBe(101850000);
+    expect(parseToMinor('9 876 543', 'UZS')).toBe(987654300);
+    expect(parseToMinor('9 876 543', 'UZS')).toBe(987654300);
   });
 
   it('rounds for a currency with no minor unit rather than dropping it', () => {

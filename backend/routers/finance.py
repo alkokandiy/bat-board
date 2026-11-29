@@ -8,7 +8,12 @@ rule, because the day they disagree is the day a balance stops being arguable.
 from datetime import date
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+import csv
+import io as _io
+
+from fastapi import (APIRouter, Depends, File, HTTPException, Query, Request,
+                     UploadFile, status)
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 import models
@@ -17,7 +22,7 @@ from schemas.finance import (AccountCreate, AccountResponse, CategoryCreate,
                              CategoryResponse, FinanceSettings,
                              FinanceSettingsUpdate, LedgerResponse, PeriodTotals,
                              TransactionCreate, TransactionResponse)
-from services import finance_service
+from services import finance_import, finance_service
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -198,3 +203,89 @@ def delete_transaction(
     if not finance_service.delete_transaction(db, current_user, txn_id):
         raise HTTPException(status_code=404, detail="No such transaction")
     return None
+
+
+# --- import and export -----------------------------------------------------
+
+# A ledger is somebody's own record. Getting it out again is a feature, not a
+# courtesy, and getting it in must never be a one-way door — hence the dry run.
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+
+
+async def _read_upload(file: UploadFile) -> bytes:
+    blob = await file.read()
+    if not blob:
+        raise HTTPException(status_code=400, detail="That file is empty")
+    if len(blob) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="That file is too large")
+    return blob
+
+
+@router.post("/import/preview")
+@limiter.limit("10/minute")
+async def preview_import(
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """What this file would do. Writes nothing."""
+    blob = await _read_upload(file)
+    try:
+        return finance_import.plan(db, current_user, blob)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/import")
+@limiter.limit("5/minute")
+async def run_import(
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Import for real. Running it twice with the same file adds nothing."""
+    blob = await _read_upload(file)
+    try:
+        return finance_import.run(db, current_user, blob)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/export.csv")
+def export_csv(
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """The whole ledger, in a format anything can read.
+
+    Amounts are written in major units with the currency beside them, because
+    this file is for people and other programs, not for re-entry into the
+    minor-unit arithmetic the ledger uses internally.
+    """
+    from decimal import Decimal
+
+    accounts = {a.id: a.name for a in finance_service.list_accounts(db, current_user, True)}
+    categories = {c.id: c for c in finance_service.list_categories(db, current_user)}
+
+    buffer = _io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["Date", "Kind", "Amount", "Currency", "From", "To",
+                     "Category", "Subcategory", "Note", "Description"])
+    for txn in finance_service.list_transactions(db, current_user, limit=100000):
+        category = categories.get(txn.category_id)
+        parent = categories.get(category.parent_id) if category and category.parent_id else None
+        amount = Decimal(txn.amount_minor).scaleb(-finance_service.exponent(txn.currency))
+        writer.writerow([
+            txn.occurred_on.isoformat(), txn.kind, f"{amount:f}", txn.currency,
+            accounts.get(txn.from_account_id, ""), accounts.get(txn.to_account_id, ""),
+            (parent or category).name if category else "",
+            category.name if parent else "",
+            txn.note or "", txn.description or "",
+        ])
+
+    buffer.seek(0)
+    return StreamingResponse(
+        iter([buffer.getvalue()]), media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="bat-board-ledger.csv"'})
