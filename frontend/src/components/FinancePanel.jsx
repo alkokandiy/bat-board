@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileUp, Plus, Trash2 } from 'lucide-react';
 import { api } from '../utils/api';
 import { Button, EmptyState, IconButton, Panel } from './ui';
 import TransactionForm from './TransactionForm';
+import LedgerImport from './LedgerImport';
 import { formatMinor, monthWindow, toDateString } from '../utils/money';
 
 /**
@@ -51,6 +52,7 @@ export default function FinancePanel({ onRefreshAccount }) {
   const [monthIndex, setMonthIndex] = useState(today.getMonth());
   const [view, setView] = useState('daily');
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const [settings, setSettings] = useState(null);
   const [accounts, setAccounts] = useState([]);
@@ -117,9 +119,19 @@ export default function FinancePanel({ onRefreshAccount }) {
   if (!accounts.length && !adding) {
     return (
       <Panel title="MONEY" bodyClassName="p-4">
-        <EmptyState action={<Button tone="primary" onClick={() => setAdding(true)}>Set up an account</Button>}>
-          Nothing to track yet — add where your money sits
+        <EmptyState action={(
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button tone="primary" onClick={() => setAdding(true)}>Set up an account</Button>
+            <Button tone="ghost" onClick={() => setImporting(true)}>
+              <FileUp size={14} /> Import from Money Manager
+            </Button>
+          </div>
+        )}>
+          Nothing to track yet — add where your money sits, or bring a ledger with you
         </EmptyState>
+        {importing && (
+          <LedgerImport onImported={load} onClose={() => setImporting(false)} />
+        )}
         {error && <p className="mt-3 text-[11px] text-signal-late">{error}</p>}
       </Panel>
     );
@@ -129,11 +141,16 @@ export default function FinancePanel({ onRefreshAccount }) {
     <div className="space-y-4">
       <Panel
         title="MONEY"
-        action={
-          <Button tone="primary" size="sm" onClick={() => setAdding((v) => !v)}>
-            <Plus size={14} /> {adding ? 'Close' : 'Add'}
-          </Button>
-        }
+        action={(
+          <div className="flex items-center gap-2">
+            <Button tone="ghost" size="sm" onClick={() => setImporting(true)}>
+              <FileUp size={14} /> Import
+            </Button>
+            <Button tone="primary" size="sm" onClick={() => setAdding((v) => !v)}>
+              <Plus size={14} /> {adding ? 'Close' : 'Add'}
+            </Button>
+          </div>
+        )}
         bodyClassName="p-0"
       >
         {/* Month navigation */}
@@ -201,6 +218,13 @@ export default function FinancePanel({ onRefreshAccount }) {
           )}
         </div>
       </Panel>
+
+      {importing && (
+        <LedgerImport
+          onImported={() => { load(); onRefreshAccount?.(); }}
+          onClose={() => setImporting(false)}
+        />
+      )}
     </div>
   );
 }

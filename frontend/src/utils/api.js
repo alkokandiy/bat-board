@@ -95,6 +95,27 @@ async function refreshAccessToken() {
   return data.access_token;
 }
 
+/**
+ * Multipart upload. Deliberately NOT routed through `request`, which sets a
+ * JSON content type — a multipart body needs the browser to write its own
+ * boundary, and setting the header by hand produces a request the server
+ * cannot parse.
+ */
+async function uploadFinance(endpoint, file) {
+  const { access } = getTokens();
+  const body = new FormData();
+  body.append('file', file);
+  const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+    method: 'POST',
+    headers: access ? { Authorization: `Bearer ${access}` } : {},
+    body,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || 'That file could not be read.');
+  return data;
+}
+
+
 async function request(endpoint, options = {}) {
   const url = `${API_BASE_URL}${endpoint}`;
   const { access } = getTokens();
@@ -358,6 +379,11 @@ export const api = {
   getLedger: (start, end) =>
     request(`/finance/ledger?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`),
   createTransaction: (data) => request('/finance/transactions', { method: 'POST', body: data }),
+  // Import goes through fetch directly: `request` sets a JSON content type,
+  // and multipart needs the browser to set its own boundary.
+  previewImport: (file) => uploadFinance('/finance/import/preview', file),
+  runImport: (file) => uploadFinance('/finance/import', file),
+  exportLedgerUrl: () => `${API_BASE_URL}/finance/export.csv`,
   deleteTransaction: (id) => request(`/finance/transactions/${id}`, { method: 'DELETE' }),
 
   // Admin (gated server-side by ADMIN_USERNAMES; getAdminMe returns is_admin:false

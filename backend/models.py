@@ -748,6 +748,9 @@ class FinanceTransaction(Base):
 
     note = Column(String, nullable=True)           # the short label: "Taxi", "Orbit"
     description = Column(Text, nullable=True)      # the longer one, rarely used
+    # Content hash of the imported row, so re-importing a file cannot double a
+    # ledger. NULL for anything typed in by hand. Unique per owner.
+    import_key = Column(String, nullable=True, index=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
     owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"), nullable=False, index=True)
