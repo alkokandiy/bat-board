@@ -2,8 +2,8 @@
  * Minor units in, text out. The only place in the browser that turns a stored
  * integer into something a person reads.
  *
- * Amounts are integers of minor units everywhere else — 1 018 500,00 UZS is
- * 101850000 — so no arithmetic in this app ever happens in floating point,
+ * Amounts are integers of minor units everywhere else — 9 876 543,21 UZS is
+ * 987654321 — so no arithmetic in this app ever happens in floating point,
  * where 0.10 cannot be represented and a ledger quietly drifts.
  */
 
@@ -20,7 +20,7 @@ export function exponent(currency) {
 }
 
 /**
- * "1 018 500,00" — thin spaces between thousands, comma before the minor part,
+ * "9 876 543,21" — thin spaces between thousands, comma before the minor part,
  * which is how the numbers are already read in the app this replaces.
  */
 export function formatMinor(minor, currency, { sign = false } = {}) {
@@ -40,7 +40,7 @@ export function formatMinor(minor, currency, { sign = false } = {}) {
   return `${prefix}${text}`;
 }
 
-/** The same with its currency in front: "UZS 1 018 500,00". */
+/** The same with its currency in front: "UZS 9 876 543,21". */
 export function formatMoney(minor, currency, options) {
   const amount = formatMinor(minor, currency, options);
   return currency ? `${currency} ${amount}` : amount;

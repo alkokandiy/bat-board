@@ -87,6 +87,12 @@ Never run a dev server to "check" something; run the tests.
    place that knows what shape each of the three kinds takes — routers, Alfred's
    tools and any importer all go through it.
 6. Secrets come from env via `config.py`. Never log or return an API key.
+   **No real user data in the repository, ever — it is public.** Test fixtures
+   get invented figures; real amounts, balances and ledgers live in the
+   database and nowhere else. This was broken once: the finance tests were
+   seeded from the owner's own export, which put a month of his income into a
+   public `.js` file. When building against a real file, read it from outside
+   the repo and invent the numbers that go in.
 7. Tests are part of the change, not an afterthought — and a bug fix gets a test
    that fails before the fix.
 
