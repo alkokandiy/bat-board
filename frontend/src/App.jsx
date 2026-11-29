@@ -364,6 +364,16 @@ export default function App() {
     }
   };
 
+  // One place decides what "money is off" means for the UI: hide the entry,
+  // and step out of the Money view if that is where they happen to be
+  // standing — otherwise switching it off leaves them looking at it.
+  const handleFinanceEnabledChange = useCallback((enabled) => {
+    setFinanceEnabled(!!enabled);
+    if (!enabled) {
+      setCurrentView((view) => (view === 'finance' ? 'dashboard' : view));
+    }
+  }, []);
+
   const handleRefreshMissions = async () => {
     try {
       setMissions(await api.getMissions());
@@ -827,6 +837,7 @@ export default function App() {
           <ProfileSettings
             account={account}
             onRefreshAccount={handleRefreshAccount}
+            onFinanceEnabledChange={handleFinanceEnabledChange}
           />
         );
       default:

@@ -163,10 +163,11 @@ Tuesday"), proposing the revision, and holding the contract.
 
 ### Phase 6 — Alfred knows what he said *(done; from the owner, 4 Nov 2026)*
 
-> "it's just firing messages without knowing the context, what sent last time
-> and what received. and if i reply to older message it doesn't know i am
-> replying. and the shittest thing here is telling me to another mission,
-> which is unbelievably wrong thing that Alfred can say."
+> Reported from one screenshot: messages fired without any sense of what was
+> last sent or received; a reply to an older message not recognised as a reply
+> to it; and worst of the three, a reply about one thing answered about a
+> completely different one — which, as the report put it, is an unbelievable
+> thing for Alfred to say.
 
 Not a prompt problem. Three structural holes, found by reading the code:
 
@@ -183,8 +184,8 @@ Not a prompt problem. Three structural holes, found by reading the code:
    a confident match. A context-less Alfred asking "what did they mean?" got
    a near-random item back, labelled certain.
 
-Together those produce the screenshot exactly: a reply to a medication
-reminder, answered with a mission about learning dots.
+Together those produce the screenshot exactly: a reply about one reminder,
+answered with an unrelated mission.
 
 Fixed by recording outbound messages at the scheduler's one chokepoint,
 resolving `reply_to_message` into an explicit referent handed to the model,

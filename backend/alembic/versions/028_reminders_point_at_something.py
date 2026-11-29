@@ -1,6 +1,6 @@
 """A reminder can point at the thing it is about.
 
-Until now a reminder was free text and nothing else: "Take the medicine" and
+Until now a reminder was free text and nothing else: "Do the stretches" and
 "Work on the pricelist" were the same kind of object, so the buttons under
 them had to be the same too. That is why offering "Start focus" on every
 reminder is wrong — most reminders are not work, and taking a tablet takes a

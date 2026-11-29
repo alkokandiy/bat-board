@@ -147,18 +147,18 @@ def test_full_conversation_remember_then_recall(client, auth_headers, monkeypatc
 
     calls = _mock_llm(monkeypatch, [
         LLMResponse(tool_calls=[ToolCall("alfred_remember", {
-            "title": "Brother", "content": "Master's brother is named Thomas."})]),
+            "title": "Brother", "content": "Master's ward is named Richard."})]),
         LLMResponse(text="Noted, sir."),
         LLMResponse(tool_calls=[ToolCall("alfred_list_memory_topics", {})]),
-        LLMResponse(tool_calls=[ToolCall("alfred_recall", {"query": "brother"})]),
-        LLMResponse(text="Your brother is named Thomas, sir."),
+        LLMResponse(tool_calls=[ToolCall("alfred_recall", {"query": "ward"})]),
+        LLMResponse(text="Your ward is named Richard, sir."),
     ])
-    client.post("/api/telegram/webhook", json=_update("mem-conv", "My brother's name is Thomas"), headers=_headers())
-    client.post("/api/telegram/webhook", json=_update("mem-conv", "What's my brother's name?"), headers=_headers())
+    client.post("/api/telegram/webhook", json=_update("mem-conv", "My ward's name is Richard"), headers=_headers())
+    client.post("/api/telegram/webhook", json=_update("mem-conv", "What's my ward's name?"), headers=_headers())
 
     assert len(calls) == 5
     # The recall result actually reached the model before the final reply.
     recall_result = calls[3][0][-1]
     assert recall_result["role"] == "tool"
-    assert "Thomas" in str(recall_result["result"])
-    assert "Thomas" in sent[-1][0][2]
+    assert "Richard" in str(recall_result["result"])
+    assert "Richard" in sent[-1][0][2]

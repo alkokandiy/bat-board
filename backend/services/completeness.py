@@ -102,10 +102,10 @@ def undated_countdowns_or_events(db: Session, user: models.BatAccount) -> list:
 
 
 # Alfred's own memory notes accumulate and never leave. Some are durable
-# ("their name is Al-Kokandiy"); some were only ever true for a week ("once
-# bro arrives we do these jobs together"). He cannot tell which from age
-# alone, and he must never decide alone — so this hands him the candidates
-# and the rule, and the user keeps the final word.
+# ("their sister's name is Barbara"); some were only ever true for a week
+# ("while the builders are in, work from the library"). He cannot tell which
+# from age alone, and he must never decide alone — so this hands him the
+# candidates and the rule, and the user keeps the final word.
 MEMORY_STALE_DAYS = 21
 
 

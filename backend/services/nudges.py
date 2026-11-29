@@ -913,8 +913,8 @@ def sig_untracked_day(ctx: Ctx) -> Optional[Nudge]:
 def sig_reminder_not_working(ctx: Ctx) -> Optional[Nudge]:
     """A reminder they have stopped answering.
 
-    The owner went a month without taking the medicine the 9pm reminder was
-    for, and the reminder went on arriving every evening unchanged. Repeating
+    A nightly reminder went a month without once being acted on, and went on
+    arriving every evening unchanged. Repeating
     a cue that is never followed through does not strengthen it — it teaches
     the brain to filter it out, and every additional repetition makes the
     whole channel a little easier to ignore.
@@ -1105,8 +1105,8 @@ def may_nudge(db, user: models.BatAccount, local_now: datetime) -> bool:
 
     # A reminder the user asked for always fires on time — it is their own
     # instruction, not Alfred's idea, so it is never held back. The yielding
-    # goes the other way: a nudge landing a minute after the 9pm medicine
-    # reminder is two notifications in one breath, and it is the one nobody
+    # goes the other way: a nudge landing a minute after the 9pm reminder
+    # is two notifications in one breath, and it is the one nobody
     # asked for that should wait.
     last_reminder = (
         db.query(models.BatReminderLog)

@@ -183,7 +183,7 @@ function AdminPanel() {
   );
 }
 
-export default function ProfileSettings({ account, onRefreshAccount }) {
+export default function ProfileSettings({ account, onRefreshAccount, onFinanceEnabledChange = () => {} }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -200,10 +200,38 @@ export default function ProfileSettings({ account, onRefreshAccount }) {
   const [showLogs, setShowLogs] = useState(false);
   const [ledger, setLedger] = useState([]);
   const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [finance, setFinance] = useState(null);
+  const [financeBusy, setFinanceBusy] = useState(false);
+  const [financeError, setFinanceError] = useState(null);
   const [addressDraft, setAddressDraft] = useState(account?.alfred_address || '');
   const [addressMsg, setAddressMsg] = useState(null);
   const [addressError, setAddressError] = useState(null);
   useEffect(() => { setAddressDraft(account?.alfred_address || ''); }, [account?.alfred_address]);
+
+  // Money is the only module that can be switched off, and this is the only
+  // place it can be switched back on — which is why it has to be here and not
+  // inside the panel it hides.
+  useEffect(() => {
+    let cancelled = false;
+    api.getFinanceSettings()
+      .then((st) => { if (!cancelled) setFinance(st); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  const toggleFinance = async (enabled) => {
+    setFinanceBusy(true);
+    setFinanceError(null);
+    try {
+      const st = await api.updateFinanceSettings({ finance_enabled: enabled });
+      setFinance(st);
+      onFinanceEnabledChange(!!st.finance_enabled);
+    } catch (err) {
+      setFinanceError(err.message);
+    } finally {
+      setFinanceBusy(false);
+    }
+  };
 
   const saveAddress = async (e) => {
     e.preventDefault();
@@ -550,6 +578,38 @@ export default function ProfileSettings({ account, onRefreshAccount }) {
               </button>
             )}
             {tzError && <div className="text-xs text-signal-late mt-2">{tzError}</div>}
+          </div>
+
+          {/* Money */}
+          <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5"
+               data-testid="finance-setting">
+            <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
+              Money
+            </h2>
+            <p className="text-xs text-ink-muted mb-4">
+              Accounts, spending and income, kept apart from your missions and
+              earning no Bat Points. With it off the Money tab disappears and
+              Alfred stops offering anything to do with it. Nothing is deleted
+              either way, and it all returns exactly as it was.
+            </p>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => toggleFinance(!finance?.finance_enabled)}
+                disabled={financeBusy || finance === null}
+                className={`px-5 py-2 font-bold rounded text-xs font-mono tracking-widest transition disabled:opacity-50 border ${
+                  finance?.finance_enabled
+                    ? 'bg-bat-raised ring-1 ring-bat-line text-ink-muted hover:text-ink hover:ring-bat-line-strong'
+                    : 'bg-signal-self/10 border-signal-self/40 text-signal-self hover:bg-signal-self/20'
+                }`}
+              >
+                {financeBusy ? 'SAVING...'
+                  : finance?.finance_enabled ? 'TURN MONEY OFF' : 'TURN MONEY ON'}
+              </button>
+              <span className="text-[10px] font-mono tracking-wider text-ink-faint">
+                {finance === null ? '...' : finance.finance_enabled ? 'CURRENTLY ON' : 'CURRENTLY OFF'}
+              </span>
+            </div>
+            {financeError && <div className="text-xs text-signal-late mt-2">{financeError}</div>}
           </div>
 
           {/* Reset Points */}

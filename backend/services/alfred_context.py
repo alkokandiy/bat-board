@@ -6,7 +6,7 @@ Two gaps, both structural rather than failures of wording in the prompt.
 initiative — a reminder, a briefing, a nudge, the work report — went from the
 scheduler straight to Telegram. None of it was written to the message table,
 so his conversation history held only the turns the user began. An hour after
-telling somebody their medication reminder had been suspended, he had no
+telling somebody their stretches reminder had been suspended, he had no
 record of having said it. The symptom looked like forgetfulness; the cause
 was that nothing was ever written down.
 
