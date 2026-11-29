@@ -91,9 +91,9 @@ def is_enabled(db: Session, user: models.BatAccount) -> bool:
 
     Tri-state rather than a boolean, and NULL means ON.
 
-    It used to resolve NULL to "on if they already have finance data", copied
-    from the work track without noticing that work had a settings toggle and
-    this does not. The result was a deadlock: no data meant no entry in the
+    It used to resolve NULL to "on if they already have finance data", a rule
+    borrowed from a module that also had a settings toggle to turn it back on.
+    This one did not. The result was a deadlock: no data meant no entry in the
     sidebar, no entry meant no way to reach the panel, and the panel was the
     only place an account could be created. The module was unreachable by
     anyone who had not already used it, which was nobody.
