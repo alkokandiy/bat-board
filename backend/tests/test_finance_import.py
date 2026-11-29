@@ -128,13 +128,13 @@ class TestTheFileFormat:
         in Currency and the kind lands in Amount."""
         uid = _user()
         blob = _xlsx([
-            _row(WHEN, "Cash", "ERAM", "Exp.", "5000"),                    # no sub
-            _row(WHEN, "Cash", "Food", "Exp.", "12000", sub="Shop"),       # has one
+            _row(WHEN, "Cash", "ERAM", "Exp.", "212121"),                    # no sub
+            _row(WHEN, "Cash", "Food", "Exp.", "333000", sub="Shop"),       # has one
         ])
         _import(uid, blob)
 
         amounts = sorted(t.amount_minor for t in _rows(uid))
-        assert amounts == [500000, 1200000]
+        assert amounts == [21212100, 33300000]
         assert all(t.currency == "UZS" for t in _rows(uid))
 
     def test_a_transfer_is_one_transaction_not_two(self):
@@ -142,15 +142,15 @@ class TestTheFileFormat:
         the other. Importing both would invent money that never existed."""
         uid = _user()
         blob = _xlsx([
-            _row(WHEN, "Cash", "Card", "Transfer-Out", "310000"),
-            _row(WHEN, "Card", "Cash", "Transfer-In", "310000"),
+            _row(WHEN, "Cash", "Card", "Transfer-Out", "444000"),
+            _row(WHEN, "Card", "Cash", "Transfer-In", "444000"),
         ])
         summary = _import(uid, blob)
 
         rows = _rows(uid)
         assert len(rows) == 1, [t.kind for t in rows]
         assert rows[0].kind == "transfer"
-        assert rows[0].amount_minor == 31000000
+        assert rows[0].amount_minor == 44400000
         assert summary["created"] == 1
         # The IN half must be RECOGNISED and skipped, not attempted and
         # rejected. Without this the row count is right by accident — the
@@ -162,8 +162,8 @@ class TestTheFileFormat:
     def test_a_transfer_moves_between_the_two_named_accounts(self):
         uid = _user()
         _import(uid, _xlsx([
-            _row(WHEN, "Cash", "Card", "Transfer-Out", "310000"),
-            _row(WHEN, "Card", "Cash", "Transfer-In", "310000"),
+            _row(WHEN, "Cash", "Card", "Transfer-Out", "444000"),
+            _row(WHEN, "Card", "Cash", "Transfer-In", "444000"),
         ]))
         db = SessionLocal()
         try:
@@ -178,9 +178,9 @@ class TestTheFileFormat:
     def test_the_repeated_accounts_header_is_not_mistaken_for_an_account(self):
         """The last column repeats the header "Accounts" and holds the amount.
         Trusting the name would file every row against an account called
-        "5000"."""
+        "212121"."""
         uid = _user()
-        _import(uid, _xlsx([_row(WHEN, "Cash", "ERAM", "Exp.", "5000")]))
+        _import(uid, _xlsx([_row(WHEN, "Cash", "ERAM", "Exp.", "212121")]))
         db = SessionLocal()
         try:
             user = db.get(models.BatAccount, uid)
@@ -196,8 +196,8 @@ class TestRunningItTwice:
     def test_the_same_file_twice_adds_nothing(self):
         uid = _user()
         blob = _xlsx([
-            _row(WHEN, "Cash", "Food", "Exp.", "12000", sub="Shop"),
-            _row(WHEN, "Cash", "Parents", "Income", "847000"),
+            _row(WHEN, "Cash", "Food", "Exp.", "333000", sub="Shop"),
+            _row(WHEN, "Cash", "Parents", "Income", "777000"),
         ])
         first = _import(uid, blob)
         second = _import(uid, blob)
@@ -224,10 +224,10 @@ class TestRunningItTwice:
 
     def test_a_second_file_with_new_rows_adds_only_those(self):
         uid = _user()
-        first = _xlsx([_row(WHEN, "Cash", "Food", "Exp.", "12000", sub="Shop")])
+        first = _xlsx([_row(WHEN, "Cash", "Food", "Exp.", "333000", sub="Shop")])
         _import(uid, first)
         second = _xlsx([
-            _row(WHEN, "Cash", "Food", "Exp.", "12000", sub="Shop"),
+            _row(WHEN, "Cash", "Food", "Exp.", "333000", sub="Shop"),
             _row(datetime(2026, 11, 19, 9, 0), "Cash", "Food", "Exp.", "4000", sub="Shop"),
         ])
         summary = _import(uid, second)
@@ -242,7 +242,7 @@ class TestAccountsAndCategories:
     def test_the_emoji_becomes_the_icon_and_the_rest_the_name(self):
         uid = _user()
         _import(uid, _xlsx([
-            _row(WHEN, "Cash", "💎ERAM", "Exp.", "5000"),
+            _row(WHEN, "Cash", "💎ERAM", "Exp.", "212121"),
             _row(WHEN, "Cash", "👬🏻 Social Life", "Exp.", "100000", sub="Friend"),
         ]))
         db = SessionLocal()
@@ -261,7 +261,7 @@ class TestAccountsAndCategories:
         make every report ambiguous."""
         uid = _user()
         _import(uid, _xlsx([
-            _row(WHEN, "Cash", "Other", "Exp.", "5000"),
+            _row(WHEN, "Cash", "Other", "Exp.", "212121"),
             _row(WHEN, "Cash", "Other", "Income", "9000"),
         ]))
         db = SessionLocal()
@@ -276,7 +276,7 @@ class TestAccountsAndCategories:
         """The group is the difference between money held and money owed."""
         uid = _user()
         _import(uid, _xlsx([
-            _row(WHEN, "Cash", "ERAM", "Exp.", "5000"),
+            _row(WHEN, "Cash", "ERAM", "Exp.", "212121"),
             _row(WHEN, "Card", "ERAM", "Exp.", "6000"),
         ]))
         db = SessionLocal()
@@ -296,7 +296,7 @@ class TestAccountsAndCategories:
         finally:
             db.close()
 
-        _import(uid, _xlsx([_row(WHEN, "Cash", "ERAM", "Exp.", "5000")]))
+        _import(uid, _xlsx([_row(WHEN, "Cash", "ERAM", "Exp.", "212121")]))
         db = SessionLocal()
         try:
             user = db.get(models.BatAccount, uid)
@@ -311,9 +311,9 @@ class TestThePreview:
     def test_it_writes_nothing(self):
         uid = _user()
         blob = _xlsx([
-            _row(WHEN, "Cash", "Food", "Exp.", "12000", sub="Shop"),
-            _row(WHEN, "Cash", "Card", "Transfer-Out", "310000"),
-            _row(WHEN, "Card", "Cash", "Transfer-In", "310000"),
+            _row(WHEN, "Cash", "Food", "Exp.", "333000", sub="Shop"),
+            _row(WHEN, "Cash", "Card", "Transfer-Out", "444000"),
+            _row(WHEN, "Card", "Cash", "Transfer-In", "444000"),
         ])
         db = SessionLocal()
         try:
@@ -330,7 +330,7 @@ class TestThePreview:
 
     def test_it_says_what_is_already_there(self):
         uid = _user()
-        blob = _xlsx([_row(WHEN, "Cash", "Food", "Exp.", "12000", sub="Shop")])
+        blob = _xlsx([_row(WHEN, "Cash", "Food", "Exp.", "333000", sub="Shop")])
         _import(uid, blob)
 
         db = SessionLocal()
@@ -392,7 +392,7 @@ class TestBadInput:
     def test_one_unreadable_row_does_not_stop_the_rest(self):
         """A file is worth importing even when a row in it is not."""
         uid = _user()
-        good = _row(WHEN, "Cash", "Food", "Exp.", "12000", sub="Shop")
+        good = _row(WHEN, "Cash", "Food", "Exp.", "333000", sub="Shop")
         bad = _row(WHEN, "Cash", "Food", "Exp.", "not-a-number", sub="Shop")
         summary = _import(uid, _xlsx([good, bad]))
 
@@ -414,8 +414,8 @@ class TestItObeysTheLedgersRules:
             db.close()
 
         _import(uid, _xlsx([
-            _row(WHEN, "Cash", "Parents", "Income", "847000"),
-            _row(WHEN, "Cash", "Food", "Exp.", "12000", sub="Shop"),
+            _row(WHEN, "Cash", "Parents", "Income", "777000"),
+            _row(WHEN, "Cash", "Food", "Exp.", "333000", sub="Shop"),
         ]))
 
         db = SessionLocal()
@@ -426,14 +426,14 @@ class TestItObeysTheLedgersRules:
 
     def test_one_persons_import_cannot_be_seen_by_another(self):
         mine, theirs = _user(), _user()
-        _import(mine, _xlsx([_row(WHEN, "Cash", "Food", "Exp.", "12000", sub="Shop")]))
+        _import(mine, _xlsx([_row(WHEN, "Cash", "Food", "Exp.", "333000", sub="Shop")]))
         assert len(_rows(mine)) == 1
         assert _rows(theirs) == []
 
     def test_importing_the_same_file_as_two_people_gives_each_their_own(self):
         """Keys are unique per owner, not globally: two people shopping at the
         same price on the same day is a coincidence, not a duplicate."""
-        blob = _xlsx([_row(WHEN, "Cash", "Food", "Exp.", "12000", sub="Shop")])
+        blob = _xlsx([_row(WHEN, "Cash", "Food", "Exp.", "333000", sub="Shop")])
         a, b = _user(), _user()
         assert _import(a, blob)["created"] == 1
         assert _import(b, blob)["created"] == 1
@@ -441,12 +441,12 @@ class TestItObeysTheLedgersRules:
     def test_the_totals_match_the_file(self):
         uid = _user()
         _import(uid, _xlsx([
-            _row(WHEN, "Cash", "Parents", "Income", "847000"),
-            _row(WHEN, "Cash", "Food", "Exp.", "12000", sub="Shop"),
-            _row(WHEN, "Cash", "Food", "Exp.", "46000", sub="Shop"),
+            _row(WHEN, "Cash", "Parents", "Income", "777000"),
+            _row(WHEN, "Cash", "Food", "Exp.", "333000", sub="Shop"),
+            _row(WHEN, "Cash", "Food", "Exp.", "888000", sub="Shop"),
             # A transfer must count as neither.
-            _row(WHEN, "Cash", "Card", "Transfer-Out", "310000"),
-            _row(WHEN, "Card", "Cash", "Transfer-In", "310000"),
+            _row(WHEN, "Cash", "Card", "Transfer-Out", "444000"),
+            _row(WHEN, "Card", "Cash", "Transfer-In", "444000"),
         ]))
         db = SessionLocal()
         try:
@@ -455,8 +455,8 @@ class TestItObeysTheLedgersRules:
                 db, user, WHEN.date(), WHEN.date())
         finally:
             db.close()
-        assert totals["income_minor"] == 84700000
-        assert totals["expense_minor"] == 5800000
+        assert totals["income_minor"] == 77700000
+        assert totals["expense_minor"] == 122100000
 
 
 # --- the web surface -------------------------------------------------------
@@ -465,9 +465,9 @@ class TestTheEndpoints:
     def test_preview_then_import_then_export(self, client, auth_headers):
         h = auth_headers("imp_web")
         blob = _xlsx([
-            _row(WHEN, "Cash", "🍜 Food", "Exp.", "12000", sub="Shop", note="Orbit"),
-            _row(WHEN, "Cash", "Card", "Transfer-Out", "310000"),
-            _row(WHEN, "Card", "Cash", "Transfer-In", "310000"),
+            _row(WHEN, "Cash", "🍜 Food", "Exp.", "333000", sub="Shop", note="Orbit"),
+            _row(WHEN, "Cash", "Card", "Transfer-Out", "444000"),
+            _row(WHEN, "Card", "Cash", "Transfer-In", "444000"),
         ])
         f = ("export.xlsx", blob,
              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -484,7 +484,7 @@ class TestTheEndpoints:
         assert csv_out.status_code == 200
         body = csv_out.text
         assert "Orbit" in body
-        assert "120.00" in body or "12000" in body
+        assert "120.00" in body or "333000" in body
         assert "transfer" in body
 
     def test_a_rubbish_upload_is_refused_with_a_reason(self, client, auth_headers):
