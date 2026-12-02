@@ -6,6 +6,9 @@ import { api } from '../../utils/api';
 
 vi.mock('../../utils/api', () => ({
   api: {
+    getAccessTokens: vi.fn(),
+    createAccessToken: vi.fn(),
+    revokeAccessToken: vi.fn(),
     getFinanceSettings: vi.fn(),
     updateFinanceSettings: vi.fn(),
     getTelegramLinkStatus: vi.fn(),
@@ -20,6 +23,7 @@ const account = { username: 'bruce', points: 0, bat_level: 'The Recruit', timezo
 
 describe('Reset Alfred confirmation', () => {
   beforeEach(() => {
+    api.getAccessTokens.mockResolvedValue([]);
     api.getFinanceSettings.mockResolvedValue({ finance_enabled: true, main_currency: null, period_start_day: 1 });
     vi.clearAllMocks();
     api.getTelegramLinkStatus.mockResolvedValue({ linked: false });

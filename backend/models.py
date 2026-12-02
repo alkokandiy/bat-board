@@ -355,6 +355,16 @@ class BatPersonalAccessToken(Base):
     # SHA-256 hex of the raw token. The raw value is shown once at creation
     # (or never, in the Telegram flow) and never stored in plaintext.
     token_hash = Column(String, nullable=False)
+    # What this token may do. "telegram" is the original kind, resolved by
+    # chat id and never sent as a bearer. "read" is a bearer token accepted by
+    # exactly one endpoint and incapable of changing anything.
+    scope = Column(String, nullable=False, default="telegram", server_default="telegram", index=True)
+    # The first few characters, so a list can say WHICH token without holding
+    # the secret. The hash stays the only copy of anything sensitive.
+    token_prefix = Column(String, nullable=True)
+    # Optional. A token with no expiry is the common case; one with an expiry
+    # is better, and there was previously no way to ask for it.
+    expires_at = Column(DateTime, nullable=True)
     telegram_chat_id = Column(String, unique=True, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     last_used_at = Column(DateTime, nullable=True)

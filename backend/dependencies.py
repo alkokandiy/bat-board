@@ -7,12 +7,14 @@ reaching into auth.py / database.py directly.
 
 from datetime import datetime, timezone
 
-from fastapi import Request
+from fastapi import Depends, HTTPException, Request, status
 from slowapi import Limiter
 from sqlalchemy.orm import Session
 
 import models
-from auth import get_current_active_user, get_current_user  # noqa: F401
+from auth import (decode_token, get_current_active_user,  # noqa: F401
+                  get_current_user, get_user_for_token)
+from services import pat_service
 from database import get_db  # noqa: F401
 
 # Single shared Limiter instance. main.py wires this exact object into
@@ -61,4 +63,60 @@ def get_user_by_telegram_chat_id(chat_id: str, db: Session) -> models.BatAccount
         return None
     pat.last_used_at = datetime.now(timezone.utc)
     db.commit()
+    return user
+
+
+def read_access_user(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> models.BatAccount:
+    """The user behind EITHER a normal JWT or a read-only `bbpat_…` bearer.
+
+    Used by read-only endpoints that a program outside the browser may call.
+    Deliberately a SEPARATE dependency rather than a branch inside
+    `get_current_user`: every other authenticated route resolves its user
+    there, which decodes a JWT, so a `bbpat_` string fails before any route
+    code runs. A read token therefore reaches only endpoints that opted in by
+    name, and a write route added later is safe without anyone remembering to
+    block it.
+
+    The JWT path is tried first and unchanged, so the browser keeps working
+    exactly as before and a read token is never the reason a session breaks.
+    """
+    header = request.headers.get("authorization") or ""
+    scheme, _, credential = header.partition(" ")
+    if scheme.lower() != "bearer" or not credential:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if credential.startswith(pat_service.PREFIX):
+        user = pat_service.resolve_read_token(db, credential)
+        if user is None:
+            # Unknown, revoked, expired, wrong scope and inactive are all one
+            # answer on purpose: saying which would tell a caller how close a
+            # guess was.
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Could not validate credentials",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return user
+
+    token_data = decode_token(credential)
+    if token_data is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    user = get_user_for_token(db, token_data)
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return user

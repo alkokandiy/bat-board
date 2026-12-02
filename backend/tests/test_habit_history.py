@@ -325,24 +325,37 @@ def test_keeping_it_on_a_day_it_was_not_due_cannot_push_the_rate_past_100():
 
 # --- a habit cannot have missed what did not exist -------------------------
 
+def _last_month_tenth():
+    """The 10th of last month, and that month as YYYY-MM.
+
+    LAST month on purpose: every day in it is in the past, so there is no
+    "upcoming" boundary to reason about and the result is the same whichever
+    day of the year this runs. Written after the first version — which used
+    "today minus three days" — started failing on 1 December, when those days
+    were no longer in the month being asked for.
+    """
+    first_this = date.today().replace(day=1)
+    last_month_end = first_this - timedelta(days=1)
+    return last_month_end.replace(day=10), last_month_end.strftime("%Y-%m")
+
+
 def test_days_before_the_habit_existed_are_not_misses():
     """Reported from the real board: a habit added on the 21st painted the
     first twenty days of the month red. Nothing was missed — there was
     nothing there to keep."""
+    made_on, month = _last_month_tenth()
     uid = _mk_user()
     db = SessionLocal()
     try:
         user = db.query(models.BatAccount).get(uid)
-        today = date.today()
-        made_on = today - timedelta(days=3)
         h = _habit(db, uid, created_at=datetime.combine(
             made_on, datetime.min.time(), tzinfo=timezone.utc))
-        out = habit_service.history(db, user, h.id, today.strftime("%Y-%m"))
+        out = habit_service.history(db, user, h.id, month)
     finally:
         db.close()
 
     before = [d for d in out["days"] if date.fromisoformat(d["date"]) < made_on]
-    assert before, "this test needs a habit made after the 1st to mean anything"
+    assert len(before) == 9, [d["date"] for d in before]
     assert all(d["state"] == "before" for d in before)
     assert not any(d["state"] == "missed" for d in before)
 
@@ -368,15 +381,14 @@ def test_a_brand_new_habit_does_not_open_at_zero_percent():
 def test_the_habits_own_first_day_still_counts():
     """The boundary belongs to the habit: the day it was made is a day it
     could be kept, and excluding it would hide a real miss."""
+    made_on, month = _last_month_tenth()
     uid = _mk_user()
     db = SessionLocal()
     try:
         user = db.query(models.BatAccount).get(uid)
-        today = date.today()
-        made_on = today - timedelta(days=2)
         h = _habit(db, uid, created_at=datetime.combine(
             made_on, datetime.min.time(), tzinfo=timezone.utc))
-        out = habit_service.history(db, user, h.id, today.strftime("%Y-%m"))
+        out = habit_service.history(db, user, h.id, month)
     finally:
         db.close()
 

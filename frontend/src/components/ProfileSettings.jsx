@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { api, browserTimezone } from '../utils/api';
 import { PageHeader } from './ui';
 
@@ -200,6 +200,14 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
   const [showLogs, setShowLogs] = useState(false);
   const [ledger, setLedger] = useState([]);
   const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [tokens, setTokens] = useState([]);
+  const [tokenName, setTokenName] = useState('');
+  const [tokenBusy, setTokenBusy] = useState(false);
+  const [tokenError, setTokenError] = useState(null);
+  // Held in memory only, and only until the page is left. The server cannot
+  // produce it again, which is the point.
+  const [freshToken, setFreshToken] = useState(null);
+  const [copied, setCopied] = useState(false);
   const [finance, setFinance] = useState(null);
   const [financeBusy, setFinanceBusy] = useState(false);
   const [financeError, setFinanceError] = useState(null);
@@ -230,6 +238,38 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
       setFinanceError(err.message);
     } finally {
       setFinanceBusy(false);
+    }
+  };
+
+  const loadTokens = useCallback(() => {
+    api.getAccessTokens().then(setTokens).catch(() => {});
+  }, []);
+  useEffect(() => { loadTokens(); }, [loadTokens]);
+
+  const mintToken = async (e) => {
+    e.preventDefault();
+    setTokenBusy(true);
+    setTokenError(null);
+    setCopied(false);
+    try {
+      const created = await api.createAccessToken({ name: tokenName.trim() || null });
+      setFreshToken(created.token);
+      setTokenName('');
+      loadTokens();
+    } catch (err) {
+      setTokenError(err.message);
+    } finally {
+      setTokenBusy(false);
+    }
+  };
+
+  const revokeToken = async (id, name) => {
+    if (!confirm(`Revoke "${name}"? Anything using it stops working immediately.`)) return;
+    try {
+      await api.revokeAccessToken(id);
+      loadTokens();
+    } catch (err) {
+      setTokenError(err.message);
     }
   };
 
@@ -578,6 +618,118 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
               </button>
             )}
             {tzError && <div className="text-xs text-signal-late mt-2">{tzError}</div>}
+          </div>
+
+          {/* Read-only access tokens */}
+          <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5"
+               data-testid="access-tokens">
+            <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
+              Access Tokens
+            </h2>
+            <p className="text-xs text-ink-muted mb-4">
+              For a program of yours that needs to <strong>read</strong> this board —
+              a desktop client, a script. A token opens one endpoint and nothing
+              else: it cannot create, change or delete anything, and it cannot see
+              your money. Treat it like a password anyway, because anything holding
+              it can read your missions, habits and notes.
+            </p>
+
+            <form onSubmit={mintToken} className="flex flex-wrap items-end gap-2 mb-4">
+              <label className="flex-1 min-w-[12rem]">
+                <span className="mb-1.5 block text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted">
+                  What is it for
+                </span>
+                <input
+                  type="text"
+                  value={tokenName}
+                  aria-label="Token name"
+                  maxLength={60}
+                  onChange={(e) => setTokenName(e.target.value)}
+                  placeholder="Life OS on the laptop"
+                  className="w-full bg-bat-raised ring-1 ring-bat-line rounded-chip px-3 py-2 text-sm text-ink
+                    placeholder:text-ink-faint focus:outline-none focus:ring-bat-line-strong"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={tokenBusy}
+                className="px-5 py-2 font-bold rounded text-xs font-mono tracking-widest transition
+                  disabled:opacity-50 border bg-signal-self/10 border-signal-self/40 text-signal-self
+                  hover:bg-signal-self/20"
+              >
+                {tokenBusy ? 'CREATING...' : 'CREATE TOKEN'}
+              </button>
+            </form>
+
+            {freshToken && (
+              <div data-testid="fresh-token"
+                   className="mb-4 rounded-tile bg-signal-self/[0.07] ring-1 ring-signal-self/30 p-3">
+                <p className="text-[11px] text-signal-self mb-2">
+                  Copy it now — this is the only time it is ever shown. Nobody,
+                  including this app, can read it back.
+                </p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 min-w-0 break-all rounded-chip bg-bat-bg px-2 py-1.5
+                    font-mono text-[11px] text-ink">{freshToken}</code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(freshToken);
+                      setCopied(true);
+                    }}
+                    className="shrink-0 px-3 py-1.5 rounded-chip ring-1 ring-bat-line text-[10px]
+                      font-mono uppercase tracking-widest text-ink-muted hover:text-ink"
+                  >
+                    {copied ? 'COPIED' : 'COPY'}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setFreshToken(null); setCopied(false); }}
+                  className="mt-2 text-[10px] font-mono uppercase tracking-widest text-ink-faint hover:text-ink-muted"
+                >
+                  Hide it
+                </button>
+              </div>
+            )}
+
+            {tokens.length === 0 ? (
+              <p className="text-[11px] font-mono uppercase tracking-widest text-ink-faint">
+                No tokens
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {tokens.map((t) => (
+                  <li key={t.id} data-testid={`token-${t.id}`}
+                      className="flex items-center gap-3 rounded-chip bg-bat-raised ring-1 ring-bat-line px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <div className={`truncate text-sm ${t.revoked ? 'text-ink-faint line-through' : 'text-ink'}`}>
+                        {t.name}
+                      </div>
+                      <div className="truncate text-[10px] font-mono text-ink-faint">
+                        {t.token_prefix}…
+                        {t.last_used_at
+                          ? ` · last used ${new Date(t.last_used_at).toLocaleDateString()}`
+                          : ' · never used'}
+                        {t.revoked ? ' · revoked' : ''}
+                      </div>
+                    </div>
+                    {!t.revoked && (
+                      <button
+                        type="button"
+                        onClick={() => revokeToken(t.id, t.name)}
+                        aria-label={`Revoke "${t.name}"`}
+                        className="shrink-0 text-[10px] font-mono uppercase tracking-widest
+                          text-ink-faint hover:text-signal-late transition-colors"
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {tokenError && <div className="text-xs text-signal-late mt-2">{tokenError}</div>}
           </div>
 
           {/* Money */}

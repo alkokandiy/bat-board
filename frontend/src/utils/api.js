@@ -386,6 +386,12 @@ export const api = {
   exportLedgerUrl: () => `${API_BASE_URL}/finance/export.csv`,
   deleteTransaction: (id) => request(`/finance/transactions/${id}`, { method: 'DELETE' }),
 
+  // Read-only access tokens. The plaintext comes back from createToken ONCE
+  // and is never retrievable again — the server keeps only a hash.
+  getAccessTokens: () => request('/account/tokens'),
+  createAccessToken: (data) => request('/account/tokens', { method: 'POST', body: data }),
+  revokeAccessToken: (id) => request(`/account/tokens/${id}`, { method: 'DELETE' }),
+
   // Admin (gated server-side by ADMIN_USERNAMES; getAdminMe returns is_admin:false
   // for everyone else, so the UI stays hidden rather than erroring)
   getAdminMe: () => request('/admin/me'),
