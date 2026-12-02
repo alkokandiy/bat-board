@@ -66,10 +66,20 @@ def get_user_by_telegram_chat_id(chat_id: str, db: Session) -> models.BatAccount
     return user
 
 
-def read_access_user(
+def read_access(
     request: Request,
     db: Session = Depends(get_db),
-) -> models.BatAccount:
+) -> tuple:
+    """(user, may_see_finance) for a read-only endpoint.
+
+    A tuple rather than a bare user because the one endpoint that takes these
+    tokens shows strictly more to a `read:finance` token than to a `read` one,
+    and that has to be decided from the TOKEN, not from the account — the
+    account can see its own money either way; the question is whether this
+    particular token may.
+
+    A normal browser login sees everything, as it always has.
+    """
     """The user behind EITHER a normal JWT or a read-only `bbpat_…` bearer.
 
     Used by read-only endpoints that a program outside the browser may call.
@@ -93,8 +103,8 @@ def read_access_user(
         )
 
     if credential.startswith(pat_service.PREFIX):
-        user = pat_service.resolve_read_token(db, credential)
-        if user is None:
+        resolved = pat_service.resolve_read_token(db, credential)
+        if resolved is None:
             # Unknown, revoked, expired, wrong scope and inactive are all one
             # answer on purpose: saying which would tell a caller how close a
             # guess was.
@@ -103,7 +113,8 @@ def read_access_user(
                 detail="Could not validate credentials",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return user
+        user, scope = resolved
+        return user, scope == pat_service.SCOPE_READ_FINANCE
 
     token_data = decode_token(credential)
     if token_data is None:
@@ -119,4 +130,4 @@ def read_access_user(
             detail="Could not validate credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return user
+    return user, True

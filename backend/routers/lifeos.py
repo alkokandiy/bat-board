@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 import models
-from dependencies import get_db, limiter, read_access_user
+from dependencies import get_db, limiter, read_access
 from services import lifeos_service
 
 router = APIRouter(prefix="/api/lifeos", tags=["lifeos"])
@@ -22,12 +22,15 @@ router = APIRouter(prefix="/api/lifeos", tags=["lifeos"])
 def summary(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: models.BatAccount = Depends(read_access_user),
+    access: tuple = Depends(read_access),
 ):
-    """Missions, habits, focus, countdowns, today's calendar, recent notes.
+    """Missions, habits, focus, countdowns, today's calendar, recent notes —
+    and money only for a token that was granted it.
 
-    Money is deliberately absent. A token living in a file on a laptop is not
-    the right key for somebody's ledger; if that is ever wanted it should be
-    its own scope, asked for on purpose.
+    `read` sees the board. `read:finance` sees the board and the ledger. A
+    token living in a file on a laptop is not obviously the right key for
+    somebody's money, so seeing it is opted into per token rather than
+    something every token happens to do.
     """
-    return lifeos_service.summary(db, current_user)
+    user, may_see_finance = access
+    return lifeos_service.summary(db, user, include_finance=may_see_finance)

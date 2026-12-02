@@ -36,6 +36,12 @@ _ENTROPY_BYTES = 32
 _DISPLAY_CHARS = 8
 
 SCOPE_READ = "read"
+# The board WITHOUT money, and the board WITH it. Two scopes rather than one,
+# because a token that lives in a plaintext file on a laptop is not obviously
+# the right key for somebody's ledger — so seeing the ledger is a thing you
+# opt into per token, visibly, rather than a thing every token happens to do.
+SCOPE_READ_FINANCE = "read:finance"
+READ_SCOPES = (SCOPE_READ, SCOPE_READ_FINANCE)
 SCOPE_TELEGRAM = "telegram"
 
 MAX_NAME = 60
@@ -58,7 +64,8 @@ def _is_live(pat: models.BatPersonalAccessToken, now: datetime) -> bool:
 
 
 def create_read_token(db: Session, user: models.BatAccount, name: str,
-                      expires_at: Optional[datetime] = None) -> tuple:
+                      expires_at: Optional[datetime] = None,
+                      include_finance: bool = False) -> tuple:
     """Mint one. Returns (row, plaintext) — the plaintext is never stored."""
     name = (name or "").strip() or "Read-only token"
     if len(name) > MAX_NAME:
@@ -80,7 +87,7 @@ def create_read_token(db: Session, user: models.BatAccount, name: str,
     pat = models.BatPersonalAccessToken(
         name=name,
         token_hash=hash_token(raw),
-        scope=SCOPE_READ,
+        scope=SCOPE_READ_FINANCE if include_finance else SCOPE_READ,
         token_prefix=raw[:len(PREFIX) + _DISPLAY_CHARS],
         expires_at=expires_at.replace(tzinfo=None) if expires_at else None,
         telegram_chat_id=None,
@@ -101,7 +108,7 @@ def list_read_tokens(db: Session, user: models.BatAccount) -> list:
     """
     return (db.query(models.BatPersonalAccessToken)
             .filter(models.BatPersonalAccessToken.owner_id == user.id,
-                    models.BatPersonalAccessToken.scope == SCOPE_READ)
+                    models.BatPersonalAccessToken.scope.in_(READ_SCOPES))
             .order_by(models.BatPersonalAccessToken.id.desc())
             .all())
 
@@ -113,7 +120,7 @@ def revoke(db: Session, user: models.BatAccount, token_id: int) -> bool:
     pat = (db.query(models.BatPersonalAccessToken)
            .filter(models.BatPersonalAccessToken.id == token_id,
                    models.BatPersonalAccessToken.owner_id == user.id,
-                   models.BatPersonalAccessToken.scope == SCOPE_READ)
+                   models.BatPersonalAccessToken.scope.in_(READ_SCOPES))
            .first())
     if pat is None:
         return False
@@ -122,8 +129,13 @@ def revoke(db: Session, user: models.BatAccount, token_id: int) -> bool:
     return True
 
 
-def resolve_read_token(db: Session, raw: str) -> Optional[models.BatAccount]:
-    """The user behind a `bbpat_…` bearer, or None.
+def resolve_read_token(db: Session, raw: str) -> Optional[tuple]:
+    """(user, scope) behind a `bbpat_…` bearer, or None.
+
+    The scope comes back with the user because the one endpoint that accepts
+    these tokens shows strictly more to a `read:finance` token than to a
+    `read` one, and that decision has to be made from the token rather than
+    from the account.
 
     None for: the wrong shape, an unknown token, a revoked one, an expired
     one, a Telegram-scoped one presented as a bearer, or an inactive account.
@@ -136,7 +148,7 @@ def resolve_read_token(db: Session, raw: str) -> Optional[models.BatAccount]:
     now = datetime.now(timezone.utc)
     pat = (db.query(models.BatPersonalAccessToken)
            .filter(models.BatPersonalAccessToken.token_hash == hash_token(raw),
-                   models.BatPersonalAccessToken.scope == SCOPE_READ)
+                   models.BatPersonalAccessToken.scope.in_(READ_SCOPES))
            .first())
     if pat is None or not _is_live(pat, now):
         return None
@@ -147,5 +159,6 @@ def resolve_read_token(db: Session, raw: str) -> Optional[models.BatAccount]:
         return None
 
     pat.last_used_at = now
+    scope = pat.scope
     db.commit()
-    return user
+    return user, scope

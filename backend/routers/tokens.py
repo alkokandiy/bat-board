@@ -23,12 +23,16 @@ router = APIRouter(prefix="/api/account/tokens", tags=["tokens"])
 class TokenCreate(BaseModel):
     name: Optional[str] = None
     expires_at: Optional[datetime] = None
+    # Opt-in, and false by default: a token that can read somebody's ledger is
+    # a decision, not a default.
+    include_finance: bool = False
 
 
 class TokenResponse(BaseModel):
     id: int
     name: str
     token_prefix: Optional[str]
+    scope: str
     created_at: datetime
     last_used_at: Optional[datetime]
     expires_at: Optional[datetime]
@@ -46,6 +50,7 @@ def _to_response(pat: models.BatPersonalAccessToken) -> dict:
         "id": pat.id,
         "name": pat.name,
         "token_prefix": pat.token_prefix,
+        "scope": pat.scope,
         "created_at": pat.created_at,
         "last_used_at": pat.last_used_at,
         "expires_at": pat.expires_at,
@@ -73,7 +78,8 @@ def create_token(
 ):
     try:
         pat, raw = pat_service.create_read_token(
-            db, current_user, payload.name or "", payload.expires_at)
+            db, current_user, payload.name or "", payload.expires_at,
+            include_finance=payload.include_finance)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {**_to_response(pat), "token": raw}

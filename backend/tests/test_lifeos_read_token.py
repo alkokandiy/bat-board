@@ -149,11 +149,14 @@ class TestTheTokenCannotWrite:
         finally:
             db.close()
 
-        body = client.get("/api/lifeos/summary", headers=_bearer(_mint(uid))).text
+        out = client.get("/api/lifeos/summary", headers=_bearer(_mint(uid)))
+        body = out.text
+        # The key exists and is null, rather than being absent: a client should
+        # render "no money here" the same way whether the token lacks the scope
+        # or the feature is off, and saying which would leak what it cannot see.
+        assert out.json()["finance"] is None
         assert "SECRETSPEND" not in body
         assert "123456" not in body
-        for key in ("finance", "accounts", "transactions", "balance"):
-            assert key not in body.lower()
 
 
 # --- the lifecycle ---------------------------------------------------------
@@ -298,13 +301,25 @@ class TestLifecycle:
 class TestTheShape:
     def test_every_key_is_present_even_on_an_empty_board(self, client):
         out = client.get("/api/lifeos/summary", headers=_bearer(_mint(_user()))).json()
-        assert set(out) == {"generated_at", "missions", "habits", "focus",
-                            "countdowns", "calendar_today", "notes", "points"}
+        assert set(out) == {"generated_at", "missions", "missions_counts",
+                            "habits", "habits_summary", "focus", "countdowns",
+                            "calendar_today", "notes", "points", "finance"}
         # Empty rather than absent: a client must not have to tell "no habits"
         # from "the habits key is missing".
         for key in ("missions", "habits", "countdowns", "calendar_today", "notes"):
             assert out[key] == []
-        assert out["focus"] == {"today_minutes": 0, "week_minutes": 0, "active": None}
+        assert out["focus"]["today_minutes"] == 0
+        assert out["focus"]["week_minutes"] == 0
+        assert out["focus"]["active"] is None
+        # Seven days, zeros included — a client drawing bars needs the empty
+        # days present, and a gap it has to infer is a gap it gets wrong.
+        assert len(out["focus"]["by_day_last_7"]) == 7
+        assert all(d["minutes"] == 0 for d in out["focus"]["by_day_last_7"])
+        assert out["missions_counts"] == {"open": 0, "overdue": 0,
+                                          "done_today": 0, "done_this_week": 0}
+        assert out["habits_summary"] == {"due_today": 0, "done_today": 0,
+                                         "rested_today": 0}
+        assert out["finance"] is None
 
     def test_missions_are_soonest_first_with_undated_last(self, client):
         uid = _user()
@@ -403,3 +418,193 @@ def test_disabling_the_account_kills_its_tokens(client):
         db.close()
 
     assert client.get("/api/lifeos/summary", headers=_bearer(raw)).status_code == 401
+
+
+# --- the finance scope -----------------------------------------------------
+
+def _with_money(uid, note="Shop"):
+    """Give this user a ledger with one of each kind."""
+    from datetime import date as _date
+
+    from services import finance_service
+    db = SessionLocal()
+    try:
+        user = db.get(models.BatAccount, uid)
+        cash = finance_service.create_account(db, user, "Cash", "cash", "UZS")
+        card = finance_service.create_account(db, user, "Card", "card", "UZS")
+        food = finance_service.create_category(db, user, "Food", "expense", icon="F")
+        pay = finance_service.create_category(db, user, "Salary", "income")
+        from services.timezones import local_today
+        today = local_today(user)
+        finance_service.create_transaction(db, user, "expense", 333000, today,
+                                           from_account=cash.id, category=food.id,
+                                           note=note)
+        finance_service.create_transaction(db, user, "income", 777000, today,
+                                           to_account=cash.id, category=pay.id)
+        finance_service.create_transaction(db, user, "transfer", 444000, today,
+                                           from_account=cash.id, to_account=card.id)
+        return cash.id, card.id
+    finally:
+        db.close()
+
+
+class TestTheFinanceScope:
+    def test_a_finance_token_sees_money_and_a_read_token_does_not(self, client):
+        uid = _user()
+        _with_money(uid, note="PRIVATENOTE")
+        from services import pat_service as ps
+        db = SessionLocal()
+        try:
+            user = db.get(models.BatAccount, uid)
+            _, plain = ps.create_read_token(db, user, "board", include_finance=False)
+            _, money = ps.create_read_token(db, user, "board+money", include_finance=True)
+        finally:
+            db.close()
+
+        assert client.get("/api/lifeos/summary", headers=_bearer(plain)).json()["finance"] is None
+
+        fin = client.get("/api/lifeos/summary", headers=_bearer(money)).json()["finance"]
+        assert fin is not None
+        assert fin["main_currency"] is None or isinstance(fin["main_currency"], str)
+        assert fin["period"]["start"] <= fin["period"]["end"]
+
+    def test_totals_are_per_currency_and_never_converted(self, client):
+        """`rate_to_main` exists on every row but nothing populates it, so it
+        is always 1.0 — converting by it would equate a dollar with a som.
+        Per-currency cannot be wrong."""
+        uid = _user()
+        _with_money(uid)
+        from services import finance_service, pat_service as ps
+        db = SessionLocal()
+        try:
+            user = db.get(models.BatAccount, uid)
+            usd = finance_service.create_account(db, user, "Dollars", "cash", "USD")
+            food = [c for c in finance_service.list_categories(db, user)
+                    if c.name == "Food"][0]
+            from services.timezones import local_today
+            finance_service.create_transaction(db, user, "expense", 1000,
+                                               local_today(user),
+                                               from_account=usd.id, category=food.id)
+            _, money = ps.create_read_token(db, user, "m", include_finance=True)
+        finally:
+            db.close()
+
+        fin = client.get("/api/lifeos/summary", headers=_bearer(money)).json()["finance"]
+        codes = {b["currency"] for b in fin["period_totals_by_currency"]}
+        assert codes == {"UZS", "USD"}
+        uzs = next(b for b in fin["period_totals_by_currency"] if b["currency"] == "UZS")
+        usd_b = next(b for b in fin["period_totals_by_currency"] if b["currency"] == "USD")
+        assert uzs["income"] == 777000 and uzs["expense"] == 333000
+        assert usd_b["expense"] == 1000
+        # Nothing anywhere sums the two into one number.
+        assert "period_totals" not in fin
+
+    def test_a_transfer_is_neither_income_nor_expense(self, client):
+        uid = _user()
+        _with_money(uid)
+        from services import pat_service as ps
+        db = SessionLocal()
+        try:
+            _, money = ps.create_read_token(db, db.get(models.BatAccount, uid),
+                                            "m", include_finance=True)
+        finally:
+            db.close()
+        fin = client.get("/api/lifeos/summary", headers=_bearer(money)).json()["finance"]
+        uzs = next(b for b in fin["period_totals_by_currency"] if b["currency"] == "UZS")
+        assert uzs["income"] == 777000
+        assert uzs["expense"] == 333000
+        assert uzs["net"] == 777000 - 333000
+
+    def test_the_recent_list_carries_no_free_text(self, client):
+        """A note is the most revealing field on a transaction. A summary does
+        not need it, so it never leaves the server."""
+        uid = _user()
+        _with_money(uid, note="PRIVATENOTE")
+        from services import pat_service as ps
+        db = SessionLocal()
+        try:
+            _, money = ps.create_read_token(db, db.get(models.BatAccount, uid),
+                                            "m", include_finance=True)
+        finally:
+            db.close()
+        body = client.get("/api/lifeos/summary", headers=_bearer(money)).text
+        assert "PRIVATENOTE" not in body
+        fin = client.get("/api/lifeos/summary", headers=_bearer(money)).json()["finance"]
+        for row in fin["recent"]:
+            assert "note" not in row and "description" not in row
+
+    def test_money_is_null_when_the_track_is_switched_off(self, client):
+        uid = _user()
+        _with_money(uid)
+        db = SessionLocal()
+        try:
+            db.get(models.BatAccount, uid).finance_enabled = False
+            db.commit()
+            from services import pat_service as ps
+            _, money = ps.create_read_token(db, db.get(models.BatAccount, uid),
+                                            "m", include_finance=True)
+        finally:
+            db.close()
+        assert client.get("/api/lifeos/summary",
+                          headers=_bearer(money)).json()["finance"] is None
+
+    def test_the_scope_is_visible_in_the_token_list(self, client, auth_headers):
+        """Somebody looking at their tokens must be able to see WHICH of them
+        can read their money."""
+        h = auth_headers("pat_scope_visible")
+        client.post("/api/account/tokens", headers=h,
+                    json={"name": "board", "include_finance": False})
+        client.post("/api/account/tokens", headers=h,
+                    json={"name": "money", "include_finance": True})
+        listed = client.get("/api/account/tokens", headers=h).json()
+        scopes = {t["name"]: t["scope"] for t in listed}
+        assert scopes["board"] == "read"
+        assert scopes["money"] == "read:finance"
+
+    def test_finance_is_off_by_default_when_creating_a_token(self, client, auth_headers):
+        h = auth_headers("pat_default_scope")
+        created = client.post("/api/account/tokens", headers=h, json={"name": "plain"})
+        assert created.json()["scope"] == "read"
+
+
+class TestTheCounts:
+    def test_overdue_means_the_day_has_finished_not_that_it_is_today(self, client):
+        """A mission due today is not late at nine in the morning."""
+        uid = _user(tz="Asia/Tashkent")
+        from services.timezones import local_today
+        db = SessionLocal()
+        try:
+            user = db.get(models.BatAccount, uid)
+            today = local_today(user)
+            db.add_all([
+                models.BatMission(owner_id=uid, title="Due today", status="pending",
+                                  due_date=datetime.combine(today, datetime.min.time())),
+                models.BatMission(owner_id=uid, title="Was due", status="pending",
+                                  due_date=datetime.combine(today - timedelta(days=2),
+                                                            datetime.min.time())),
+            ])
+            db.commit()
+        finally:
+            db.close()
+        counts = client.get("/api/lifeos/summary",
+                            headers=_bearer(_mint(uid))).json()["missions_counts"]
+        assert counts["open"] == 2
+        assert counts["overdue"] == 1
+
+    def test_a_rested_habit_is_rested_and_not_also_still_due(self, client):
+        uid = _user()
+        from services.timezones import local_today
+        db = SessionLocal()
+        try:
+            user = db.get(models.BatAccount, uid)
+            h = models.BatHabit(owner_id=uid, name="Stretches", frequency="daily")
+            db.add(h)
+            db.commit()
+            db.add(models.BatHabitSkip(habit_id=h.id, owner_id=uid,
+                                       local_date=local_today(user).isoformat()))
+            db.commit()
+        finally:
+            db.close()
+        out = client.get("/api/lifeos/summary", headers=_bearer(_mint(uid))).json()
+        assert out["habits_summary"]["rested_today"] == 1
+        assert out["habits_summary"]["due_today"] == 0

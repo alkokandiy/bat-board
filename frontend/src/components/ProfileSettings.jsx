@@ -202,6 +202,7 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [tokens, setTokens] = useState([]);
   const [tokenName, setTokenName] = useState('');
+  const [tokenFinance, setTokenFinance] = useState(false);
   const [tokenBusy, setTokenBusy] = useState(false);
   const [tokenError, setTokenError] = useState(null);
   // Held in memory only, and only until the page is left. The server cannot
@@ -252,9 +253,13 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
     setTokenError(null);
     setCopied(false);
     try {
-      const created = await api.createAccessToken({ name: tokenName.trim() || null });
+      const created = await api.createAccessToken({
+        name: tokenName.trim() || null,
+        include_finance: tokenFinance,
+      });
       setFreshToken(created.token);
       setTokenName('');
+      setTokenFinance(false);
       loadTokens();
     } catch (err) {
       setTokenError(err.message);
@@ -659,6 +664,26 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
               >
                 {tokenBusy ? 'CREATING...' : 'CREATE TOKEN'}
               </button>
+              {/* Off by default. Letting a token read a ledger is a decision,
+                  so it is made here rather than assumed. */}
+              <label className="w-full flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={tokenFinance}
+                  aria-label="Let this token read my money"
+                  onChange={(e) => setTokenFinance(e.target.checked)}
+                  className="mt-0.5 accent-signal-late"
+                />
+                <span className="text-[11px] text-ink-muted">
+                  Let this token read my <strong>money</strong> — balances,
+                  totals and recent transactions, without the notes.
+                  {tokenFinance && (
+                    <span className="block text-signal-warn mt-0.5">
+                      Anything holding this token can then read your finances.
+                    </span>
+                  )}
+                </span>
+              </label>
             </form>
 
             {freshToken && (
@@ -707,7 +732,8 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
                         {t.name}
                       </div>
                       <div className="truncate text-[10px] font-mono text-ink-faint">
-                        {t.token_prefix}…
+                        {t.scope === 'read:finance' ? 'board + money' : 'board only'}
+                        {' · '}{t.token_prefix}…
                         {t.last_used_at
                           ? ` · last used ${new Date(t.last_used_at).toLocaleDateString()}`
                           : ' · never used'}
