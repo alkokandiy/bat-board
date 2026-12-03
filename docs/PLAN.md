@@ -52,8 +52,9 @@ document you had open. Its content is at the end of this file under
 | 38 | What Alfred cannot operate yet | open |
 | 39 | The app has a face | open |
 | 40 | Everything recorded can be corrected | open |
+| 41 | It feels like an app on the phone | open |
 
-**18 done, 16 open, 8 dropped.**
+**18 done, 17 open, 8 dropped.**
 
 ---
 
@@ -81,7 +82,8 @@ chains below are hard, not preferences.
 | ~~8~~ | ~~**28** — bringing the history in~~ **done 2026-11-29** | Built out of queue order because the owner sent the export. 403 rows, every month verified against Money Manager's own figures |
 | 9 | **31** — where the money went | First surface worth building, because 28 just made it honest |
 | 10 | **40** — everything recorded can be corrected | A ledger you cannot correct is a ledger you stop trusting, and 416 imported rows have no edit path at all. Straight after 31, because seeing a wrong figure in the pie is how you find out you need this |
-| 10b | **39** — the app has a face | Half an hour, and it is on his screen every day. Does not wait for anything |
+| 10b | **39 + 41** — the app has a face, and feels like one on the phone | He uses it on an iPhone every day, and it is currently a desktop site that fits. They share the manifest, so they are one piece of work |
+| 10c | ~~39 alone~~ | Half an hour, and it is on his screen every day. Does not wait for anything |
 | 11 | **20** — attachments | **Gated on the backups answer** (see below), not on code |
 | 11 | **37** — Alfred reads a receipt | Needs 20 for somewhere to keep the image and 27 for the tools to write the row. Riskiest thing in the project; it proposes and never posts |
 | 12 | **29** — budgets, and the month that starts on payday | Spend against a budget needs spend worth measuring, which is 28 and 31 |
@@ -955,6 +957,74 @@ it. Additive migration, nullable, and the importer starts carrying it.
 **Done when** a transaction can be corrected in every field, a category
 renamed and merged, and a re-import of the same file leaves every correction
 standing.
+
+---
+
+## 41 — It feels like an app on the phone
+
+The owner uses bat-board as a web app on an iPhone. It is currently a desktop
+site that happens to fit. Asked for on 2026-12-03, including Apple's **Liquid
+Glass** look.
+
+### What is actually wrong today, counted rather than guessed
+
+- **`index.html` has nothing.** No `viewport-fit=cover`, so `env(safe-area-inset-*)`
+  reads as **zero** and the notch and home bar are simply ignored. No
+  standalone meta, no status-bar style, no `theme-color`, no manifest, no icon.
+- **Nine controls appear only on hover**, across missions, habits, notes,
+  countdowns, finance, stats, lists and Alfred. There is no hover on a
+  touchscreen: those controls are invisible or need a phantom first tap. The
+  delete button on a money row is one of them.
+- **Six uses of `h-screen` / `100vh`.** The iOS URL bar makes `vh` wrong by
+  about 60px, so the layout is cut off or scrolls when it should not. `dvh`
+  is the fix.
+- **Inputs below 16px.** Safari zooms the page when focusing an input whose
+  font-size is under 16px, and does not zoom back out. Several forms do this.
+- **Thirty-five responsive class usages in the whole app**, and a sidebar that
+  assumes a mouse.
+- Four Google font families on a phone connection.
+
+### Liquid Glass, done honestly
+
+Researched before designing, because most web imitations get two things wrong.
+
+**Glass belongs to the navigation layer that floats above content, never to
+content itself** — Apple's own guidance. The bottom bar, the header, sheets
+and menus are glass. Cards, lists, the ledger and the calendar are not.
+Glassing everything is exactly what makes an imitation look like one.
+
+**Refraction does not work in Safari.** The convincing part of real Liquid
+Glass is edge refraction, done on the web with an SVG `feDisplacementMap` fed
+into `backdrop-filter: url(#…)` — and **only Chromium applies it**. On the
+device this is actually for, it does nothing. So the look is built from what
+Safari *does* support — `backdrop-filter: blur() saturate()`, an inset
+specular rim, and a soft radial sheen — and refraction is at most a
+progressive enhancement that nothing depends on.
+
+One trap worth recording: never put `url()` and `blur()` in the same
+`backdrop-filter` declaration. Firefox drops the entire value.
+
+### The work
+
+- **The shell.** `viewport-fit=cover`, `apple-mobile-web-app-capable`,
+  `black-translucent` status bar, `theme-color` matching the app background
+  (Safari tints the status bar from what is near the top — a mismatch shows a
+  bright bar), safe-area padding via `env()`, `dvh` throughout, and
+  `overscroll-behavior` so the page does not rubber-band behind a sheet.
+- **The layout.** The sidebar becomes a **bottom tab bar** on phones, because
+  the top of a tall screen is out of thumb reach. Panels go full-bleed. Wide
+  tables become stacked rows. Modals become **bottom sheets** with a drag
+  handle, which is what an iPhone user expects a dialog to be.
+- **Touch.** No control that exists only on hover. Minimum 44×44pt targets.
+  16px minimum on every input. Momentum scrolling, and no tap-highlight
+  flash.
+- **Glass.** Applied to the tab bar, the header and sheets only.
+
+**Done when** it can be used one-handed on a phone, nothing hides behind the
+notch or the home bar, no input zooms the page, and every control reachable
+by mouse is reachable by thumb.
+
+Shares the manifest and icons with **39**, so they are built together.
 
 ---
 
