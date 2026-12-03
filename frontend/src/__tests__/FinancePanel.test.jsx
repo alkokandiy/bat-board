@@ -13,6 +13,7 @@ vi.mock('../utils/api', () => ({
     getLedger: vi.fn(),
     createTransaction: vi.fn(),
     deleteTransaction: vi.fn(),
+    getFinanceReport: vi.fn(),
   },
 }));
 
@@ -40,6 +41,37 @@ const ledger = (transactions, totals) => ({
   transactions,
 });
 
+const share = (over = {}) => ({
+  category_id: 10, name: 'Food', icon: '🍜', amount_minor: 75000,
+  count: 3, share: 75.0, children: [], ...over,
+});
+
+const report = (over = {}) => ({
+  start: '2026-11-01', end: '2026-11-30', main_currency: 'UZS',
+  expense: {
+    kind: 'expense', total_minor: 100000, main_currency: 'UZS',
+    categories: [
+      share(),
+      share({ category_id: 30, name: 'Tech', icon: '💻', amount_minor: 25000,
+              count: 1, share: 25.0 }),
+    ],
+  },
+  income: {
+    kind: 'income', total_minor: 500000, main_currency: 'UZS',
+    categories: [share({ category_id: 20, name: 'Salary', icon: null,
+                         amount_minor: 500000, count: 1, share: 100.0 })],
+  },
+  months: [
+    // A month whose spending beats every month's income: the peak the bars
+    // are scaled against has to be the tallest figure of EITHER side.
+    { year: 2026, month: 10, start: '2026-10-01', end: '2026-10-31',
+      income_minor: 400000, expense_minor: 800000, net_minor: -400000 },
+    { year: 2026, month: 11, start: '2026-11-01', end: '2026-11-30',
+      income_minor: 500000, expense_minor: 100000, net_minor: 400000 },
+  ],
+  ...over,
+});
+
 // The panel opens on the CURRENT month and these fixtures are November 2026,
 // so without pinning the clock every assertion here starts failing the moment
 // the month turns. It did, on 1 December.
@@ -55,6 +87,7 @@ beforeEach(() => {
   api.getLedger.mockResolvedValue(ledger([txn()], {
     income_minor: 987654321, expense_minor: 1111111111, net_minor: -123456790,
   }));
+  api.getFinanceReport.mockResolvedValue(report());
 });
 
 // testing-library normalises the thin thousands separator to a plain space, so
@@ -247,19 +280,6 @@ describe('the summary', () => {
     expect(within(networth).getByText('28 000,00')).toBeTruthy();
   });
 
-  it('breaks spending down by category with a share', async () => {
-    api.getLedger.mockResolvedValue(ledger([
-      txn({ id: 1, amount_minor: 75000, category_name: 'Food', parent_category_name: null }),
-      txn({ id: 2, amount_minor: 25000, category_name: 'Tech',
-            parent_category_name: null, category_icon: '💻' }),
-    ]));
-    render(<FinancePanel />);
-    await screen.findByTestId('finance-view-summary');
-    fireEvent.click(screen.getByTestId('finance-view-summary'));
-    const breakdown = await screen.findByTestId('finance-by-category');
-    expect(within(breakdown).getByText('75%')).toBeTruthy();
-    expect(within(breakdown).getByText('25%')).toBeTruthy();
-  });
 });
 
 describe('when there is nothing set up yet', () => {
@@ -353,5 +373,119 @@ describe('the transaction form', () => {
 
     await waitFor(() => expect(api.createTransaction).toHaveBeenCalled());
     expect(api.createTransaction.mock.calls[0][0].category_id).toBeNull();
+  });
+});
+
+describe('where the money went', () => {
+  const openStats = async () => {
+    render(<FinancePanel />);
+    fireEvent.click(await screen.findByTestId('finance-view-stats'));
+    return screen.findByTestId('finance-stats');
+  };
+
+  it('shows the breakdown the server computed, not one of its own', async () => {
+    await openStats();
+    // Nothing here is derived from the rows on screen: a second implementation
+    // of the same arithmetic is a report that can disagree with the header.
+    await waitFor(() => expect(api.getFinanceReport).toHaveBeenCalled());
+    const [start, end] = api.getFinanceReport.mock.calls[0];
+    expect(start).toBe('2026-11-01');
+    expect(end).toBe('2026-11-30');
+
+    const breakdown = await screen.findByTestId('finance-by-category');
+    expect(within(breakdown).getByText('75%')).toBeTruthy();
+    expect(within(breakdown).getByText('25%')).toBeTruthy();
+    expect(within(breakdown).getByText('750,00')).toBeTruthy();
+  });
+
+  it('ranks the categories as the server ranked them', async () => {
+    await openStats();
+    const breakdown = await screen.findByTestId('finance-by-category');
+    const order = Array.from(breakdown.querySelectorAll('[data-testid^="finance-cat-"]'))
+      .map((el) => el.getAttribute('data-testid'));
+    expect(order).toEqual(['finance-cat-10', 'finance-cat-30']);
+  });
+
+  it('opens a category to show its subcategories, and only then', async () => {
+    api.getFinanceReport.mockResolvedValue(report({
+      expense: {
+        kind: 'expense', total_minor: 100000, main_currency: 'UZS',
+        categories: [share({
+          children: [
+            { category_id: 11, name: 'Lunch', icon: null, amount_minor: 50000,
+              count: 2, share: 50.0 },
+            { category_id: 12, name: 'Dinner', icon: null, amount_minor: 25000,
+              count: 1, share: 25.0 },
+          ],
+        })],
+      },
+    }));
+    await openStats();
+    expect(screen.queryByText('Lunch')).toBeNull();
+
+    fireEvent.click(await screen.findByText(/Food/));
+    const kids = await screen.findByTestId('finance-cat-10-children');
+    expect(within(kids).getByText('Lunch')).toBeTruthy();
+    expect(within(kids).getByText('Dinner')).toBeTruthy();
+    expect(within(kids).getByText('500,00')).toBeTruthy();
+  });
+
+  it('does not offer to open a category that has no subcategories', async () => {
+    await openStats();
+    const tech = await screen.findByTestId('finance-cat-30');
+    expect(tech.querySelector('button').disabled).toBe(true);
+  });
+
+  it('switches to income without going back to the server', async () => {
+    await openStats();
+    await waitFor(() => expect(api.getFinanceReport).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByTestId('finance-stats-income'));
+    expect(await screen.findByText('Salary')).toBeTruthy();
+    expect(screen.queryByText(/Food/)).toBeNull();
+    // Both sides came in one call; a round trip here would be a spinner for nothing.
+    expect(api.getFinanceReport).toHaveBeenCalledTimes(1);
+  });
+
+  it('names unlabelled spending rather than hiding it in a total', async () => {
+    api.getFinanceReport.mockResolvedValue(report({
+      expense: {
+        kind: 'expense', total_minor: 100000, main_currency: 'UZS',
+        categories: [share({ category_id: null, name: 'Uncategorised', icon: null,
+                             amount_minor: 40000, share: 40.0 })],
+      },
+    }));
+    await openStats();
+    expect(await screen.findByText('Uncategorised')).toBeTruthy();
+    expect(screen.getByTestId('finance-cat-none')).toBeTruthy();
+  });
+
+  it('draws one bar per month on a single shared scale', async () => {
+    await openStats();
+    const trend = await screen.findByTestId('finance-trend');
+    expect(within(trend).getByTestId('finance-trend-2026-10')).toBeTruthy();
+    expect(within(trend).getByTestId('finance-trend-2026-11')).toBeTruthy();
+    // The tallest figure anywhere in the strip is the 100% bar: scaling each
+    // month to itself would make every month look the same height.
+    const bars = trend.querySelectorAll('[style*="height"]');
+    const heights = Array.from(bars).map((b) => b.style.height);
+    expect(heights).toContain('100%');            // October's 800 000 out
+    expect(heights).toContain('62.5%');           // November's 500 000 in
+    expect(heights).toContain('12.5%');           // November's 100 000 out
+  });
+
+  it('says so plainly when there is nothing to break down', async () => {
+    api.getFinanceReport.mockResolvedValue(report({
+      expense: { kind: 'expense', total_minor: 0, main_currency: 'UZS', categories: [] },
+    }));
+    await openStats();
+    expect(await screen.findByText(/Nothing spent in this month/i)).toBeTruthy();
+  });
+
+  it('shows the refusal rather than an empty report', async () => {
+    api.getFinanceReport.mockRejectedValue(new Error('The window ends before it starts'));
+    render(<FinancePanel />);
+    fireEvent.click(await screen.findByTestId('finance-view-stats'));
+    expect(await screen.findByText('The window ends before it starts')).toBeTruthy();
   });
 });

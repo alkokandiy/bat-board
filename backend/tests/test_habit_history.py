@@ -331,18 +331,21 @@ def test_days_before_the_habit_existed_are_not_misses():
     nothing there to keep."""
     uid = _mk_user()
     db = SessionLocal()
+    # Last month, and the habit made on its 15th. Anchoring this to "today
+    # minus three days" meant the test needed today to be the 4th or later to
+    # mean anything at all, and it went red on 3 December for that reason.
+    first = date.today().replace(day=1)
+    made_on = (first - timedelta(days=1)).replace(day=15)
     try:
         user = db.query(models.BatAccount).get(uid)
-        today = date.today()
-        made_on = today - timedelta(days=3)
         h = _habit(db, uid, created_at=datetime.combine(
             made_on, datetime.min.time(), tzinfo=timezone.utc))
-        out = habit_service.history(db, user, h.id, today.strftime("%Y-%m"))
+        out = habit_service.history(db, user, h.id, made_on.strftime("%Y-%m"))
     finally:
         db.close()
 
     before = [d for d in out["days"] if date.fromisoformat(d["date"]) < made_on]
-    assert before, "this test needs a habit made after the 1st to mean anything"
+    assert len(before) == 14, "the 1st to the 14th are all before it existed"
     assert all(d["state"] == "before" for d in before)
     assert not any(d["state"] == "missed" for d in before)
 

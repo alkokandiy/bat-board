@@ -42,7 +42,7 @@ document you had open. Its content is at the end of this file under
 | 28 | Bringing the history in, and getting it out | done (2026-11-29) |
 | 29 | Budgets, and the month that starts on payday | open |
 | 30 | The predictable half, posted for you | open |
-| 31 | Where the money went | open |
+| 31 | Where the money went | done (2026-12-03) |
 | 32 | What the next months look like | open |
 | 33 | Things you are saving for | open |
 | 34 | Cards, loans, and what you actually owe | open |
@@ -757,15 +757,50 @@ first symptom is a balance nobody can explain.
 **Done when** a recurring record fires once under repeated ticks and concurrent
 workers, proven by a test that ticks twice.
 
-## 31 — Where the money went
+## 31 — Where the money went ✅ done 2026-12-03
 
 The reporting surface, and with phase 28 behind it, immediately meaningful: by
 category with drill-down into subcategories, by month, in and out as cash flow,
 and a calendar of daily totals. The focus timeline strip from phase 23 is the
 house precedent — the gaps and the spikes are the point.
 
-**Done when** the figures reconcile against the transaction list, and work
-spending is labelled rather than folded anonymously into a total.
+**Done when** the figures reconcile against the transaction list, and spending
+with no category is labelled rather than folded anonymously into a total.
+
+Delivered as a **Stats** tab beside Daily, Calendar, Monthly and Summary.
+
+The one decision worth recording: **the breakdown is the server's, and only the
+server's.** The Summary tab previously computed its own category totals from
+the rows on screen — a second implementation of the same arithmetic, which
+would have drifted the first time a currency rate or a subcategory was rolled
+differently in one place than the other. That block is gone;
+`finance_service.category_report` is the single answer, and a test asserts its
+total equals the ledger header's `expense_minor` for the same window.
+
+The rest follows from that:
+
+- **A subcategory is counted in its parent and nowhere else at the top level.**
+  The parent line answers "how much on food", opening it answers "on what",
+  and a test proves the top-level lines sum to the total rather than to double
+  it. Rows filed on the parent itself appear as a child line beside its real
+  children, because otherwise the children do not add up to the parent and
+  nobody can tell why.
+- **Spending with no category is a named line**, `Uncategorised`, never folded
+  into an anonymous remainder. An unlabelled fifth of a month is the most
+  useful thing the screen can say. (This is what survives of the original
+  clause about work spending; the work track was removed in phase 27.)
+- **Shares are of the window's own total**, so they sum to 100% and never
+  argue with the header. A mutation that divides by a neighbouring figure is
+  caught by a test on a total that does not divide evenly.
+- **The trend strip uses the owner's budget month**, through a new
+  `finance_service.period_window` that is the backend twin of the frontend's
+  `monthWindow`. Two definitions of "November" would be two different reports.
+  Both bars share one scale across the twelve months; scaling each month to
+  itself makes every month the same height and says nothing.
+- Transfers are in no breakdown and no total, as everywhere else.
+
+Verified by 19 backend tests (9/9 mutations caught) and 13 frontend ones
+(8 mutations), on top of the existing suites: 1022 backend, 466 frontend.
 
 ## 32 — What the next months look like
 

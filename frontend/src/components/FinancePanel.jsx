@@ -10,7 +10,9 @@ import { formatMinor, monthWindow, toDateString } from '../utils/money';
  * The ledger screen: one month, four ways of looking at it.
  *
  * Daily is the record, Calendar is the shape of the month, Monthly is the year
- * at a glance, Summary is where the money sits. The three figures at the top —
+ * at a glance, Stats is where the money went, Summary is where it sits. The
+ * breakdown is the server's, not a second one computed here: a report that can
+ * disagree with the header is worse than no report. The three figures at top —
  * in, out, and the difference — never move, because they are the question the
  * screen exists to answer.
  *
@@ -23,6 +25,7 @@ const VIEWS = [
   { id: 'daily', label: 'Daily' },
   { id: 'calendar', label: 'Calendar' },
   { id: 'monthly', label: 'Monthly' },
+  { id: 'stats', label: 'Stats' },
   { id: 'summary', label: 'Summary' },
 ];
 
@@ -215,8 +218,11 @@ export default function FinancePanel({ onRefreshAccount }) {
           {view === 'monthly' && (
             <MonthlyView rows={transactions} window={window} currency={currency} />
           )}
+          {view === 'stats' && (
+            <StatsView window={window} currency={currency} />
+          )}
           {view === 'summary' && (
-            <SummaryView accounts={accounts} rows={transactions} currency={currency} />
+            <SummaryView accounts={accounts} currency={currency} />
           )}
         </div>
       </Panel>
@@ -596,7 +602,7 @@ function MonthlyView({ rows, window, currency }) {
 }
 
 /** Where the money sits, and what it is doing. */
-function SummaryView({ accounts, rows, currency }) {
+function SummaryView({ accounts, currency }) {
   const groups = useMemo(() => {
     const map = new Map();
     for (const a of accounts) {
@@ -614,23 +620,6 @@ function SummaryView({ accounts, rows, currency }) {
   const liabilities = accounts
     .filter((a) => LIABILITY_GROUPS.includes(a.group))
     .reduce((t, a) => t + Math.max(0, -a.balance_minor), 0);
-
-  const byCategory = useMemo(() => {
-    const map = new Map();
-    for (const row of rows) {
-      if (row.kind !== 'expense') continue;
-      const name = row.parent_category_name || row.category_name || 'Unknown';
-      const icon = row.category_icon || '';
-      const current = map.get(name) || { total: 0, icon };
-      current.total += row.amount_minor * (row.rate_to_main || 1);
-      map.set(name, current);
-    }
-    const total = [...map.values()].reduce((t, c) => t + c.total, 0);
-    return [...map.entries()]
-      .map(([name, c]) => ({ name, icon: c.icon, total: Math.round(c.total),
-                             share: total ? Math.round((c.total / total) * 100) : 0 }))
-      .sort((a, b) => b.total - a.total);
-  }, [rows]);
 
   return (
     <div className="space-y-5" data-testid="finance-summary">
@@ -657,21 +646,162 @@ function SummaryView({ accounts, rows, currency }) {
         </div>
       ))}
 
-      {byCategory.length > 0 && (
-        <div data-testid="finance-by-category">
-          <div className="px-1 pb-1 text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
-            Where it went
-          </div>
-          {byCategory.map((c) => (
-            <div key={c.name} className="flex items-center gap-3 px-1 py-2 border-b border-white/[0.03]">
-              <span className="w-10 shrink-0 rounded-chip bg-bat-raised px-1.5 py-0.5 text-center
-                text-[10px] font-mono tabular-nums text-ink-muted">{c.share}%</span>
-              <span className="truncate text-sm text-ink">{c.icon} {c.name}</span>
-              <span className="ml-auto font-mono text-sm tabular-nums text-ink">
-                {formatMinor(c.total, currency)}
+    </div>
+  );
+}
+
+/**
+ * Where the money went.
+ *
+ * The breakdown comes from the server, not from the rows on screen. Computing
+ * it here as well would be a second implementation of the same arithmetic, and
+ * the day the two disagree — a currency rate, a subcategory rolled one way in
+ * one place — is the day the person stops believing either of them.
+ *
+ * A parent line is the answer to "how much on food"; opening it answers "on
+ * what". Spending with no category is a named line, never folded into the
+ * total anonymously, because an unlabelled fifth of a month is the single most
+ * useful thing this screen can tell you.
+ */
+function StatsView({ window, currency }) {
+  const [kind, setKind] = useState('expense');
+  const [report, setReport] = useState(null);
+  const [open, setOpen] = useState({});
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    api.getFinanceReport(window.start, window.end, 12)
+      // The previous report stays on screen while the new one loads: blanking
+      // it makes a month step look like a crash.
+      .then((r) => { if (live) setReport(r); })
+      .catch((err) => { if (live) setError(err.message || 'The report would not load.'); });
+    return () => { live = false; };
+  }, [window.start, window.end]);
+
+  if (error) return <p className="py-6 text-center text-[11px] text-signal-late">{error}</p>;
+  if (!report) {
+    return <div className="py-10 text-center font-mono text-xs text-ink-faint">ADDING IT UP...</div>;
+  }
+
+  const side = report[kind];
+  const months = report.months || [];
+  // One scale for both bars, so a tall month is tall because it was.
+  const peak = Math.max(1, ...months.map((m) => Math.max(m.income_minor, m.expense_minor)));
+
+  return (
+    <div className="space-y-5" data-testid="finance-stats">
+      <div className="flex gap-1">
+        {[['expense', 'Out'], ['income', 'In']].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => { setKind(id); setOpen({}); }}
+            aria-pressed={kind === id}
+            data-testid={`finance-stats-${id}`}
+            className={`rounded-chip px-3 py-1.5 text-[10px] font-mono uppercase tracking-widest
+              transition-colors ${kind === id
+                ? 'bg-bat-raised text-ink ring-1 ring-bat-line-strong'
+                : 'text-ink-faint hover:text-ink-muted'}`}
+          >
+            {label}
+          </button>
+        ))}
+        <span className="ml-auto self-center font-mono text-sm tabular-nums text-ink"
+              data-testid="finance-stats-total">
+          {formatMinor(side.total_minor, currency)}
+        </span>
+      </div>
+
+      {/* The twelve months, in and out side by side. The gaps are the point. */}
+      <div data-testid="finance-trend">
+        <div className="px-1 pb-1.5 text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
+          Last {months.length} months
+        </div>
+        <div className="flex items-end gap-1.5 h-24">
+          {months.map((m) => (
+            <div key={`${m.year}-${m.month}`} data-testid={`finance-trend-${m.year}-${m.month}`}
+                 className="flex-1 flex flex-col justify-end items-center gap-1 group"
+                 title={`${monthLabel(m.year, m.month - 1)} — in ${formatMinor(m.income_minor, currency)}, out ${formatMinor(m.expense_minor, currency)}`}>
+              <div className="flex items-end justify-center gap-0.5 w-full h-20">
+                <div className="w-1/2 max-w-[10px] rounded-t-sm bg-sky-400/70"
+                     style={{ height: `${(m.income_minor / peak) * 100}%` }} />
+                <div className="w-1/2 max-w-[10px] rounded-t-sm bg-signal-late/70"
+                     style={{ height: `${(m.expense_minor / peak) * 100}%` }} />
+              </div>
+              <span className="text-[8px] font-mono text-ink-faint">
+                {monthLabel(m.year, m.month - 1).slice(0, 3)}
               </span>
             </div>
           ))}
+        </div>
+      </div>
+
+      {side.categories.length === 0 ? (
+        <p className="py-6 text-center text-xs text-ink-faint">
+          Nothing {kind === 'expense' ? 'spent' : 'earned'} in this month.
+        </p>
+      ) : (
+        <div data-testid="finance-by-category">
+          <div className="px-1 pb-1 text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
+            {kind === 'expense' ? 'Where it went' : 'Where it came from'}
+          </div>
+          {side.categories.map((c) => {
+            const key = c.category_id ?? 'none';
+            const expandable = c.children.length > 0;
+            const isOpen = !!open[key];
+            return (
+              <div key={key} data-testid={`finance-cat-${key}`} data-open={isOpen || undefined}>
+                <button
+                  type="button"
+                  disabled={!expandable}
+                  aria-expanded={expandable ? isOpen : undefined}
+                  onClick={() => expandable && setOpen((o) => ({ ...o, [key]: !o[key] }))}
+                  className="w-full text-left px-1 py-2 border-b border-white/[0.03]
+                    disabled:cursor-default enabled:hover:bg-white/[0.02] transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="w-11 shrink-0 rounded-chip bg-bat-raised px-1.5 py-0.5
+                      text-center text-[10px] font-mono tabular-nums text-ink-muted">
+                      {c.share}%
+                    </span>
+                    <span className="truncate text-sm text-ink">
+                      {c.icon} {c.name}
+                      {expandable && (
+                        <ChevronRight size={12} aria-hidden
+                          className={`inline-block ml-1 text-ink-faint transition-transform
+                            ${isOpen ? 'rotate-90' : ''}`} />
+                      )}
+                    </span>
+                    <span className="ml-auto font-mono text-sm tabular-nums text-ink">
+                      {formatMinor(c.amount_minor, currency)}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 ml-14 h-0.5 rounded-full bg-white/[0.04]">
+                    <div className={`h-full rounded-full ${kind === 'expense'
+                      ? 'bg-signal-late/60' : 'bg-sky-400/60'}`}
+                         style={{ width: `${Math.min(100, c.share)}%` }} />
+                  </div>
+                </button>
+
+                {isOpen && (
+                  <div data-testid={`finance-cat-${key}-children`} className="bg-white/[0.015]">
+                    {c.children.map((kid) => (
+                      <div key={kid.category_id ?? `${key}-direct`}
+                           className="flex items-center gap-3 pl-14 pr-1 py-1.5
+                             border-b border-white/[0.03]">
+                        <span className="truncate text-xs text-ink-muted">{kid.name}</span>
+                        <span className="ml-auto font-mono text-xs tabular-nums text-ink-muted">
+                          {formatMinor(kid.amount_minor, currency)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

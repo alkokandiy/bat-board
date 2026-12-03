@@ -10,7 +10,8 @@ point cannot represent 0.10, and a ledger that drifts by a few tiyin is one
 nobody can reconcile and therefore one nobody trusts.
 """
 
-from datetime import date
+from calendar import monthrange
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Optional
 
@@ -131,6 +132,22 @@ def period_start_day(user: models.BatAccount) -> int:
     if value is None:
         return 1
     return min(28, max(1, int(value)))
+
+
+def period_window(user: models.BatAccount, year: int, month: int) -> tuple:
+    """The budget month labelled (year, month), as a start and end date.
+
+    With a start day of 1 this is the calendar month. With 25 — somebody paid
+    on the 25th — "November" runs 25 October to 24 November: the month the
+    salary actually governs, rather than the one the calendar prints. The
+    frontend's `monthWindow` is the same rule, and the two must not drift.
+    """
+    day = period_start_day(user)
+    if day <= 1:
+        return date(year, month, 1), date(year, month, monthrange(year, month)[1])
+    prev_year, prev_month = (year, month - 1) if month > 1 else (year - 1, 12)
+    return (date(prev_year, prev_month, min(day, monthrange(prev_year, prev_month)[1])),
+            date(year, month, min(day, monthrange(year, month)[1])) - timedelta(days=1))
 
 
 # --- ownership -------------------------------------------------------------
@@ -436,3 +453,114 @@ def period_totals(db: Session, user: models.BatAccount,
             expense += amount
     return {"income_minor": income, "expense_minor": expense,
             "net_minor": income - expense}
+
+
+def _to_main(txn) -> int:
+    """One row's amount in the owner's main currency, at the rate of the day."""
+    return int(round(int(txn.amount_minor) * float(txn.rate_to_main or 1.0)))
+
+
+# A row with no category. Not folded into a total anonymously: an unlabelled
+# fifth of a month's spending is the most useful thing a report can tell you,
+# and hiding it inside "other" is how a breakdown stops being believed.
+UNCATEGORISED = "Uncategorised"
+
+
+def category_report(db: Session, user: models.BatAccount,
+                    start: date, end: date, kind: str = "expense") -> dict:
+    """Where the money went, by category, with subcategories under each parent.
+
+    One level deep, matching the category tree. A subcategory's amount is
+    counted in its parent's total as well as its own — the parent line is the
+    answer to "how much on food", and the children are the answer to "on what".
+    Shares are of the window's own total for this kind, so they always sum to
+    100% and never to a figure that argues with the header.
+    """
+    if kind not in ("income", "expense"):
+        raise ValueError("A breakdown is of income or of expense")
+
+    cats = {c.id: c for c in db.query(models.FinanceCategory)
+            .filter(models.FinanceCategory.owner_id == user.id).all()}
+
+    # id -> {amount, count}; None is the uncategorised bucket.
+    leaves: dict = {}
+    total = 0
+    for txn in list_transactions(db, user, start, end, limit=100000):
+        if txn.kind != kind:
+            continue                      # transfers and the other side both out
+        amount = _to_main(txn)
+        total += amount
+        bucket = leaves.setdefault(txn.category_id, {"amount": 0, "count": 0})
+        bucket["amount"] += amount
+        bucket["count"] += 1
+
+    def share(amount: int) -> float:
+        return round(amount * 100.0 / total, 1) if total else 0.0
+
+    # Group the leaves under whichever category heads them.
+    parents: dict = {}
+    for cat_id, bucket in leaves.items():
+        cat = cats.get(cat_id) if cat_id else None
+        head_id = (cat.parent_id if cat and cat.parent_id else cat_id)
+        head = parents.setdefault(head_id, {"amount": 0, "count": 0, "children": {}})
+        head["amount"] += bucket["amount"]
+        head["count"] += bucket["count"]
+        if cat and cat.parent_id:
+            head["children"][cat_id] = bucket
+        elif cat_id is not None:
+            # Spending filed on the parent itself, alongside its children.
+            head["children"].setdefault(None, {"amount": 0, "count": 0})
+            head["children"][None]["amount"] += bucket["amount"]
+            head["children"][None]["count"] += bucket["count"]
+
+    def line(cat_id, bucket, direct_of=None):
+        cat = cats.get(cat_id) if cat_id else None
+        if cat is not None:
+            name, icon = cat.name, cat.icon
+        elif direct_of is not None:
+            # The parent's own rows, shown beside its children so the numbers add up.
+            name, icon = direct_of, None
+        else:
+            name, icon = UNCATEGORISED, None
+        return {"category_id": cat_id, "name": name, "icon": icon,
+                "amount_minor": bucket["amount"], "count": bucket["count"],
+                "share": share(bucket["amount"])}
+
+    out = []
+    for head_id, head in parents.items():
+        row = line(head_id, head)
+        head_name = row["name"]
+        row["children"] = sorted(
+            (line(cid, b, direct_of=head_name) for cid, b in head["children"].items()),
+            key=lambda r: -r["amount_minor"])
+        # A single child that is just the parent's own rows says nothing.
+        if len(row["children"]) == 1 and row["children"][0]["category_id"] is None:
+            row["children"] = []
+        out.append(row)
+
+    out.sort(key=lambda r: (-r["amount_minor"], r["name"]))
+    return {"kind": kind, "total_minor": total, "categories": out,
+            "main_currency": main_currency(user)}
+
+
+def monthly_series(db: Session, user: models.BatAccount,
+                   end: date, months: int = 12) -> list:
+    """Income, expense and net for each of the last `months` periods.
+
+    The periods are the owner's own budget months — the window the header
+    uses — so the strip and the header can never disagree about a month.
+    """
+    if months < 1:
+        raise ValueError("A series covers at least one period")
+    out = []
+    year, month = end.year, end.month
+    for _ in range(months):
+        start, finish = period_window(user, year, month)
+        totals = period_totals(db, user, start, finish)
+        out.append({"year": year, "month": month, "start": start, "end": finish,
+                    **totals})
+        month -= 1
+        if month == 0:
+            year, month = year - 1, 12
+    out.reverse()
+    return out

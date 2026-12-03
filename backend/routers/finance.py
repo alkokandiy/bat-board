@@ -19,9 +19,10 @@ from sqlalchemy.orm import Session
 import models
 from dependencies import get_current_active_user, get_db, limiter
 from schemas.finance import (AccountCreate, AccountResponse, CategoryCreate,
-                             CategoryResponse, FinanceSettings,
-                             FinanceSettingsUpdate, LedgerResponse, PeriodTotals,
-                             TransactionCreate, TransactionResponse)
+                             CategoryReport, CategoryResponse, FinanceReport,
+                             FinanceSettings, FinanceSettingsUpdate,
+                             LedgerResponse, PeriodTotals, TransactionCreate,
+                             TransactionResponse)
 from services import finance_import, finance_service
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
@@ -170,6 +171,32 @@ def ledger(
         main_currency=finance_service.main_currency(current_user),
         totals=PeriodTotals(**finance_service.period_totals(db, current_user, start, end)),
         transactions=[_txn_response(db, current_user, t) for t in rows],
+    )
+
+
+@router.get("/report", response_model=FinanceReport)
+def report(
+    start: date = Query(...),
+    end: date = Query(...),
+    months: int = Query(12, ge=1, le=36),
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Where the money went: both breakdowns and the trend, in one call.
+
+    Both kinds come back together because the view toggles between them and a
+    second round trip to answer "and the income?" is a spinner for nothing.
+    """
+    if end < start:
+        raise HTTPException(status_code=400, detail="The window ends before it starts")
+    return FinanceReport(
+        start=start, end=end,
+        main_currency=finance_service.main_currency(current_user),
+        expense=CategoryReport(**finance_service.category_report(
+            db, current_user, start, end, "expense")),
+        income=CategoryReport(**finance_service.category_report(
+            db, current_user, start, end, "income")),
+        months=finance_service.monthly_series(db, current_user, end, months),
     )
 
 
