@@ -962,6 +962,9 @@ standing.
 
 ## 41 — It feels like an app on the phone
 
+**Open, and deliberately not next.** The owner's call on 2026-12-03: do it
+when the queue arrives at it.
+
 The owner uses bat-board as a web app on an iPhone. It is currently a desktop
 site that happens to fit. Asked for on 2026-12-03, including Apple's **Liquid
 Glass** look.
@@ -984,22 +987,25 @@ Glass** look.
   assumes a mouse.
 - Four Google font families on a phone connection.
 
-### Liquid Glass, done honestly
+### Liquid Glass: asked for, then dropped
 
-Researched before designing, because most web imitations get two things wrong.
+The owner asked for Apple's Liquid Glass look and then withdrew it on
+2026-12-03: **"at least try best mobile experience UI and UX, not liquid
+required."** So this phase is about the experience, not the finish.
 
-**Glass belongs to the navigation layer that floats above content, never to
-content itself** — Apple's own guidance. The bottom bar, the header, sheets
-and menus are glass. Cards, lists, the ledger and the calendar are not.
-Glassing everything is exactly what makes an imitation look like one.
+The research is kept because it is what makes the withdrawal sensible rather
+than a retreat. **Refraction — the convincing part of real Liquid Glass — does
+not work in Safari.** On the web it needs an SVG `feDisplacementMap` fed into
+`backdrop-filter: url(#…)`, and **only Chromium applies it**. On the device
+this is actually for it does nothing, so the honest ceiling was always blur,
+saturation and a specular rim: glassmorphism, not Liquid Glass.
 
-**Refraction does not work in Safari.** The convincing part of real Liquid
-Glass is edge refraction, done on the web with an SVG `feDisplacementMap` fed
-into `backdrop-filter: url(#…)` — and **only Chromium applies it**. On the
-device this is actually for, it does nothing. So the look is built from what
-Safari *does* support — `backdrop-filter: blur() saturate()`, an inset
-specular rim, and a soft radial sheen — and refraction is at most a
-progressive enhancement that nothing depends on.
+If any of it is wanted later, Apple's own rule applies and is the one most
+web imitations break: **glass belongs to the navigation layer floating above
+content, never to content itself.** The bar, the header and sheets — never
+cards, the ledger or the calendar. A trap worth keeping too: never put
+`url()` and `blur()` in the same `backdrop-filter`, because Firefox drops the
+whole declaration.
 
 One trap worth recording: never put `url()` and `blur()` in the same
 `backdrop-filter` declaration. Firefox drops the entire value.
@@ -1018,7 +1024,9 @@ One trap worth recording: never put `url()` and `blur()` in the same
 - **Touch.** No control that exists only on hover. Minimum 44×44pt targets.
   16px minimum on every input. Momentum scrolling, and no tap-highlight
   flash.
-- **Glass.** Applied to the tab bar, the header and sheets only.
+- **Finish.** Plain, fast and legible. A translucent bar is welcome where it
+  costs nothing, but nothing here depends on an effect, and no frame is
+  spent on one.
 
 **Done when** it can be used one-handed on a phone, nothing hides behind the
 notch or the home bar, no input zooms the page, and every control reachable
