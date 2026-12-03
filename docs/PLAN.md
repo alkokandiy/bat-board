@@ -50,8 +50,11 @@ document you had open. Its content is at the end of this file under
 | 36 | Alfred's financial register | open |
 | 37 | Alfred reads a receipt | open |
 | 38 | What Alfred cannot operate yet | open |
+| 39 | The app has a face | open |
+| 40 | Everything recorded can be corrected | open |
+| 41 | It feels like an app on the phone | open |
 
-**18 done, 14 open, 8 dropped.**
+**18 done, 17 open, 8 dropped.**
 
 ---
 
@@ -78,7 +81,10 @@ chains below are hard, not preferences.
 | 7 | **27** — Alfred can log it | Takes the queue-jump the finance order already permits. It is the phase that decides whether the ledger gets *used*, and 37 cannot start without it |
 | ~~8~~ | ~~**28** — bringing the history in~~ **done 2026-11-29** | Built out of queue order because the owner sent the export. 403 rows, every month verified against Money Manager's own figures |
 | 9 | **31** — where the money went | First surface worth building, because 28 just made it honest |
-| 10 | **20** — attachments | **Gated on the backups answer** (see below), not on code |
+| 10 | **40** — everything recorded can be corrected | A ledger you cannot correct is a ledger you stop trusting, and 416 imported rows have no edit path at all. Straight after 31, because seeing a wrong figure in the pie is how you find out you need this |
+| 10b | **39 + 41** — the app has a face, and feels like one on the phone | He uses it on an iPhone every day, and it is currently a desktop site that fits. They share the manifest, so they are one piece of work |
+| 10c | ~~39 alone~~ | Half an hour, and it is on his screen every day. Does not wait for anything |
+| 11 | **20** — attachments | **Gated on the backups answer** (see below), not on code |
 | 11 | **37** — Alfred reads a receipt | Needs 20 for somewhere to keep the image and 27 for the tools to write the row. Riskiest thing in the project; it proposes and never posts |
 | 12 | **29** — budgets, and the month that starts on payday | Spend against a budget needs spend worth measuring, which is 28 and 31 |
 | 13 | **30** — the predictable half, posted for you | Removes the other half of the logging friction 27 started on |
@@ -861,6 +867,172 @@ a photograph is the riskiest thing in the project:
 **Done when** a photographed receipt becomes a correct row that the owner
 approved, and a deliberately unreadable one produces a question rather than a
 number.
+
+---
+
+## 39 — The app has a face
+
+`frontend/index.html` declares **no icon at all** — no favicon, no manifest,
+no theme colour, no apple-touch-icon. Pinned beside real applications,
+bat-board is a grey letter in a circle drawn by the browser, which is what
+the owner saw and why this exists.
+
+There is no source to work from: the four PNGs in `frontend/src/` are
+1920×1080 screenshots used in the README, not icons.
+
+- An icon drawn as **SVG** and rasterised to the sizes that are actually
+  asked for: 16, 32, 180 (apple-touch), 192 and 512 (manifest). SVG first so
+  it stays sharp and stays editable, rather than a PNG nobody can change.
+- A **web app manifest** with name, short name, theme and background colour,
+  and `display: standalone`, so installing it gives a window rather than a
+  browser tab wearing a disguise.
+- The theme colour matched to the app's own background, so the phone chrome
+  stops fighting it.
+
+**Done when** it is pinned, installed and bookmarked and looks like itself in
+all three, and the manifest validates.
+
+## 40 — Everything recorded can be corrected
+
+416 transactions were imported and **not one of them can be changed**. Nor can
+a category be renamed, given a different icon, or merged with another. The
+only edit the ledger currently offers is deletion, which is not an edit.
+
+A ledger you cannot correct is a ledger you stop trusting the moment it is
+wrong once, and it will be wrong — a mistyped amount, a purchase filed under
+the wrong category, a date a day out.
+
+**Every field of a transaction**: date, amount, kind, account (both sides on a
+transfer), category, note, description. Imported rows and typed rows alike —
+there is no second class of record here.
+
+**Categories**: rename, change the icon, move a subcategory to a different
+parent, archive, and **merge**. Merge earns its place from the real data: the
+imported set has `Other` in both trees plus `Unknown`, and nothing can tidy
+that today.
+
+Four things this must get right:
+
+- **Editing goes through `resolve_posting`**, like every other writer. Rule 5.
+  Changing an expense into a transfer rearranges which account fields are set,
+  and that invariant has exactly one home.
+- **An edited imported row keeps its `import_key`.** Re-importing the same
+  file then skips it rather than restoring the old values: the person's
+  correction wins over the file, which is the only defensible order. Worth a
+  test, because the opposite is a silent revert.
+- **Renaming a category does not rename it in Money Manager**, and the
+  importer matches by name. Tested rather than assumed: re-importing the SAME
+  file after a rename recreates nothing, because every row is skipped by its
+  key and the category path is never reached. The old name comes back only
+  when a LATER export contains NEW rows filed under it — which, for a category
+  still in use, is the next export. Say that at the point of renaming: the
+  rename holds, and the old name may reappear beside it after the next import.
+- **A record keeps its category name for ever, whatever happens to the
+  category.** The owner's rule, 2026-12-03, and it decides the design.
+
+  Renaming needs nothing: a transaction stores `category_id` and the name is
+  read live, so renaming ERAM to ERAMM shows ERAMM on all 416 past records at
+  once, with zero rows updated. That already works.
+
+  Deleting is the problem. `category_id` is `ON DELETE SET NULL`, so a delete
+  today strips the name off every record that used it. The fix is **not** to
+  copy the name onto each transaction — that is a second source of truth, and
+  it would make rename and delete behave inconsistently with each other.
+
+  Instead: **a category in use is archived, never deleted.** The row survives,
+  so the name survives on every record that points at it; it simply stops
+  appearing in pickers. `archived` is already on the table. A category with
+  **no** transactions is genuinely deleted, because a typo nobody used should
+  not clutter the list for ever.
+
+  The interface says which of the two happened and why, rather than offering
+  a "delete" that quietly means something else. Merge is how you actually get
+  rid of a used category: move its records to another, then the empty one
+  deletes for real.
+
+**Tags are a new column.** Money Manager exports a Tag field, the importer
+currently drops it because the owner's export has none, and he has asked for
+it. Additive migration, nullable, and the importer starts carrying it.
+
+**Done when** a transaction can be corrected in every field, a category
+renamed and merged, and a re-import of the same file leaves every correction
+standing.
+
+---
+
+## 41 — It feels like an app on the phone
+
+**Open, and deliberately not next.** The owner's call on 2026-12-03: do it
+when the queue arrives at it.
+
+The owner uses bat-board as a web app on an iPhone. It is currently a desktop
+site that happens to fit. Asked for on 2026-12-03, including Apple's **Liquid
+Glass** look.
+
+### What is actually wrong today, counted rather than guessed
+
+- **`index.html` has nothing.** No `viewport-fit=cover`, so `env(safe-area-inset-*)`
+  reads as **zero** and the notch and home bar are simply ignored. No
+  standalone meta, no status-bar style, no `theme-color`, no manifest, no icon.
+- **Nine controls appear only on hover**, across missions, habits, notes,
+  countdowns, finance, stats, lists and Alfred. There is no hover on a
+  touchscreen: those controls are invisible or need a phantom first tap. The
+  delete button on a money row is one of them.
+- **Six uses of `h-screen` / `100vh`.** The iOS URL bar makes `vh` wrong by
+  about 60px, so the layout is cut off or scrolls when it should not. `dvh`
+  is the fix.
+- **Inputs below 16px.** Safari zooms the page when focusing an input whose
+  font-size is under 16px, and does not zoom back out. Several forms do this.
+- **Thirty-five responsive class usages in the whole app**, and a sidebar that
+  assumes a mouse.
+- Four Google font families on a phone connection.
+
+### Liquid Glass: asked for, then dropped
+
+The owner asked for Apple's Liquid Glass look and then withdrew it on
+2026-12-03: **"at least try best mobile experience UI and UX, not liquid
+required."** So this phase is about the experience, not the finish.
+
+The research is kept because it is what makes the withdrawal sensible rather
+than a retreat. **Refraction — the convincing part of real Liquid Glass — does
+not work in Safari.** On the web it needs an SVG `feDisplacementMap` fed into
+`backdrop-filter: url(#…)`, and **only Chromium applies it**. On the device
+this is actually for it does nothing, so the honest ceiling was always blur,
+saturation and a specular rim: glassmorphism, not Liquid Glass.
+
+If any of it is wanted later, Apple's own rule applies and is the one most
+web imitations break: **glass belongs to the navigation layer floating above
+content, never to content itself.** The bar, the header and sheets — never
+cards, the ledger or the calendar. A trap worth keeping too: never put
+`url()` and `blur()` in the same `backdrop-filter`, because Firefox drops the
+whole declaration.
+
+One trap worth recording: never put `url()` and `blur()` in the same
+`backdrop-filter` declaration. Firefox drops the entire value.
+
+### The work
+
+- **The shell.** `viewport-fit=cover`, `apple-mobile-web-app-capable`,
+  `black-translucent` status bar, `theme-color` matching the app background
+  (Safari tints the status bar from what is near the top — a mismatch shows a
+  bright bar), safe-area padding via `env()`, `dvh` throughout, and
+  `overscroll-behavior` so the page does not rubber-band behind a sheet.
+- **The layout.** The sidebar becomes a **bottom tab bar** on phones, because
+  the top of a tall screen is out of thumb reach. Panels go full-bleed. Wide
+  tables become stacked rows. Modals become **bottom sheets** with a drag
+  handle, which is what an iPhone user expects a dialog to be.
+- **Touch.** No control that exists only on hover. Minimum 44×44pt targets.
+  16px minimum on every input. Momentum scrolling, and no tap-highlight
+  flash.
+- **Finish.** Plain, fast and legible. A translucent bar is welcome where it
+  costs nothing, but nothing here depends on an effect, and no frame is
+  spent on one.
+
+**Done when** it can be used one-handed on a phone, nothing hides behind the
+notch or the home bar, no input zooms the page, and every control reachable
+by mouse is reachable by thumb.
+
+Shares the manifest and icons with **39**, so they are built together.
 
 ---
 
