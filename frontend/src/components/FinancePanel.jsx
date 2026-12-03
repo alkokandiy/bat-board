@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileUp, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileUp, Plus, Trash2, X } from 'lucide-react';
 import { api } from '../utils/api';
 import { Button, EmptyState, IconButton, Panel } from './ui';
 import TransactionForm from './TransactionForm';
@@ -53,6 +53,7 @@ export default function FinancePanel({ onRefreshAccount }) {
   const [view, setView] = useState('daily');
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [pickedDay, setPickedDay] = useState(null);
 
   const [settings, setSettings] = useState(null);
   const [accounts, setAccounts] = useState([]);
@@ -208,7 +209,8 @@ export default function FinancePanel({ onRefreshAccount }) {
           )}
           {view === 'calendar' && (
             <CalendarView rows={transactions} year={year} monthIndex={monthIndex}
-                          window={window} currency={currency} />
+                          window={window} currency={currency}
+                          onPickDay={setPickedDay} />
           )}
           {view === 'monthly' && (
             <MonthlyView rows={transactions} window={window} currency={currency} />
@@ -225,14 +227,125 @@ export default function FinancePanel({ onRefreshAccount }) {
           onClose={() => setImporting(false)}
         />
       )}
+
+      {pickedDay && (
+        <DayDialog
+          date={pickedDay}
+          rows={transactions.filter((t) => t.occurred_on === pickedDay)}
+          currency={currency}
+          accounts={accounts}
+          categories={categories}
+          onSaved={async () => { await load(); onRefreshAccount?.(); }}
+          onDelete={handleDelete}
+          onClose={() => setPickedDay(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+
+/**
+ * One day, opened from the calendar.
+ *
+ * Both halves of what a calendar square is for: what happened on that day,
+ * and adding something to it. Adding from here pre-fills the date, because
+ * having just tapped the 14th and then being asked which day you meant is
+ * the kind of small insult that stops people using a thing.
+ */
+function DayDialog({ date, rows, currency, accounts, categories,
+                    onSaved, onDelete, onClose }) {
+  const [adding, setAdding] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const income = rows.filter((r) => r.kind === 'income')
+    .reduce((t, r) => t + r.amount_minor * (r.rate_to_main || 1), 0);
+  const expense = rows.filter((r) => r.kind === 'expense')
+    .reduce((t, r) => t + r.amount_minor * (r.rate_to_main || 1), 0);
+
+  const d = new Date(`${date}T00:00:00`);
+  const heading = d.toLocaleDateString('en-GB', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Records for ${date}`}
+        data-testid="finance-day-dialog"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-card
+          bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line-strong
+          shadow-lift animate-rise-in"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5
+          border-b border-white/[0.04] sticky top-0 bg-bat-surface/95 backdrop-blur z-10">
+          <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted truncate">
+            {heading}
+          </h2>
+          <button type="button" onClick={onClose} aria-label="Close day"
+                  className="text-ink-faint hover:text-ink transition-colors shrink-0">
+            <X size={14} />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-4">
+          <div className="grid grid-cols-3 divide-x divide-white/[0.04]
+            rounded-tile bg-bat-surface ring-1 ring-bat-line">
+            <Figure label="Income" value={Math.round(income)} currency={currency} tone="in" />
+            <Figure label="Exp." value={Math.round(expense)} currency={currency} tone="out" />
+            <Figure label="Total" value={Math.round(income - expense)}
+                    currency={currency} tone="net" />
+          </div>
+
+          {adding ? (
+            <div className="rounded-tile bg-bat-surface ring-1 ring-bat-line p-3">
+              <TransactionForm
+                accounts={accounts}
+                categories={categories}
+                defaultDate={date}
+                onSaved={async () => { setAdding(false); await onSaved?.(); }}
+                onCancel={() => setAdding(false)}
+              />
+            </div>
+          ) : (
+            <Button tone="primary" size="md" onClick={() => setAdding(true)}>
+              <Plus size={14} /> Add to this day
+            </Button>
+          )}
+
+          {rows.length === 0 ? (
+            <EmptyState compact>Nothing recorded on this day</EmptyState>
+          ) : (
+            <div data-testid="finance-day-rows">
+              {rows.map((row) => (
+                <Row key={row.id} row={row} currency={currency} onDelete={onDelete} />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
 
 function Figure({ label, value, currency, tone }) {
+  // The net is NEVER coloured by its sign. Blue means money in and red means
+  // money out, so a red total would be saying "this is spending", which it is
+  // not — it is the answer. The minus sign already says which way it went,
+  // and a month that ends behind does not need the interface to tut at it.
   const colour = tone === 'in' ? 'text-sky-400'
     : tone === 'out' ? 'text-signal-late'
-    : value < 0 ? 'text-signal-late' : 'text-ink';
+    : 'text-ink';
   return (
     <div className="px-3 py-3 text-center">
       <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">{label}</div>
@@ -335,7 +448,7 @@ function Row({ row, currency, onDelete }) {
 }
 
 /** The shape of the month: what came in, what went out, on which days. */
-function CalendarView({ rows, window, currency }) {
+function CalendarView({ rows, window, currency, onPickDay }) {
   const byDay = useMemo(() => {
     const map = new Map();
     for (const row of rows) {
@@ -361,6 +474,9 @@ function CalendarView({ rows, window, currency }) {
   }, [window.start, window.end]);
 
   const blanks = days.length ? weekdayIndex(days[0]) : 0;
+  // The local day, not UTC — toISOString() would mark the wrong square for
+  // anyone east of UTC late in the evening.
+  const today = toDateString(new Date());
 
   return (
     <div data-testid="finance-calendar">
@@ -376,10 +492,27 @@ function CalendarView({ rows, window, currency }) {
         {days.map((date) => {
           const entry = byDay.get(date);
           const net = entry ? entry.income - entry.expense : 0;
+          const isToday = date === today;
           return (
-            <div key={date} data-testid={`finance-cal-${date}`}
-                 className="min-h-[58px] rounded-[4px] bg-bat-surface/40 p-1 text-right">
-              <div className="text-[10px] font-mono tabular-nums text-ink-muted">
+            <div
+              key={date}
+              data-testid={`finance-cal-${date}`}
+              data-today={isToday || undefined}
+              role="button"
+              tabIndex={0}
+              aria-label={`${date}, open this day`}
+              onClick={() => onPickDay?.(date)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPickDay?.(date); }
+              }}
+              className={`min-h-[58px] rounded-[4px] p-1 text-right cursor-pointer
+                transition-colors hover:bg-bat-raised
+                ${isToday
+                  ? 'bg-bat-raised ring-1 ring-signal-self'
+                  : 'bg-bat-surface/40'}`}
+            >
+              <div className={`text-[10px] font-mono tabular-nums
+                ${isToday ? 'text-signal-self font-bold' : 'text-ink-muted'}`}>
                 {Number(date.slice(8, 10))}
               </div>
               {entry?.income > 0 && (

@@ -19,10 +19,13 @@ const KINDS = [
   { value: 'transfer', label: 'Transfer' },
 ];
 
-export default function TransactionForm({ accounts = [], categories = [], onSaved, onCancel }) {
+export default function TransactionForm({ accounts = [], categories = [], defaultDate,
+                                         onSaved, onCancel }) {
   const [kind, setKind] = useState('expense');
   const [amount, setAmount] = useState('');
-  const [occurredOn, setOccurredOn] = useState(() => toDateString(new Date()));
+  // Pre-filled when opened from a calendar day: having just tapped the 14th
+  // and then being asked which day you meant is a small insult.
+  const [occurredOn, setOccurredOn] = useState(() => defaultDate || toDateString(new Date()));
   const [accountId, setAccountId] = useState('');
   const [toAccountId, setToAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -89,6 +92,8 @@ export default function TransactionForm({ accounts = [], categories = [], onSave
       setAmount('');
       setNote('');
       setFee('');
+      // The date deliberately STAYS, so adding three things to the same
+      // day is three amounts rather than three date pickers.
       onSaved?.();
     } catch (err) {
       setError(err.message || 'That would not save.');
