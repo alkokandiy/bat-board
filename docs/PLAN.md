@@ -918,10 +918,13 @@ Four things this must get right:
   file then skips it rather than restoring the old values: the person's
   correction wins over the file, which is the only defensible order. Worth a
   test, because the opposite is a silent revert.
-- **Renaming a category does not rename it in Money Manager.** The importer
-  matches categories by name, so a renamed category will be *recreated* under
-  its old name by the next import of the same export. Say so in the interface
-  at the point of renaming, rather than letting it be discovered.
+- **Renaming a category does not rename it in Money Manager**, and the
+  importer matches by name. Tested rather than assumed: re-importing the SAME
+  file after a rename recreates nothing, because every row is skipped by its
+  key and the category path is never reached. The old name comes back only
+  when a LATER export contains NEW rows filed under it — which, for a category
+  still in use, is the next export. Say that at the point of renaming: the
+  rename holds, and the old name may reappear beside it after the next import.
 - **Deleting a category must not delete money.** `category_id` is already
   ON DELETE SET NULL; the transactions survive as uncategorised, and the
   interface must say that is what will happen.
