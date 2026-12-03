@@ -50,8 +50,10 @@ document you had open. Its content is at the end of this file under
 | 36 | Alfred's financial register | open |
 | 37 | Alfred reads a receipt | open |
 | 38 | What Alfred cannot operate yet | open |
+| 39 | The app has a face | open |
+| 40 | Everything recorded can be corrected | open |
 
-**18 done, 14 open, 8 dropped.**
+**18 done, 16 open, 8 dropped.**
 
 ---
 
@@ -78,7 +80,9 @@ chains below are hard, not preferences.
 | 7 | **27** — Alfred can log it | Takes the queue-jump the finance order already permits. It is the phase that decides whether the ledger gets *used*, and 37 cannot start without it |
 | ~~8~~ | ~~**28** — bringing the history in~~ **done 2026-11-29** | Built out of queue order because the owner sent the export. 403 rows, every month verified against Money Manager's own figures |
 | 9 | **31** — where the money went | First surface worth building, because 28 just made it honest |
-| 10 | **20** — attachments | **Gated on the backups answer** (see below), not on code |
+| 10 | **40** — everything recorded can be corrected | A ledger you cannot correct is a ledger you stop trusting, and 416 imported rows have no edit path at all. Straight after 31, because seeing a wrong figure in the pie is how you find out you need this |
+| 10b | **39** — the app has a face | Half an hour, and it is on his screen every day. Does not wait for anything |
+| 11 | **20** — attachments | **Gated on the backups answer** (see below), not on code |
 | 11 | **37** — Alfred reads a receipt | Needs 20 for somewhere to keep the image and 27 for the tools to write the row. Riskiest thing in the project; it proposes and never posts |
 | 12 | **29** — budgets, and the month that starts on payday | Spend against a budget needs spend worth measuring, which is 28 and 31 |
 | 13 | **30** — the predictable half, posted for you | Removes the other half of the logging friction 27 started on |
@@ -861,6 +865,74 @@ a photograph is the riskiest thing in the project:
 **Done when** a photographed receipt becomes a correct row that the owner
 approved, and a deliberately unreadable one produces a question rather than a
 number.
+
+---
+
+## 39 — The app has a face
+
+`frontend/index.html` declares **no icon at all** — no favicon, no manifest,
+no theme colour, no apple-touch-icon. Pinned beside real applications,
+bat-board is a grey letter in a circle drawn by the browser, which is what
+the owner saw and why this exists.
+
+There is no source to work from: the four PNGs in `frontend/src/` are
+1920×1080 screenshots used in the README, not icons.
+
+- An icon drawn as **SVG** and rasterised to the sizes that are actually
+  asked for: 16, 32, 180 (apple-touch), 192 and 512 (manifest). SVG first so
+  it stays sharp and stays editable, rather than a PNG nobody can change.
+- A **web app manifest** with name, short name, theme and background colour,
+  and `display: standalone`, so installing it gives a window rather than a
+  browser tab wearing a disguise.
+- The theme colour matched to the app's own background, so the phone chrome
+  stops fighting it.
+
+**Done when** it is pinned, installed and bookmarked and looks like itself in
+all three, and the manifest validates.
+
+## 40 — Everything recorded can be corrected
+
+416 transactions were imported and **not one of them can be changed**. Nor can
+a category be renamed, given a different icon, or merged with another. The
+only edit the ledger currently offers is deletion, which is not an edit.
+
+A ledger you cannot correct is a ledger you stop trusting the moment it is
+wrong once, and it will be wrong — a mistyped amount, a purchase filed under
+the wrong category, a date a day out.
+
+**Every field of a transaction**: date, amount, kind, account (both sides on a
+transfer), category, note, description. Imported rows and typed rows alike —
+there is no second class of record here.
+
+**Categories**: rename, change the icon, move a subcategory to a different
+parent, archive, and **merge**. Merge earns its place from the real data: the
+imported set has `Other` in both trees plus `Unknown`, and nothing can tidy
+that today.
+
+Four things this must get right:
+
+- **Editing goes through `resolve_posting`**, like every other writer. Rule 5.
+  Changing an expense into a transfer rearranges which account fields are set,
+  and that invariant has exactly one home.
+- **An edited imported row keeps its `import_key`.** Re-importing the same
+  file then skips it rather than restoring the old values: the person's
+  correction wins over the file, which is the only defensible order. Worth a
+  test, because the opposite is a silent revert.
+- **Renaming a category does not rename it in Money Manager.** The importer
+  matches categories by name, so a renamed category will be *recreated* under
+  its old name by the next import of the same export. Say so in the interface
+  at the point of renaming, rather than letting it be discovered.
+- **Deleting a category must not delete money.** `category_id` is already
+  ON DELETE SET NULL; the transactions survive as uncategorised, and the
+  interface must say that is what will happen.
+
+**Tags are a new column.** Money Manager exports a Tag field, the importer
+currently drops it because the owner's export has none, and he has asked for
+it. Additive migration, nullable, and the importer starts carrying it.
+
+**Done when** a transaction can be corrected in every field, a category
+renamed and merged, and a re-import of the same file leaves every correction
+standing.
 
 ---
 
