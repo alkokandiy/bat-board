@@ -54,7 +54,7 @@ document you had open. Its content is at the end of this file under
 | 40 | Everything recorded can be corrected | open |
 | 41 | It feels like an app on the phone | open |
 
-**18 done, 17 open, 8 dropped.**
+**19 done, 16 open, 8 dropped.**
 
 ---
 
@@ -62,8 +62,8 @@ document you had open. Its content is at the end of this file under
 
 **One thing at a time, in this order.** Agreed with the owner 2026-11-28.
 Every open item is below as a single buildable step, so "what is next" is
-never a judgement call made twice. Fourteen open phases, nineteen remaining steps — phase
-38 splits into six, and step 8 (phase 28) is done.
+never a judgement call made twice. Sixteen open phases, eighteen remaining steps — phase
+38 splits into six, and steps 8 (phase 28) and 9 (phase 31) are done.
 
 The order follows three rules, and deviates from none of them for taste:
 a gap that makes the app *wrong* outranks a gap that makes it *smaller*;
@@ -80,7 +80,7 @@ chains below are hard, not preferences.
 | 6 | **38d** — sections he can see, lists he can tidy | The last of the Alfred reads, and the only one with a write worth gating |
 | 7 | **27** — Alfred can log it | Takes the queue-jump the finance order already permits. It is the phase that decides whether the ledger gets *used*, and 37 cannot start without it |
 | ~~8~~ | ~~**28** — bringing the history in~~ **done 2026-11-29** | Built out of queue order because the owner sent the export. 403 rows, every month verified against Money Manager's own figures |
-| 9 | **31** — where the money went | First surface worth building, because 28 just made it honest |
+| ~~9~~ | ~~**31** — where the money went~~ **done 2026-12-03** | First surface worth building, because 28 just made it honest |
 | 10 | **40** — everything recorded can be corrected | A ledger you cannot correct is a ledger you stop trusting, and 416 imported rows have no edit path at all. Straight after 31, because seeing a wrong figure in the pie is how you find out you need this |
 | 10b | **39 + 41** — the app has a face, and feels like one on the phone | He uses it on an iPhone every day, and it is currently a desktop site that fits. They share the manifest, so they are one piece of work |
 | 10c | ~~39 alone~~ | Half an hour, and it is on his screen every day. Does not wait for anything |
