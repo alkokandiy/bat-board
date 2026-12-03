@@ -113,3 +113,44 @@ class FinanceSettingsUpdate(BaseModel):
     finance_enabled: Optional[bool] = None
     main_currency: Optional[str] = None
     period_start_day: Optional[int] = None
+
+
+class CategoryShare(BaseModel):
+    """One line of a breakdown. `share` is a percentage of the window's total."""
+
+    category_id: Optional[int] = None
+    name: str
+    icon: Optional[str] = None
+    amount_minor: int
+    count: int
+    share: float
+
+
+class CategoryLine(CategoryShare):
+    children: List[CategoryShare] = []
+
+
+class CategoryReport(BaseModel):
+    kind: str
+    total_minor: int
+    main_currency: Optional[str] = None
+    categories: List[CategoryLine] = []
+
+
+class MonthPoint(BaseModel):
+    year: int
+    month: int
+    start: date
+    end: date
+    income_minor: int
+    expense_minor: int
+    net_minor: int
+
+
+class FinanceReport(BaseModel):
+    start: date
+    end: date
+    main_currency: Optional[str] = None
+    expense: CategoryReport
+    income: CategoryReport
+    months: List[MonthPoint] = []
