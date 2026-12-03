@@ -925,9 +925,28 @@ Four things this must get right:
   when a LATER export contains NEW rows filed under it — which, for a category
   still in use, is the next export. Say that at the point of renaming: the
   rename holds, and the old name may reappear beside it after the next import.
-- **Deleting a category must not delete money.** `category_id` is already
-  ON DELETE SET NULL; the transactions survive as uncategorised, and the
-  interface must say that is what will happen.
+- **A record keeps its category name for ever, whatever happens to the
+  category.** The owner's rule, 2026-12-03, and it decides the design.
+
+  Renaming needs nothing: a transaction stores `category_id` and the name is
+  read live, so renaming ERAM to ERAMM shows ERAMM on all 416 past records at
+  once, with zero rows updated. That already works.
+
+  Deleting is the problem. `category_id` is `ON DELETE SET NULL`, so a delete
+  today strips the name off every record that used it. The fix is **not** to
+  copy the name onto each transaction — that is a second source of truth, and
+  it would make rename and delete behave inconsistently with each other.
+
+  Instead: **a category in use is archived, never deleted.** The row survives,
+  so the name survives on every record that points at it; it simply stops
+  appearing in pickers. `archived` is already on the table. A category with
+  **no** transactions is genuinely deleted, because a typo nobody used should
+  not clutter the list for ever.
+
+  The interface says which of the two happened and why, rather than offering
+  a "delete" that quietly means something else. Merge is how you actually get
+  rid of a used category: move its records to another, then the empty one
+  deletes for real.
 
 **Tags are a new column.** Money Manager exports a Tag field, the importer
 currently drops it because the owner's export has none, and he has asked for
