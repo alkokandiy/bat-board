@@ -346,6 +346,20 @@ describe('the transaction form', () => {
     expect(api.createTransaction.mock.calls[0][0].amount_minor).toBe(4500);
   });
 
+  it('groups the digits as they are typed, and still sends the right figure', async () => {
+    // 470 000 and 47 000 are the same shape at a glance when the digits run
+    // together, and that is the mistake this is here to stop.
+    api.createTransaction.mockResolvedValue({});
+    renderForm();
+    const field = screen.getByLabelText('Amount');
+    fireEvent.change(field, { target: { value: '470000' } });
+    expect(field.value).toBe('470\u202f000');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.createTransaction).toHaveBeenCalled());
+    expect(api.createTransaction.mock.calls[0][0].amount_minor).toBe(47000000);
+  });
+
   it('refuses to send an empty amount rather than booking zero', async () => {
     renderForm();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
