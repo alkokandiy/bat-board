@@ -24,7 +24,8 @@ from schemas.finance import (AccountCreate, AccountResponse, CategoryCreate,
                              FinanceSettings, FinanceSettingsUpdate,
                              LedgerResponse, PeriodTotals, TransactionCreate,
                              TransactionResponse)
-from services import finance_defaults, finance_import, finance_service
+from services import (attachment_service, finance_defaults, finance_import,
+                      finance_service)
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -41,7 +42,8 @@ def _account_response(db: Session, user: models.BatAccount,
 
 
 def _txn_response(db: Session, user: models.BatAccount,
-                  txn: models.FinanceTransaction) -> TransactionResponse:
+                  txn: models.FinanceTransaction,
+                  attachment_count: int = 0) -> TransactionResponse:
     src = finance_service.get_account(db, user, txn.from_account_id) if txn.from_account_id else None
     dst = finance_service.get_account(db, user, txn.to_account_id) if txn.to_account_id else None
     cat = finance_service.get_category(db, user, txn.category_id) if txn.category_id else None
@@ -58,6 +60,7 @@ def _txn_response(db: Session, user: models.BatAccount,
         category_name=cat.name if cat else None,
         category_icon=(cat.icon if cat else None) or (parent.icon if parent else None),
         parent_category_name=parent.name if parent else None,
+        attachment_count=attachment_count,
     )
 
 
@@ -219,11 +222,16 @@ def ledger(
     if end < start:
         raise HTTPException(status_code=400, detail="The window ends before it starts")
     rows = finance_service.list_transactions(db, current_user, start, end, limit=2000)
+    # One query for the whole month's receipts. Asking per row would be
+    # hundreds of queries to draw one screen.
+    receipts = attachment_service.for_transactions(
+        db, current_user, [t.id for t in rows])
     return LedgerResponse(
         start=start, end=end,
         main_currency=finance_service.main_currency(current_user),
         totals=PeriodTotals(**finance_service.period_totals(db, current_user, start, end)),
-        transactions=[_txn_response(db, current_user, t) for t in rows],
+        transactions=[_txn_response(db, current_user, t, len(receipts.get(t.id, [])))
+                      for t in rows],
     )
 
 

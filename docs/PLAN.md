@@ -31,7 +31,7 @@ document you had open. Its content is at the end of this file under
 | 15 | Multiple reminders per mission | done (2026-11-16) |
 | 16–18 | Completion rate headline, focus presets, habit archiving | **dropped by the owner, 2026-11-15** |
 | 19 | Per-mission activity | **dropped by the owner, 2026-11-20** |
-| 20 | Attachments, starting with receipts | open — unblocked 2026-11-20 |
+| 20 | Attachments, starting with receipts | done (2026-12-05) |
 | 21 | Themes — John Wick and Winter Soldier | open |
 | 22 | Overtime — the clock does not stop at zero | done (2026-11-13) |
 | 23 | The focus timeline strip | done (2026-11-20) |
@@ -55,7 +55,7 @@ document you had open. Its content is at the end of this file under
 | 40 | Everything recorded can be corrected | open — the records themselves |
 | 41 | It feels like an app on the phone | open |
 
-**19 done, 16 open, 8 dropped.**
+**21 done, 14 open, 8 dropped.**
 
 ---
 
@@ -85,7 +85,7 @@ chains below are hard, not preferences.
 | 10 | **40** — everything recorded can be corrected | A ledger you cannot correct is a ledger you stop trusting, and 416 imported rows have no edit path at all. Straight after 31, because seeing a wrong figure in the pie is how you find out you need this |
 | 10b | **39 + 41** — the app has a face, and feels like one on the phone | He uses it on an iPhone every day, and it is currently a desktop site that fits. They share the manifest, so they are one piece of work |
 | 10c | ~~39 alone~~ | Half an hour, and it is on his screen every day. Does not wait for anything |
-| 11 | **20** — attachments | **Gated on the backups answer** (see below), not on code |
+| ~~11~~ | ~~**20** — attachments~~ **done 2026-12-05** | The backups answer came back against the volume, so it went to Cloudflare R2 |
 | 11 | **37** — Alfred reads a receipt | Needs 20 for somewhere to keep the image and 27 for the tools to write the row. Riskiest thing in the project; it proposes and never posts |
 | 12 | **29** — budgets, and the month that starts on payday | Spend against a budget needs spend worth measuring, which is 28 and 31 |
 | 13 | **30** — the predictable half, posted for you | Removes the other half of the logging friction 27 started on |
@@ -331,6 +331,59 @@ not as this phase.
 bat-board already writes `BatLog` for everything. Surface it on the mission:
 created, rescheduled four times, 2h40m focused. "Postponed six times" is a
 fact about a mission worth seeing.
+
+### Phase 20 · Attachments ✅ done 2026-12-05
+
+**Cloudflare R2, not a Railway volume.** The open question in the note below
+was backups, and the answer turned out to settle it the other way: Railway's
+volume backups are opt-in, their own docs call the feature "still under
+development", and wiping a volume wipes its backups with it. R2 is built for
+this, costs nothing at one person's volume of receipts, and survives anything
+happening to Railway. The owner chose it on 2026-12-04 and set up the bucket
+and token himself; the app reads four `R2_*` variables and is simply dormant
+without them.
+
+**The requests are signed by hand**, in `services/object_store.py`. The usual
+client for the S3 API is boto3 — about eighty megabytes of dependency for
+four operations, on a project that already keeps its image slim. Signature V4
+is a published, stable algorithm, and the implementation is checked against
+**two of AWS's own test vectors**: the signing-key derivation, and a
+canonical-request hash. Both are hash outputs, so a match is evidence rather
+than a tautology.
+
+Decisions worth keeping:
+
+- **The store knows nothing about users.** Ownership is a database question,
+  answered in `attachment_service` before a key reaches the store. A store
+  that decided who may read what would be a second permission system, and two
+  permission systems eventually disagree.
+- **Receipts are served through the app, never from the bucket.** Public
+  access is off, so a receipt is unreachable by anyone not signed in as its
+  owner — including by someone who guesses a key. The browser cannot put a
+  bearer token on an `<img src>`, so the page fetches the bytes and hands
+  them over as an object URL, and revokes it on unmount.
+- **A photo is re-encoded on the way in**, capped at 2000px on the long edge.
+  That keeps a 5 MB phone photo under a few hundred KB, and it **strips the
+  EXIF — which on a phone includes the GPS coordinates of where the photo was
+  taken.** Nobody attaching a receipt is consenting to store their location.
+  The orientation flag is applied to the pixels first, or every portrait
+  photo would be stored on its side.
+- **The object key is generated, never derived from the filename.** A
+  filename is user input, and user input in a path is how one person's upload
+  lands on another person's object.
+- **Bytes first, then the row.** A row written before the upload succeeds
+  points at nothing, which to its owner is indistinguishable from a lost
+  receipt. Deleting goes the other way — row first — so no request can find a
+  key whose object is already gone.
+- **Deleting a transaction removes its receipts through the service, not
+  through the database's CASCADE.** A CASCADE would drop the rows and leave
+  the files in the bucket for ever, unreferenced and quietly paid for.
+
+The ledger carries an `attachment_count` per row, filled by one batched
+query, so the paperclip can be drawn without a request per row.
+
+Verified by 53 backend tests (15/15 mutations caught) and 16 frontend
+(10/10). Migration 038 is additive and reversible, proven up, down and up.
 
 ### Phase 20 · Attachments
 Alfred already handles images over Telegram; missions cannot hold one.

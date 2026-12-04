@@ -89,6 +89,15 @@ class Settings(BaseSettings):
     # refuses to boot without it, so stored keys are never unreadable.
     provider_key_encryption_secret: Optional[str] = None
 
+    # Object storage for attachments (Cloudflare R2, which speaks S3).
+    # All four unset → attachments are simply off: the routes answer 503 and
+    # nothing else in the app notices. A half-configured store is refused at
+    # the point of use rather than failing on the first upload.
+    r2_account_id: Optional[str] = None
+    r2_access_key_id: Optional[str] = None
+    r2_secret_access_key: Optional[str] = None
+    r2_bucket: Optional[str] = None
+
     log_level: str = "INFO"
     log_format: str = "console"
 

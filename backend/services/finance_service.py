@@ -372,6 +372,17 @@ def delete_transaction(db: Session, user: models.BatAccount, txn_id: int) -> boo
                    models.FinanceTransaction.owner_id == user.id).first())
     if txn is None:
         return False
+
+    # Its receipts go too, through the attachment service rather than through
+    # the database's own CASCADE. A CASCADE would drop the rows and leave the
+    # files sitting in the object store for ever, unreferenced and unpayable
+    # for — a leak nobody would ever notice. Imported here to keep the
+    # attachment feature a leaf: finance does not otherwise know it exists.
+    from services import attachment_service
+
+    for row in attachment_service.for_transaction(db, user, txn.id):
+        attachment_service.remove(db, user, row.id)
+
     db.delete(txn)
     db.commit()
     return True

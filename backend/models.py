@@ -709,6 +709,38 @@ class FinanceCategory(Base):
     children = relationship("FinanceCategory", cascade="all, delete-orphan")
 
 
+class Attachment(Base):
+    """A file kept beside a record. Receipts, to begin with.
+
+    The bytes are not here — `object_key` points at them in the object store,
+    and `services/object_store.py` is the only thing that may interpret it.
+    Keeping the file out of the database is what lets the store be swapped
+    without a migration, and what stops a photo bloating every backup.
+
+    Ownership is answered here, never by the key. A store that decided who
+    may read what would be a second permission system, and two permission
+    systems eventually disagree.
+    """
+
+    __tablename__ = "attachments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    object_key = Column(String, nullable=False)
+    content_type = Column(String, nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    # What the person called it. Shown back to them, never used to build the
+    # object key: a filename is user input, and user input in a path is how
+    # one person's upload lands on another person's object.
+    original_name = Column(String, nullable=True)
+    caption = Column(String, nullable=True)
+
+    transaction_id = Column(Integer, ForeignKey("finance_transactions.id", ondelete="CASCADE"),
+                            nullable=True, index=True)
+    owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"),
+                      nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class FinanceTransaction(Base):
     """One movement of money. Income, expense or transfer — never anything else.
 

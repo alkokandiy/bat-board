@@ -85,6 +85,11 @@ class TransactionResponse(BaseModel):
     category_name: Optional[str] = None
     category_icon: Optional[str] = None
     parent_category_name: Optional[str] = None
+    # How many receipts hang off this row. A count, not the attachments
+    # themselves: the list only needs to know whether to show the paperclip,
+    # and sending every attachment for a month of rows to decide that would
+    # be a lot of payload for one icon.
+    attachment_count: int = 0
 
 
 class PeriodTotals(BaseModel):
