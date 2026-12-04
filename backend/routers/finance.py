@@ -19,11 +19,12 @@ from sqlalchemy.orm import Session
 import models
 from dependencies import get_current_active_user, get_db, limiter
 from schemas.finance import (AccountCreate, AccountResponse, CategoryCreate,
-                             CategoryReport, CategoryResponse, FinanceReport,
+                             CategoryReport, CategoryResponse, CategoryUpdate,
+                             FinanceReport,
                              FinanceSettings, FinanceSettingsUpdate,
                              LedgerResponse, PeriodTotals, TransactionCreate,
                              TransactionResponse)
-from services import finance_import, finance_service
+from services import finance_defaults, finance_import, finance_service
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -151,6 +152,58 @@ def create_category(
             db, current_user, payload.name, payload.kind, payload.icon, payload.parent_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.patch("/categories/{category_id}", response_model=CategoryResponse)
+@limiter.limit("120/minute")
+def update_category(
+    request: Request,
+    category_id: int,
+    payload: CategoryUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Rename it, re-emoji it, move it, or put it away.
+
+    A rename reaches every past record for free: a transaction points at the
+    category by id, so nothing has to be swept.
+    """
+    sent = payload.model_dump(exclude_unset=True)
+    try:
+        return finance_service.update_category(
+            db, current_user, category_id,
+            name=sent.get("name"),
+            icon=sent["icon"] if "icon" in sent else ...,
+            parent_id=sent["parent_id"] if "parent_id" in sent else ...,
+            sort_order=sent.get("sort_order"),
+            archived=sent.get("archived"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_category(
+    category_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Puts it away rather than removing it, so every record filed under it
+    keeps reading its name for ever."""
+    if not finance_service.archive_category(db, current_user, category_id):
+        raise HTTPException(status_code=404, detail="No such category")
+
+
+@router.post("/categories/defaults", response_model=List[CategoryResponse])
+@limiter.limit("6/minute")
+def plant_default_categories(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Add whatever of the starter set is missing. Never duplicates."""
+    finance_defaults.plant(db, current_user, finance_service)
+    return finance_service.list_categories(db, current_user)
 
 
 # --- transactions ----------------------------------------------------------

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatMinor, formatMoney, parseToMinor, exponent, monthWindow, toDateString } from '../utils/money';
+import { formatMinor, formatMoney, groupAmount, parseToMinor, exponent, monthWindow, toDateString } from '../utils/money';
 
 describe('formatting minor units', () => {
   it('renders a real figure the way the ledger reads it', () => {
@@ -112,5 +112,49 @@ describe('date strings', () => {
     // late in the evening, filing a transaction under the wrong date.
     const lateEvening = new Date(2026, 10, 20, 23, 30);
     expect(toDateString(lateEvening)).toBe('2026-11-20');
+  });
+});
+
+describe('grouping an amount as it is typed', () => {
+  const SPACE = '\u202f';   // the same separator formatMinor prints
+
+  it('breaks the digits into thousands', () => {
+    expect(groupAmount('47000')).toBe(`47${SPACE}000`);
+    expect(groupAmount('1234567')).toBe(`1${SPACE}234${SPACE}567`);
+  });
+
+  it('leaves a short number alone', () => {
+    expect(groupAmount('470')).toBe('470');
+    expect(groupAmount('')).toBe('');
+  });
+
+  it('never groups the part after the separator', () => {
+    // Grouping the minor digits would read as a different number entirely.
+    expect(groupAmount('47000.50')).toBe(`47${SPACE}000.50`);
+    expect(groupAmount('47000,50')).toBe(`47${SPACE}000,50`);
+  });
+
+  it('keeps a separator that has just been typed', () => {
+    // Swallowing it means the next keystroke lands in the wrong place.
+    expect(groupAmount('47.')).toBe('47.');
+    expect(groupAmount('47,')).toBe('47,');
+  });
+
+  it('regroups when a digit is inserted, not only when one is appended', () => {
+    expect(groupAmount(`4${SPACE}7000`)).toBe(`47${SPACE}000`);
+  });
+
+  it('drops a second separator rather than guessing which one divides', () => {
+    expect(groupAmount('1.2.3')).toBe('1.23');
+  });
+
+  it('ignores letters instead of refusing the keystroke', () => {
+    expect(groupAmount('47a000')).toBe(`47${SPACE}000`);
+  });
+
+  it('round-trips through the parser, so what is shown is what is sent', () => {
+    // The whole safety of typing into a formatted field rests on this.
+    expect(parseToMinor(groupAmount('47000'), 'UZS')).toBe(4700000);
+    expect(parseToMinor(groupAmount('1234567,89'), 'UZS')).toBe(123456789);
   });
 });

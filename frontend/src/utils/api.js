@@ -378,6 +378,13 @@ export const api = {
   // the transactions screen needs both and two round trips can disagree.
   getLedger: (start, end) =>
     request(`/finance/ledger?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`),
+  updateFinanceCategory: (id, data) =>
+    request(`/finance/categories/${id}`, { method: 'PATCH', body: data }),
+  // Archives rather than removing, so every past record keeps its name.
+  deleteFinanceCategory: (id) =>
+    request(`/finance/categories/${id}`, { method: 'DELETE' }),
+  plantDefaultCategories: () =>
+    request('/finance/categories/defaults', { method: 'POST' }),
   // Both breakdowns and the trend in one call: the Stats view toggles between
   // in and out, and a second round trip to answer "and the income?" is a
   // spinner for nothing.

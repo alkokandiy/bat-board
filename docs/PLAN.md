@@ -51,10 +51,11 @@ document you had open. Its content is at the end of this file under
 | 37 | Alfred reads a receipt | open |
 | 38 | What Alfred cannot operate yet | open |
 | 39 | The app has a face | open |
-| 40 | Everything recorded can be corrected | open |
+| 40a | Categories you can shape | done (2026-12-04) |
+| 40 | Everything recorded can be corrected | open — the records themselves |
 | 41 | It feels like an app on the phone | open |
 
-**18 done, 17 open, 8 dropped.**
+**19 done, 16 open, 8 dropped.**
 
 ---
 
@@ -62,8 +63,8 @@ document you had open. Its content is at the end of this file under
 
 **One thing at a time, in this order.** Agreed with the owner 2026-11-28.
 Every open item is below as a single buildable step, so "what is next" is
-never a judgement call made twice. Fourteen open phases, nineteen remaining steps — phase
-38 splits into six, and step 8 (phase 28) is done.
+never a judgement call made twice. Sixteen open phases, eighteen remaining steps — phase
+38 splits into six, and steps 8 (phase 28) and 9 (phase 31) are done.
 
 The order follows three rules, and deviates from none of them for taste:
 a gap that makes the app *wrong* outranks a gap that makes it *smaller*;
@@ -80,7 +81,7 @@ chains below are hard, not preferences.
 | 6 | **38d** — sections he can see, lists he can tidy | The last of the Alfred reads, and the only one with a write worth gating |
 | 7 | **27** — Alfred can log it | Takes the queue-jump the finance order already permits. It is the phase that decides whether the ledger gets *used*, and 37 cannot start without it |
 | ~~8~~ | ~~**28** — bringing the history in~~ **done 2026-11-29** | Built out of queue order because the owner sent the export. 403 rows, every month verified against Money Manager's own figures |
-| 9 | **31** — where the money went | First surface worth building, because 28 just made it honest |
+| ~~9~~ | ~~**31** — where the money went~~ **done 2026-12-03** | First surface worth building, because 28 just made it honest |
 | 10 | **40** — everything recorded can be corrected | A ledger you cannot correct is a ledger you stop trusting, and 416 imported rows have no edit path at all. Straight after 31, because seeing a wrong figure in the pie is how you find out you need this |
 | 10b | **39 + 41** — the app has a face, and feels like one on the phone | He uses it on an iPhone every day, and it is currently a desktop site that fits. They share the manifest, so they are one piece of work |
 | 10c | ~~39 alone~~ | Half an hour, and it is on his screen every day. Does not wait for anything |
@@ -926,6 +927,52 @@ There is no source to work from: the four PNGs in `frontend/src/` are
 
 **Done when** it is pinned, installed and bookmarked and looks like itself in
 all three, and the manifest validates.
+
+## 40a — Categories you can shape ✅ done 2026-12-04
+
+Pulled out of 40 and built first, because the gap it closed was not a missing
+convenience: **there was no way to create a category at all.** Every category
+in the app had arrived through the Money Manager import, which is why a meal
+had nowhere to go — the old app's set had no breakfast or lunch in it, and
+nothing in bat-board could add one.
+
+Three pieces:
+
+- **A starter set**, `services/finance_defaults.py`: 68 lines, each with its
+  own emoji, one level deep. The top level is the shape of a household's
+  outgoings rather than anyone's taste; the second level only goes as deep as
+  a question somebody actually asks — "how much on food" and "how much of
+  that was groceries rather than eating out" lead to different decisions,
+  "how much on Tuesdays" leads nowhere. Meals are split out deliberately:
+  breakfast, lunch and dinner are the rows typed several times a day, and
+  their rhythm is the spending pattern most people can change the week they
+  see it. Planting is idempotent and matches on name within a kind, so
+  someone arriving from another app ends with one Food that has meals under
+  it, never two Foods.
+- **A grid picker** in place of the dropdown. A dropdown of sixty categories
+  is a list read one line at a time through a slot one line high, and it is
+  the slowest step in recording anything. A grid gives every option a fixed
+  position, so finding one becomes recognition rather than reading — which is
+  also why every default has an emoji. Tapping a parent opens its children in
+  place, and **the parent stays choosable there**: "Food" is a complete answer
+  when you have not decided whether it was lunch or a snack, and forcing a
+  subcategory means inventing one.
+- **A manager** to add, rename, re-emoji, move and remove, at both levels.
+
+Two rules are load-bearing in the backend, both the owner's:
+
+- **A rename reaches every past record for free.** A transaction points at its
+  category by id, so changing the name changes what every past record says it
+  was for, with nothing to sweep. Eram becomes Eramm everywhere, including in
+  last year's report.
+- **Delete never deletes.** `DELETE` archives, so a record filed under a
+  removed category keeps reading its name and icon for ever, and the category
+  still appears in reports covering the months it was used. Removing the row
+  would blank what a past expense was for, and that is recoverable from
+  nowhere. Putting a parent away takes its children with it.
+
+Verified by 28 backend tests (10/10 mutations caught) and 29 frontend
+(12/12 mutations).
 
 ## 40 — Everything recorded can be corrected
 
