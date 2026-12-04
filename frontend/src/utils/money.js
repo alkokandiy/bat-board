@@ -9,6 +9,11 @@
 
 // Minor digits per currency. Two almost everywhere; these are the exceptions,
 // and getting one wrong puts every amount out by a factor of a hundred.
+// The thousands separator, in one place: the field you type into and the
+// ledger you read back must not look like two numbering systems.
+// Narrow NO-BREAK space: a figure must never wrap in the middle.
+export const GROUP_SEPARATOR = '\u202f';
+
 const EXPONENTS = {
   JPY: 0, KRW: 0, VND: 0, CLP: 0, ISK: 0, BIF: 0, DJF: 0, GNF: 0,
   KMF: 0, PYG: 0, RWF: 0, UGX: 0, VUV: 0, XAF: 0, XOF: 0, XPF: 0,
@@ -33,7 +38,7 @@ export function formatMinor(minor, currency, { sign = false } = {}) {
   const major = Math.floor(abs / divisor);
   const rest = abs % divisor;
 
-  const grouped = String(major).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const grouped = String(major).replace(/\B(?=(\d{3})+(?!\d))/g, GROUP_SEPARATOR);
   const text = exp > 0 ? `${grouped},${String(rest).padStart(exp, '0')}` : grouped;
 
   const prefix = negative ? '-' : (sign ? '+' : '');
@@ -97,4 +102,36 @@ export function monthWindow(year, monthIndex, startDay = 1) {
     start: toDateString(new Date(year, monthIndex - 1, startDay)),
     end: toDateString(new Date(year, monthIndex, startDay - 1)),
   };
+}
+
+/**
+ * What someone is typing, grouped as they type: "47000" shows as "47 000".
+ *
+ * An amount field is where a factor-of-ten mistake actually happens — 470000
+ * and 47000 are the same shape at a glance, and in a currency where a coffee
+ * costs five figures you read that shape dozens of times a day. Grouping is
+ * the cheapest possible guard against it.
+ *
+ * Returns the text to put back in the field, so it must be safe to run on
+ * every keystroke: it keeps a half-typed decimal separator ("47," stays
+ * "47,"), never groups the minor part, and drops anything that is not a digit
+ * rather than refusing the keystroke. `parseToMinor` already strips the
+ * spaces this adds, so what is typed and what is sent cannot drift.
+ */
+export function groupAmount(text) {
+  // The first separator divides; later ones are a slip and are dropped, since
+  // "1.2.3" has no reading and guessing one would book the wrong amount.
+  // Everything that is not a digit is dropped by `groupDigits` either side of
+  // it, so a letter never needs removing here.
+  const cleaned = String(text ?? '');
+  const at = cleaned.search(/[.,]/);
+  if (at === -1) return groupDigits(cleaned);
+
+  const sep = cleaned[at];
+  const rest = cleaned.slice(at + 1).replace(/\D/g, '');
+  return `${groupDigits(cleaned.slice(0, at))}${sep}${rest}`;
+}
+
+function groupDigits(digits) {
+  return digits.replace(/\D/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, GROUP_SEPARATOR);
 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../utils/api';
 import { Button, Field, fieldClass } from './ui';
-import { parseToMinor, toDateString } from '../utils/money';
+import { groupAmount, parseToMinor, toDateString } from '../utils/money';
 
 /**
  * Recording one movement of money.
@@ -135,7 +135,7 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
         <Field label={currency ? `Amount (${currency})` : 'Amount'}>
           <input
             type="text" inputMode="decimal" value={amount} aria-label="Amount"
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => setAmount(groupAmount(e.target.value))}
             placeholder="0" className={fieldClass}
           />
         </Field>
