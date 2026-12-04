@@ -154,3 +154,16 @@ class FinanceReport(BaseModel):
     expense: CategoryReport
     income: CategoryReport
     months: List[MonthPoint] = []
+
+
+class CategoryUpdate(BaseModel):
+    """Every field optional. `icon` and `parent_id` accept an explicit null —
+    clearing the emoji, and lifting a subcategory back to the top level — so
+    the router tells "not sent" from "sent as null" by the fields actually set.
+    """
+
+    name: Optional[str] = None
+    icon: Optional[str] = None
+    parent_id: Optional[int] = None
+    sort_order: Optional[int] = None
+    archived: Optional[bool] = None

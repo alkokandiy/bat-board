@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../utils/api';
 import { Button, Field, fieldClass } from './ui';
+import CategoryPicker from './CategoryPicker';
 import { groupAmount, parseToMinor, toDateString } from '../utils/money';
 
 /**
@@ -151,7 +152,7 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
           </select>
         </Field>
 
-        {kind === 'transfer' ? (
+        {kind === 'transfer' && (
           <Field label="To">
             <div className="flex gap-2">
               <select value={toAccountId} aria-label="To"
@@ -164,20 +165,14 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
               <Button tone="ghost" size="sm" onClick={swap} aria-label="Swap from and to">⇅</Button>
             </div>
           </Field>
-        ) : (
-          <Field label="Category">
-            <select value={categoryId} aria-label="Category"
-                    onChange={(e) => setCategoryId(e.target.value)} className={fieldClass}>
-              <option value="">—</option>
-              {forKind.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.icon ? `${c.icon} ` : ''}{c.name}
-                </option>
-              ))}
-            </select>
-          </Field>
         )}
       </div>
+
+      {/* Full width, not half a row: the grid is the point, and six columns
+          squeezed into half a form is a dropdown with extra steps. */}
+      {kind !== 'transfer' && (
+        <CategoryPicker categories={forKind} value={categoryId} onChange={setCategoryId} />
+      )}
 
       {kind === 'transfer' && (
         <Field label={`Fee${currency ? ` (${currency})` : ''}`}

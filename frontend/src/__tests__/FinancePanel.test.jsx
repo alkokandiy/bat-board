@@ -331,9 +331,9 @@ describe('the transaction form', () => {
 
   it('offers no category at all on a transfer', async () => {
     renderForm();
-    expect(screen.getByLabelText('Category')).toBeTruthy();
+    expect(screen.getByTestId('category-picker')).toBeTruthy();
     fireEvent.click(screen.getByTestId('kind-transfer'));
-    expect(screen.queryByLabelText('Category')).toBeNull();
+    expect(screen.queryByTestId('category-picker')).toBeNull();
   });
 
   it('converts what was typed into minor units', async () => {
@@ -380,7 +380,7 @@ describe('the transaction form', () => {
     api.createTransaction.mockResolvedValue({});
     renderForm();
 
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: '10' } });
+    fireEvent.click(screen.getByTestId('category-tile-10'));
     fireEvent.click(screen.getByTestId('kind-income'));
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '100' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
