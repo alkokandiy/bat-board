@@ -51,7 +51,8 @@ document you had open. Its content is at the end of this file under
 | 37 | Alfred reads a receipt | open |
 | 38 | What Alfred cannot operate yet | open |
 | 39 | The app has a face | open |
-| 40 | Everything recorded can be corrected | open |
+| 40a | Categories you can shape | done (2026-12-04) |
+| 40 | Everything recorded can be corrected | open — the records themselves |
 | 41 | It feels like an app on the phone | open |
 
 **19 done, 16 open, 8 dropped.**
@@ -926,6 +927,52 @@ There is no source to work from: the four PNGs in `frontend/src/` are
 
 **Done when** it is pinned, installed and bookmarked and looks like itself in
 all three, and the manifest validates.
+
+## 40a — Categories you can shape ✅ done 2026-12-04
+
+Pulled out of 40 and built first, because the gap it closed was not a missing
+convenience: **there was no way to create a category at all.** Every category
+in the app had arrived through the Money Manager import, which is why a meal
+had nowhere to go — the old app's set had no breakfast or lunch in it, and
+nothing in bat-board could add one.
+
+Three pieces:
+
+- **A starter set**, `services/finance_defaults.py`: 68 lines, each with its
+  own emoji, one level deep. The top level is the shape of a household's
+  outgoings rather than anyone's taste; the second level only goes as deep as
+  a question somebody actually asks — "how much on food" and "how much of
+  that was groceries rather than eating out" lead to different decisions,
+  "how much on Tuesdays" leads nowhere. Meals are split out deliberately:
+  breakfast, lunch and dinner are the rows typed several times a day, and
+  their rhythm is the spending pattern most people can change the week they
+  see it. Planting is idempotent and matches on name within a kind, so
+  someone arriving from another app ends with one Food that has meals under
+  it, never two Foods.
+- **A grid picker** in place of the dropdown. A dropdown of sixty categories
+  is a list read one line at a time through a slot one line high, and it is
+  the slowest step in recording anything. A grid gives every option a fixed
+  position, so finding one becomes recognition rather than reading — which is
+  also why every default has an emoji. Tapping a parent opens its children in
+  place, and **the parent stays choosable there**: "Food" is a complete answer
+  when you have not decided whether it was lunch or a snack, and forcing a
+  subcategory means inventing one.
+- **A manager** to add, rename, re-emoji, move and remove, at both levels.
+
+Two rules are load-bearing in the backend, both the owner's:
+
+- **A rename reaches every past record for free.** A transaction points at its
+  category by id, so changing the name changes what every past record says it
+  was for, with nothing to sweep. Eram becomes Eramm everywhere, including in
+  last year's report.
+- **Delete never deletes.** `DELETE` archives, so a record filed under a
+  removed category keeps reading its name and icon for ever, and the category
+  still appears in reports covering the months it was used. Removing the row
+  would blank what a past expense was for, and that is recoverable from
+  nowhere. Putting a parent away takes its children with it.
+
+Verified by 28 backend tests (10/10 mutations caught) and 29 frontend
+(12/12 mutations).
 
 ## 40 — Everything recorded can be corrected
 

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileUp, Plus, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileUp, Plus, Tags, Trash2, X } from 'lucide-react';
 import { api } from '../utils/api';
 import { Button, EmptyState, IconButton, Panel } from './ui';
 import TransactionForm from './TransactionForm';
 import LedgerImport from './LedgerImport';
+import CategoryManager from './CategoryManager';
 import { formatMinor, monthWindow, toDateString } from '../utils/money';
 
 /**
@@ -56,6 +57,7 @@ export default function FinancePanel({ onRefreshAccount }) {
   const [view, setView] = useState('daily');
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [managing, setManaging] = useState(false);
   const [pickedDay, setPickedDay] = useState(null);
 
   const [settings, setSettings] = useState(null);
@@ -147,6 +149,9 @@ export default function FinancePanel({ onRefreshAccount }) {
         title="MONEY"
         action={(
           <div className="flex items-center gap-2">
+            <Button tone="ghost" size="sm" onClick={() => setManaging(true)}>
+              <Tags size={14} /> Categories
+            </Button>
             <Button tone="ghost" size="sm" onClick={() => setImporting(true)}>
               <FileUp size={14} /> Import
             </Button>
@@ -231,6 +236,14 @@ export default function FinancePanel({ onRefreshAccount }) {
         <LedgerImport
           onImported={() => { load(); onRefreshAccount?.(); }}
           onClose={() => setImporting(false)}
+        />
+      )}
+
+      {managing && (
+        <CategoryManager
+          categories={categories}
+          onChanged={load}
+          onClose={() => setManaging(false)}
         />
       )}
 
