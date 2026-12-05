@@ -378,6 +378,47 @@ export const api = {
   // the transactions screen needs both and two round trips can disagree.
   getLedger: (start, end) =>
     request(`/finance/ledger?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`),
+  // Attachments. The bytes are fetched through the app, never from the
+  // bucket: it has no public access, so a receipt is unreachable by anyone
+  // who is not signed in as its owner.
+  attachmentsAvailable: () => request('/attachments/available'),
+  getAttachments: (txnId) => request(`/attachments/transaction/${txnId}`),
+  deleteAttachment: (id) => request(`/attachments/${id}`, { method: 'DELETE' }),
+  uploadAttachment: async (file, { transactionId, caption } = {}) => {
+    const body = new FormData();
+    body.append('file', file);
+    if (transactionId) body.append('transaction_id', String(transactionId));
+    if (caption) body.append('caption', caption);
+    // Not `request`: it sets a JSON content type, and multipart needs the
+    // browser to choose its own boundary.
+    const { access } = getTokens();
+    const res = await fetch(`${API_BASE_URL}/attachments`, {
+      method: 'POST', body,
+      headers: access ? { Authorization: `Bearer ${access}` } : {},
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail
+                                 || 'That file would not upload.');
+    return res.json();
+  },
+  // An <img src> cannot carry a bearer token, and the bucket is private —
+  // so the bytes are fetched with the token and handed to the browser as an
+  // object URL. The caller revokes it; a page that forgets leaks memory for
+  // as long as it is open.
+  fetchAttachmentBlob: async (id) => {
+    const { access } = getTokens();
+    const res = await fetch(`${API_BASE_URL}/attachments/${id}/file`, {
+      headers: access ? { Authorization: `Bearer ${access}` } : {},
+    });
+    if (!res.ok) throw new Error('That receipt would not load.');
+    return URL.createObjectURL(await res.blob());
+  },
+  updateFinanceCategory: (id, data) =>
+    request(`/finance/categories/${id}`, { method: 'PATCH', body: data }),
+  // Archives rather than removing, so every past record keeps its name.
+  deleteFinanceCategory: (id) =>
+    request(`/finance/categories/${id}`, { method: 'DELETE' }),
+  plantDefaultCategories: () =>
+    request('/finance/categories/defaults', { method: 'POST' }),
   // Both breakdowns and the trend in one call: the Stats view toggles between
   // in and out, and a second round trip to answer "and the income?" is a
   // spinner for nothing.

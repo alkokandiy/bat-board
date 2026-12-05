@@ -19,11 +19,13 @@ from sqlalchemy.orm import Session
 import models
 from dependencies import get_current_active_user, get_db, limiter
 from schemas.finance import (AccountCreate, AccountResponse, CategoryCreate,
-                             CategoryReport, CategoryResponse, FinanceReport,
+                             CategoryReport, CategoryResponse, CategoryUpdate,
+                             FinanceReport,
                              FinanceSettings, FinanceSettingsUpdate,
                              LedgerResponse, PeriodTotals, TransactionCreate,
                              TransactionResponse)
-from services import finance_import, finance_service
+from services import (attachment_service, finance_defaults, finance_import,
+                      finance_service)
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -40,7 +42,8 @@ def _account_response(db: Session, user: models.BatAccount,
 
 
 def _txn_response(db: Session, user: models.BatAccount,
-                  txn: models.FinanceTransaction) -> TransactionResponse:
+                  txn: models.FinanceTransaction,
+                  attachment_count: int = 0) -> TransactionResponse:
     src = finance_service.get_account(db, user, txn.from_account_id) if txn.from_account_id else None
     dst = finance_service.get_account(db, user, txn.to_account_id) if txn.to_account_id else None
     cat = finance_service.get_category(db, user, txn.category_id) if txn.category_id else None
@@ -57,6 +60,7 @@ def _txn_response(db: Session, user: models.BatAccount,
         category_name=cat.name if cat else None,
         category_icon=(cat.icon if cat else None) or (parent.icon if parent else None),
         parent_category_name=parent.name if parent else None,
+        attachment_count=attachment_count,
     )
 
 
@@ -153,6 +157,58 @@ def create_category(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.patch("/categories/{category_id}", response_model=CategoryResponse)
+@limiter.limit("120/minute")
+def update_category(
+    request: Request,
+    category_id: int,
+    payload: CategoryUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Rename it, re-emoji it, move it, or put it away.
+
+    A rename reaches every past record for free: a transaction points at the
+    category by id, so nothing has to be swept.
+    """
+    sent = payload.model_dump(exclude_unset=True)
+    try:
+        return finance_service.update_category(
+            db, current_user, category_id,
+            name=sent.get("name"),
+            icon=sent["icon"] if "icon" in sent else ...,
+            parent_id=sent["parent_id"] if "parent_id" in sent else ...,
+            sort_order=sent.get("sort_order"),
+            archived=sent.get("archived"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_category(
+    category_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Puts it away rather than removing it, so every record filed under it
+    keeps reading its name for ever."""
+    if not finance_service.archive_category(db, current_user, category_id):
+        raise HTTPException(status_code=404, detail="No such category")
+
+
+@router.post("/categories/defaults", response_model=List[CategoryResponse])
+@limiter.limit("6/minute")
+def plant_default_categories(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Add whatever of the starter set is missing. Never duplicates."""
+    finance_defaults.plant(db, current_user, finance_service)
+    return finance_service.list_categories(db, current_user)
+
+
 # --- transactions ----------------------------------------------------------
 
 @router.get("/ledger", response_model=LedgerResponse)
@@ -166,11 +222,16 @@ def ledger(
     if end < start:
         raise HTTPException(status_code=400, detail="The window ends before it starts")
     rows = finance_service.list_transactions(db, current_user, start, end, limit=2000)
+    # One query for the whole month's receipts. Asking per row would be
+    # hundreds of queries to draw one screen.
+    receipts = attachment_service.for_transactions(
+        db, current_user, [t.id for t in rows])
     return LedgerResponse(
         start=start, end=end,
         main_currency=finance_service.main_currency(current_user),
         totals=PeriodTotals(**finance_service.period_totals(db, current_user, start, end)),
-        transactions=[_txn_response(db, current_user, t) for t in rows],
+        transactions=[_txn_response(db, current_user, t, len(receipts.get(t.id, [])))
+                      for t in rows],
     )
 
 

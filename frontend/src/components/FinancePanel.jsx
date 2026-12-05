@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileUp, Plus, Trash2, X } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, FileUp, Paperclip, Plus, Tags,
+         Trash2, X } from 'lucide-react';
 import { api } from '../utils/api';
 import { Button, EmptyState, IconButton, Panel } from './ui';
 import TransactionForm from './TransactionForm';
 import LedgerImport from './LedgerImport';
+import CategoryManager from './CategoryManager';
+import ReceiptsDialog from './ReceiptsDialog';
 import { formatMinor, monthWindow, toDateString } from '../utils/money';
 
 /**
@@ -56,7 +59,9 @@ export default function FinancePanel({ onRefreshAccount }) {
   const [view, setView] = useState('daily');
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [managing, setManaging] = useState(false);
   const [pickedDay, setPickedDay] = useState(null);
+  const [receiptsFor, setReceiptsFor] = useState(null);
 
   const [settings, setSettings] = useState(null);
   const [accounts, setAccounts] = useState([]);
@@ -147,6 +152,9 @@ export default function FinancePanel({ onRefreshAccount }) {
         title="MONEY"
         action={(
           <div className="flex items-center gap-2">
+            <Button tone="ghost" size="sm" onClick={() => setManaging(true)}>
+              <Tags size={14} /> Categories
+            </Button>
             <Button tone="ghost" size="sm" onClick={() => setImporting(true)}>
               <FileUp size={14} /> Import
             </Button>
@@ -208,7 +216,8 @@ export default function FinancePanel({ onRefreshAccount }) {
           {error && <p className="mb-3 text-[11px] text-signal-late">{error}</p>}
 
           {view === 'daily' && (
-            <DailyView rows={transactions} currency={currency} onDelete={handleDelete} />
+            <DailyView rows={transactions} currency={currency} onDelete={handleDelete}
+                       onReceipts={setReceiptsFor} />
           )}
           {view === 'calendar' && (
             <CalendarView rows={transactions} year={year} monthIndex={monthIndex}
@@ -234,6 +243,23 @@ export default function FinancePanel({ onRefreshAccount }) {
         />
       )}
 
+      {receiptsFor && (
+        <ReceiptsDialog
+          transaction={receiptsFor}
+          currency={currency}
+          onChanged={load}
+          onClose={() => setReceiptsFor(null)}
+        />
+      )}
+
+      {managing && (
+        <CategoryManager
+          categories={categories}
+          onChanged={load}
+          onClose={() => setManaging(false)}
+        />
+      )}
+
       {pickedDay && (
         <DayDialog
           date={pickedDay}
@@ -243,6 +269,7 @@ export default function FinancePanel({ onRefreshAccount }) {
           categories={categories}
           onSaved={async () => { await load(); onRefreshAccount?.(); }}
           onDelete={handleDelete}
+          onReceipts={setReceiptsFor}
           onClose={() => setPickedDay(null)}
         />
       )}
@@ -260,7 +287,7 @@ export default function FinancePanel({ onRefreshAccount }) {
  * the kind of small insult that stops people using a thing.
  */
 function DayDialog({ date, rows, currency, accounts, categories,
-                    onSaved, onDelete, onClose }) {
+                    onSaved, onDelete, onReceipts, onClose }) {
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
@@ -334,7 +361,8 @@ function DayDialog({ date, rows, currency, accounts, categories,
           ) : (
             <div data-testid="finance-day-rows">
               {rows.map((row) => (
-                <Row key={row.id} row={row} currency={currency} onDelete={onDelete} />
+                <Row key={row.id} row={row} currency={currency} onDelete={onDelete}
+                 onReceipts={onReceipts} />
               ))}
             </div>
           )}
@@ -363,7 +391,7 @@ function Figure({ label, value, currency, tone }) {
 }
 
 /** The record, grouped by the day it happened on. */
-function DailyView({ rows, currency, onDelete }) {
+function DailyView({ rows, currency, onDelete, onReceipts }) {
   const days = useMemo(() => {
     const byDay = new Map();
     for (const row of rows) {
@@ -400,7 +428,8 @@ function DailyView({ rows, currency, onDelete }) {
               </span>
             </div>
 
-            {items.map((row) => <Row key={row.id} row={row} currency={currency} onDelete={onDelete} />)}
+            {items.map((row) => <Row key={row.id} row={row} currency={currency} onDelete={onDelete}
+                 onReceipts={onReceipts} />)}
           </div>
         );
       })}
@@ -408,8 +437,9 @@ function DailyView({ rows, currency, onDelete }) {
   );
 }
 
-function Row({ row, currency, onDelete }) {
+function Row({ row, currency, onDelete, onReceipts }) {
   const transfer = row.kind === 'transfer';
+  const count = row.attachment_count || 0;
   const amountColour = transfer ? 'text-ink-muted'
     : row.kind === 'income' ? 'text-sky-400' : 'text-signal-late';
 
@@ -439,6 +469,22 @@ function Row({ row, currency, onDelete }) {
       <div className={`shrink-0 font-mono text-sm tabular-nums ${amountColour}`}>
         {formatMinor(row.amount_minor, row.currency || currency)}
       </div>
+
+      <button
+        type="button"
+        onClick={() => onReceipts?.(row)}
+        aria-label={count
+          ? `${count} receipt${count === 1 ? '' : 's'} for ${row.note || 'this record'}`
+          : `Add a receipt to ${row.note || 'this record'}`}
+        data-testid={`finance-receipts-${row.id}`}
+        data-count={count || undefined}
+        className={`shrink-0 flex items-center gap-0.5 transition-opacity
+          ${count ? 'text-ink-muted hover:text-ink'
+                  : 'opacity-0 group-hover:opacity-100 focus:opacity-100 text-ink-faint hover:text-ink'}`}
+      >
+        {count ? <Paperclip size={13} /> : <Camera size={13} />}
+        {count > 1 && <span className="font-mono text-[9px]">{count}</span>}
+      </button>
 
       <button
         type="button"

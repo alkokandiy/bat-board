@@ -85,6 +85,11 @@ class TransactionResponse(BaseModel):
     category_name: Optional[str] = None
     category_icon: Optional[str] = None
     parent_category_name: Optional[str] = None
+    # How many receipts hang off this row. A count, not the attachments
+    # themselves: the list only needs to know whether to show the paperclip,
+    # and sending every attachment for a month of rows to decide that would
+    # be a lot of payload for one icon.
+    attachment_count: int = 0
 
 
 class PeriodTotals(BaseModel):
@@ -154,3 +159,16 @@ class FinanceReport(BaseModel):
     expense: CategoryReport
     income: CategoryReport
     months: List[MonthPoint] = []
+
+
+class CategoryUpdate(BaseModel):
+    """Every field optional. `icon` and `parent_id` accept an explicit null —
+    clearing the emoji, and lifting a subcategory back to the top level — so
+    the router tells "not sent" from "sent as null" by the fields actually set.
+    """
+
+    name: Optional[str] = None
+    icon: Optional[str] = None
+    parent_id: Optional[int] = None
+    sort_order: Optional[int] = None
+    archived: Optional[bool] = None

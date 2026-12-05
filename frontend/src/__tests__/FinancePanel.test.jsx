@@ -14,6 +14,11 @@ vi.mock('../utils/api', () => ({
     createTransaction: vi.fn(),
     deleteTransaction: vi.fn(),
     getFinanceReport: vi.fn(),
+    getAttachments: vi.fn(),
+    attachmentsAvailable: vi.fn(),
+    uploadAttachment: vi.fn(),
+    deleteAttachment: vi.fn(),
+    fetchAttachmentBlob: vi.fn(),
   },
 }));
 
@@ -88,6 +93,8 @@ beforeEach(() => {
     income_minor: 987654321, expense_minor: 1111111111, net_minor: -123456790,
   }));
   api.getFinanceReport.mockResolvedValue(report());
+  api.getAttachments.mockResolvedValue([]);
+  api.attachmentsAvailable.mockResolvedValue({ available: true });
 });
 
 // testing-library normalises the thin thousands separator to a plain space, so
@@ -331,9 +338,9 @@ describe('the transaction form', () => {
 
   it('offers no category at all on a transfer', async () => {
     renderForm();
-    expect(screen.getByLabelText('Category')).toBeTruthy();
+    expect(screen.getByTestId('category-picker')).toBeTruthy();
     fireEvent.click(screen.getByTestId('kind-transfer'));
-    expect(screen.queryByLabelText('Category')).toBeNull();
+    expect(screen.queryByTestId('category-picker')).toBeNull();
   });
 
   it('converts what was typed into minor units', async () => {
@@ -344,6 +351,20 @@ describe('the transaction form', () => {
 
     await waitFor(() => expect(api.createTransaction).toHaveBeenCalled());
     expect(api.createTransaction.mock.calls[0][0].amount_minor).toBe(4500);
+  });
+
+  it('groups the digits as they are typed, and still sends the right figure', async () => {
+    // 470 000 and 47 000 are the same shape at a glance when the digits run
+    // together, and that is the mistake this is here to stop.
+    api.createTransaction.mockResolvedValue({});
+    renderForm();
+    const field = screen.getByLabelText('Amount');
+    fireEvent.change(field, { target: { value: '470000' } });
+    expect(field.value).toBe('470\u202f000');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.createTransaction).toHaveBeenCalled());
+    expect(api.createTransaction.mock.calls[0][0].amount_minor).toBe(47000000);
   });
 
   it('refuses to send an empty amount rather than booking zero', async () => {
@@ -366,7 +387,7 @@ describe('the transaction form', () => {
     api.createTransaction.mockResolvedValue({});
     renderForm();
 
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: '10' } });
+    fireEvent.click(screen.getByTestId('category-tile-10'));
     fireEvent.click(screen.getByTestId('kind-income'));
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '100' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -487,5 +508,37 @@ describe('where the money went', () => {
     render(<FinancePanel />);
     fireEvent.click(await screen.findByTestId('finance-view-stats'));
     expect(await screen.findByText('The window ends before it starts')).toBeTruthy();
+  });
+});
+
+describe('receipts on a row', () => {
+  it('shows a paperclip only where something is actually kept', async () => {
+    api.getLedger.mockResolvedValue(ledger([
+      txn({ id: 1, attachment_count: 0 }),
+      txn({ id: 2, attachment_count: 2, note: 'Taxi' }),
+    ]));
+    render(<FinancePanel />);
+    const bare = await screen.findByTestId('finance-receipts-1');
+    const kept = screen.getByTestId('finance-receipts-2');
+    expect(bare.getAttribute('data-count')).toBeNull();
+    expect(kept.getAttribute('data-count')).toBe('2');
+    // The count is on the row itself: asking per row would be a query each.
+    expect(within(kept).getByText('2')).toBeTruthy();
+  });
+
+  it('says how many there are, so the label is not just an icon', async () => {
+    api.getLedger.mockResolvedValue(ledger([txn({ id: 3, attachment_count: 1,
+                                                  note: 'Lunch' })]));
+    render(<FinancePanel />);
+    expect(await screen.findByLabelText('1 receipt for Lunch')).toBeTruthy();
+  });
+
+  it('opens the receipts for that record', async () => {
+    api.getLedger.mockResolvedValue(ledger([txn({ id: 4, attachment_count: 1 })]));
+    api.getAttachments.mockResolvedValue([]);
+    render(<FinancePanel />);
+    fireEvent.click(await screen.findByTestId('finance-receipts-4'));
+    expect(await screen.findByTestId('receipts-dialog')).toBeTruthy();
+    await waitFor(() => expect(api.getAttachments).toHaveBeenCalledWith(4));
   });
 });

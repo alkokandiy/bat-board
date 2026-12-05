@@ -372,6 +372,17 @@ def delete_transaction(db: Session, user: models.BatAccount, txn_id: int) -> boo
                    models.FinanceTransaction.owner_id == user.id).first())
     if txn is None:
         return False
+
+    # Its receipts go too, through the attachment service rather than through
+    # the database's own CASCADE. A CASCADE would drop the rows and leave the
+    # files sitting in the object store for ever, unreferenced and unpayable
+    # for — a leak nobody would ever notice. Imported here to keep the
+    # attachment feature a leaf: finance does not otherwise know it exists.
+    from services import attachment_service
+
+    for row in attachment_service.for_transaction(db, user, txn.id):
+        attachment_service.remove(db, user, row.id)
+
     db.delete(txn)
     db.commit()
     return True
@@ -564,3 +575,76 @@ def monthly_series(db: Session, user: models.BatAccount,
             year, month = year - 1, 12
     out.reverse()
     return out
+
+
+def update_category(db: Session, user: models.BatAccount, category_id: int, *,
+                    name=None, icon=..., parent_id=..., sort_order=None,
+                    archived=None) -> models.FinanceCategory:
+    """Rename a category, change its emoji, move it, or put it away.
+
+    A rename needs no sweep over the ledger: a transaction points at the
+    category by id, so every past record already reads the new name. That is
+    the whole reason the name is not copied onto the row.
+
+    `icon` and `parent_id` default to a sentinel rather than None, because
+    None is a meaningful value for both — clearing the emoji, and lifting a
+    subcategory back up to the top level.
+    """
+    cat = get_category(db, user, category_id)
+    if cat is None:
+        raise ValueError("No such category")
+
+    if name is not None:
+        cat.name = _clean_name(name, "category")
+    if icon is not ...:
+        cat.icon = (str(icon).strip() or None) if icon is not None else None
+    if sort_order is not None:
+        cat.sort_order = int(sort_order)
+
+    if parent_id is not ...:
+        if parent_id in (None, ""):
+            cat.parent_id = None
+        else:
+            parent = get_category(db, user, int(parent_id))
+            if parent is None:
+                raise ValueError("No such category")
+            if parent.id == cat.id:
+                raise ValueError("A category cannot sit under itself")
+            if parent.kind != cat.kind:
+                raise ValueError("A subcategory sits under a parent of the same kind")
+            if parent.parent_id is not None:
+                raise ValueError("Categories go one level deep")
+            # The tree is one level, so a category with children cannot become
+            # a child: it would take its own children to a second level.
+            if db.query(models.FinanceCategory).filter(
+                    models.FinanceCategory.parent_id == cat.id).count():
+                raise ValueError("Move its subcategories out first")
+            cat.parent_id = parent.id
+
+    if archived is not None:
+        cat.archived = bool(archived)
+        # Putting a parent away takes its children with it, or they are left
+        # on screen under a heading that is no longer there.
+        if cat.parent_id is None:
+            for kid in db.query(models.FinanceCategory).filter(
+                    models.FinanceCategory.parent_id == cat.id).all():
+                kid.archived = bool(archived)
+
+    db.commit()
+    db.refresh(cat)
+    return cat
+
+
+def archive_category(db: Session, user: models.BatAccount, category_id: int) -> bool:
+    """What "delete" means for a category: it is put away, never removed.
+
+    Every record filed under it keeps reading its name, for ever. Deleting the
+    row would either take the records with it or blank what they say they were
+    for, and a ledger that forgets what a past expense was for is not a
+    ledger. The owner asked for exactly this.
+    """
+    cat = get_category(db, user, category_id)
+    if cat is None:
+        return False
+    update_category(db, user, category_id, archived=True)
+    return True

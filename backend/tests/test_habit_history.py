@@ -17,9 +17,19 @@ import pytest
 
 import models
 from database import SessionLocal
-from services import habit_service
+from services import habit_service, timezones
 
 _n = [994000]
+
+
+def _today(user):
+    """Today in the USER's timezone, which is the only today the service has.
+
+    Using `date.today()` here means using the machine's, and the two disagree
+    for several hours a day — which is exactly how these tests went red at
+    02:40 Tashkent time, with the server still on the previous UTC day.
+    """
+    return timezones.local_today(user)
 
 
 def _mk_user(tz="UTC"):
@@ -183,7 +193,7 @@ def test_the_rest_of_this_month_is_not_failure_yet():
     try:
         user = db.get(models.BatAccount, uid)
         h = _habit(db, uid)
-        today = date.today()
+        today = _today(user)
         out = habit_service.history(db, user, h.id)      # this month
         later = [d for d in out["days"] if date.fromisoformat(d["date"]) > today]
         assert later, "ran on the last day of a month; rerun tomorrow"
@@ -357,7 +367,7 @@ def test_a_brand_new_habit_does_not_open_at_zero_percent():
     db = SessionLocal()
     try:
         user = db.query(models.BatAccount).get(uid)
-        today = date.today()
+        today = _today(user)
         h = _habit(db, uid, created_at=datetime.now(timezone.utc))
         out = habit_service.history(db, user, h.id, today.strftime("%Y-%m"))
     finally:
@@ -375,7 +385,7 @@ def test_the_habits_own_first_day_still_counts():
     db = SessionLocal()
     try:
         user = db.query(models.BatAccount).get(uid)
-        today = date.today()
+        today = _today(user)
         made_on = today - timedelta(days=2)
         h = _habit(db, uid, created_at=datetime.combine(
             made_on, datetime.min.time(), tzinfo=timezone.utc))
@@ -409,7 +419,7 @@ def test_today_is_not_a_miss_while_the_day_is_still_running():
     db = SessionLocal()
     try:
         user = db.query(models.BatAccount).get(uid)
-        today = date.today()
+        today = _today(user)
         h = _habit(db, uid)
         out = habit_service.history(db, user, h.id, today.strftime("%Y-%m"))
     finally:
@@ -424,7 +434,7 @@ def test_today_becomes_done_the_moment_it_is_kept():
     db = SessionLocal()
     try:
         user = db.query(models.BatAccount).get(uid)
-        today = date.today()
+        today = _today(user)
         h = _habit(db, uid)
         _log_at(db, h.id, datetime.now(timezone.utc))
         out = habit_service.history(db, user, h.id, today.strftime("%Y-%m"))
@@ -441,7 +451,7 @@ def test_yesterday_is_still_a_miss():
     db = SessionLocal()
     try:
         user = db.query(models.BatAccount).get(uid)
-        today = date.today()
+        today = _today(user)
         yesterday = today - timedelta(days=1)
         h = _habit(db, uid)
         out = habit_service.history(db, user, h.id, today.strftime("%Y-%m"))
