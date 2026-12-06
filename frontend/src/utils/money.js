@@ -52,7 +52,8 @@ export function formatMoney(minor, currency, options) {
 }
 
 /**
- * What a person typed back into minor units.
+ * One number a person typed, as minor units. No arithmetic — see
+ * `evaluateAmount`, which is what callers should reach for.
  *
  * Accepts "45000", "45 000", "45,5", "45.5" — a comma and a full stop both
  * mean the decimal separator here, since the keyboard and the locale disagree
@@ -60,7 +61,7 @@ export function formatMoney(minor, currency, options) {
  * Returns null when there is no number in it, so a caller can refuse rather
  * than silently book zero.
  */
-export function parseToMinor(input, currency) {
+export function parseNumberToMinor(input, currency) {
   const raw = String(input ?? '').trim().replace(/[\s  ]/g, '');
   if (!raw) return null;
 
@@ -119,19 +120,153 @@ export function monthWindow(year, monthIndex, startDay = 1) {
  * spaces this adds, so what is typed and what is sent cannot drift.
  */
 export function groupAmount(text) {
+  // Operators survive and everything between them is grouped on its own, so
+  // a sum stays readable while it is being typed: "3 000 + 5 000". Spaces
+  // around the operator are display only — `evaluateAmount` strips them, and
+  // the separator this inserts, before it reads a single digit.
+  return String(text ?? '')
+    .split(/([+\-*×xX−–])/)
+    .map((part, i) => (i % 2 ? ` ${DISPLAY_OPERATOR[part] || part} ` : groupNumber(part)))
+    .join('')
+    // NOT a whitespace-collapsing pass: `\s` in JavaScript includes the
+    // narrow no-break space this very function groups with, and a tidy-up
+    // here would eat every separator it had just inserted.
+    .replace(/^ /, '');
+}
+
+// A keyboard has no multiplication sign and half of them have no minus
+// either, so several characters mean the same operator. The field shows one
+// of each, whichever was typed.
+const DISPLAY_OPERATOR = { '*': '×', 'x': '×', 'X': '×', '−': '-', '–': '-' };
+
+/** One number of a typed amount, grouped. */
+function groupNumber(text) {
   // The first separator divides; later ones are a slip and are dropped, since
   // "1.2.3" has no reading and guessing one would book the wrong amount.
   // Everything that is not a digit is dropped by `groupDigits` either side of
   // it, so a letter never needs removing here.
-  const cleaned = String(text ?? '');
-  const at = cleaned.search(/[.,]/);
-  if (at === -1) return groupDigits(cleaned);
+  const at = text.search(/[.,]/);
+  if (at === -1) return groupDigits(text);
 
-  const sep = cleaned[at];
-  const rest = cleaned.slice(at + 1).replace(/\D/g, '');
-  return `${groupDigits(cleaned.slice(0, at))}${sep}${rest}`;
+  const sep = text[at];
+  const rest = text.slice(at + 1).replace(/\D/g, '');
+  return `${groupDigits(text.slice(0, at))}${sep}${rest}`;
 }
 
 function groupDigits(digits) {
   return digits.replace(/\D/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, GROUP_SEPARATOR);
+}
+
+/**
+ * The operators an amount field understands, and what they look like.
+ *
+ * Only plus, minus and times. Division is left out on purpose: a third of
+ * 10 000 is not a number of minor units, so the field would have to round,
+ * and silently rounding money is the one thing this whole module exists to
+ * avoid.
+ */
+export const OPERATORS = ['+', '-', '×'];
+
+const CANONICAL = { '×': '*', 'x': '*', 'X': '*', '−': '-', '–': '-' };
+
+/**
+ * A typed expression as minor units: "3000 + 5000" is 800000 in a two-digit
+ * currency.
+ *
+ * The reason this exists is a till receipt. Somebody buys two things at once
+ * and the app asks for one amount, so they either add it up in their head —
+ * where the mistake happens — or make two records of a single purchase. In a
+ * currency where a bus fare is four figures, mental arithmetic on six-figure
+ * sums several times a day is a real source of wrong ledgers.
+ *
+ * All of it happens in integer minor units, so 0.1 + 0.2 is 0.3 here and not
+ * 0.30000000000000004. Multiplication scales back down and REFUSES a result
+ * that is not a whole number of minor units, exactly as `to_minor` refuses on
+ * the server: "12000 × 0.333" has no honest answer and a rounded one would
+ * be a loss nobody finds.
+ *
+ * Returns null for anything it cannot read, including a half-typed
+ * expression — "3000 +" is not an amount yet, and a caller showing a running
+ * total should simply show nothing until it is.
+ */
+export function evaluateAmount(input, currency) {
+  const text = String(input ?? '')
+    .replace(/[\s  ]/g, '')
+    .replace(/[×xX−–]/g, (ch) => CANONICAL[ch]);
+  if (!text) return null;
+
+  const exp = exponent(currency);
+
+  // Split into +/- terms, keeping each term's sign. A leading sign is fine;
+  // two operators in a row is not, and falls out as an empty piece below.
+  const pieces = text.split(/(?=[+-])/);
+  let total = 0;
+  for (const piece of pieces) {
+    const sign = piece[0] === '-' ? -1 : 1;
+    const body = piece.replace(/^[+-]/, '');
+    if (!body) return null;
+
+    // Within a term, multiplication binds tighter — "3 × 12000 + 500".
+    const factors = body.split('*');
+    let product;
+    if (factors.length === 1) {
+      product = parseNumberToMinor(body, currency);
+    } else {
+      // A factor in "3 × 12 000" is a COUNT, not an amount, so it is read as
+      // an exact decimal rather than rounded into this currency's minor
+      // units first. Reading it as an amount turned "× 0.333" into × 0.33
+      // and quietly knocked 1% off the answer.
+      let mantissa = 1;
+      let scale = 0;
+      for (const factor of factors) {
+        const part = parseDecimal(factor);
+        if (part === null) return null;
+        mantissa *= part.mantissa;
+        scale += part.scale;
+      }
+      if (scale <= exp) {
+        product = mantissa * 10 ** (exp - scale);
+      } else {
+        // More decimal places than the currency has. Refusing beats
+        // rounding: nobody finds a unit lost on every row.
+        const shrink = 10 ** (scale - exp);
+        if (mantissa % shrink !== 0) return null;
+        product = mantissa / shrink;
+      }
+    }
+    if (product === null) return null;
+    total += sign * product;
+  }
+  return Number.isSafeInteger(total) ? total : null;
+}
+
+/** Is there a sum in here, or just a number? A leading sign is not a sum. */
+export function hasArithmetic(input) {
+  return /[+\-*×xX−–]/.test(String(input ?? '').trim().slice(1));
+}
+
+/**
+ * What a person typed back into minor units — a plain number or a sum.
+ *
+ * Kept as the name every caller already uses, so that adding arithmetic to
+ * the field did not mean remembering to switch over at each call site. A
+ * caller that forgot would accept "3000+5000" in the box and book 3000.
+ */
+export function parseToMinor(input, currency) {
+  return evaluateAmount(input, currency);
+}
+
+
+/**
+ * A typed number as exact digits and a scale — "0.333" is 333 at scale 3.
+ *
+ * Only used by multiplication, where the operand is a count rather than a
+ * sum of money and so must not be squeezed into the currency's minor units
+ * before the arithmetic happens.
+ */
+function parseDecimal(text) {
+  const raw = String(text ?? '').replace(/[\s\u202f\u00a0]/g, '').replace(',', '.');
+  if (!/^\d*\.?\d*$/.test(raw) || !/\d/.test(raw)) return null;
+  const [major = '', minor = ''] = raw.split('.');
+  return { mantissa: Number(`${major || '0'}${minor}`), scale: minor.length };
 }

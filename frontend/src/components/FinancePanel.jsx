@@ -5,6 +5,7 @@ import { api } from '../utils/api';
 import { Button, EmptyState, IconButton, Panel } from './ui';
 import TransactionForm from './TransactionForm';
 import LedgerImport from './LedgerImport';
+import CategoryDonut, { sliceUp } from './CategoryDonut';
 import CategoryManager from './CategoryManager';
 import ReceiptsDialog from './ReceiptsDialog';
 import { formatMinor, monthWindow, toDateString } from '../utils/money';
@@ -675,6 +676,13 @@ function SummaryView({ accounts, currency }) {
         <Figure label="Net" value={assets - liabilities} currency={currency} tone="net" />
       </div>
 
+      {/* Named. The three figures above are balances; the list below is the
+          accounts they came from, and until it said so the screen offered
+          two unlabelled stacks of numbers and left you to tell them apart. */}
+      <div className="px-1 pt-1 text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted">
+        Accounts
+      </div>
+
       {groups.map(([group, list]) => (
         <div key={group}>
           <div className="px-1 pb-1 text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
@@ -733,6 +741,9 @@ function StatsView({ window, currency }) {
 
   const side = report[kind];
   const months = report.months || [];
+  // One fold, one colour map: the ring and the list cannot disagree about
+  // which category is which colour because they are the same calculation.
+  const colourOf = new Map(sliceUp(side.categories).map((x) => [x.key, x.colour]));
   // One scale for both bars, so a tall month is tall because it was.
   const peak = Math.max(1, ...months.map((m) => Math.max(m.income_minor, m.expense_minor)));
 
@@ -760,41 +771,24 @@ function StatsView({ window, currency }) {
         </span>
       </div>
 
-      {/* The twelve months, in and out side by side. The gaps are the point. */}
-      <div data-testid="finance-trend">
-        <div className="px-1 pb-1.5 text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
-          Last {months.length} months
-        </div>
-        <div className="flex items-end gap-1.5 h-24">
-          {months.map((m) => (
-            <div key={`${m.year}-${m.month}`} data-testid={`finance-trend-${m.year}-${m.month}`}
-                 className="flex-1 flex flex-col justify-end items-center gap-1 group"
-                 title={`${monthLabel(m.year, m.month - 1)} — in ${formatMinor(m.income_minor, currency)}, out ${formatMinor(m.expense_minor, currency)}`}>
-              <div className="flex items-end justify-center gap-0.5 w-full h-20">
-                <div className="w-1/2 max-w-[10px] rounded-t-sm bg-sky-400/70"
-                     style={{ height: `${(m.income_minor / peak) * 100}%` }} />
-                <div className="w-1/2 max-w-[10px] rounded-t-sm bg-signal-late/70"
-                     style={{ height: `${(m.expense_minor / peak) * 100}%` }} />
-              </div>
-              <span className="text-[8px] font-mono text-ink-faint">
-                {monthLabel(m.year, m.month - 1).slice(0, 3)}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-
       {side.categories.length === 0 ? (
         <p className="py-6 text-center text-xs text-ink-faint">
           Nothing {kind === 'expense' ? 'spent' : 'earned'} in this month.
         </p>
       ) : (
         <div data-testid="finance-by-category">
-          <div className="px-1 pb-1 text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
+          <CategoryDonut
+            categories={side.categories}
+            total={side.total_minor}
+            currency={currency}
+            label={kind === 'expense' ? 'Spent' : 'Earned'}
+          />
+          <div className="px-1 pt-4 pb-1 text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
             {kind === 'expense' ? 'Where it went' : 'Where it came from'}
           </div>
           {side.categories.map((c) => {
             const key = c.category_id ?? 'none';
+            const colour = colourOf.get(key) || null;
             const expandable = c.children.length > 0;
             const isOpen = !!open[key];
             return (
@@ -808,6 +802,11 @@ function StatsView({ window, currency }) {
                     disabled:cursor-default enabled:hover:bg-white/[0.02] transition-colors"
                 >
                   <div className="flex items-center gap-3">
+                    {/* The swatch ties the row to its wedge. Without it the
+                        ring is a decoration you have to decode. */}
+                    <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                          style={{ backgroundColor: colour || 'transparent',
+                                   outline: colour ? 'none' : '1px solid #3a3a46' }} />
                     <span className="w-11 shrink-0 rounded-chip bg-bat-raised px-1.5 py-0.5
                       text-center text-[10px] font-mono tabular-nums text-ink-muted">
                       {c.share}%
@@ -824,10 +823,13 @@ function StatsView({ window, currency }) {
                       {formatMinor(c.amount_minor, currency)}
                     </span>
                   </div>
-                  <div className="mt-1.5 ml-14 h-0.5 rounded-full bg-white/[0.04]">
-                    <div className={`h-full rounded-full ${kind === 'expense'
-                      ? 'bg-signal-late/60' : 'bg-sky-400/60'}`}
-                         style={{ width: `${Math.min(100, c.share)}%` }} />
+                  {/* Was a half-pixel line at 4% opacity, which is to say
+                      invisible. Same bar, in the row's own colour, at a
+                      height the eye can actually compare. */}
+                  <div className="mt-2 ml-[4.75rem] h-1.5 rounded-full bg-white/[0.05]">
+                    <div className="h-full rounded-full"
+                         style={{ width: `${Math.min(100, c.share)}%`,
+                                  backgroundColor: colour || '#3a3a46' }} />
                   </div>
                 </button>
 
@@ -850,6 +852,36 @@ function StatsView({ window, currency }) {
           })}
         </div>
       )}
+
+      {/* Twelve months, in and out side by side — kept, and kept LAST. It
+          answers a question worth asking once a quarter, and it was sitting
+          above the one this screen is opened for: where did this month go. */}
+      <details data-testid="finance-trend" className="pt-2 border-t border-white/[0.04]">
+        <summary className="cursor-pointer list-none px-1 py-1 text-[10px] font-mono
+          uppercase tracking-[0.14em] text-ink-faint hover:text-ink-muted">
+          Last {months.length} months
+        </summary>
+        <div className="pt-2">
+        <div className="flex items-end gap-1.5 h-24">
+          {months.map((m) => (
+            <div key={`${m.year}-${m.month}`} data-testid={`finance-trend-${m.year}-${m.month}`}
+                 className="flex-1 flex flex-col justify-end items-center gap-1 group"
+                 title={`${monthLabel(m.year, m.month - 1)} — in ${formatMinor(m.income_minor, currency)}, out ${formatMinor(m.expense_minor, currency)}`}>
+              <div className="flex items-end justify-center gap-0.5 w-full h-20">
+                <div className="w-1/2 max-w-[10px] rounded-t-sm bg-sky-400/70"
+                     style={{ height: `${(m.income_minor / peak) * 100}%` }} />
+                <div className="w-1/2 max-w-[10px] rounded-t-sm bg-signal-late/70"
+                     style={{ height: `${(m.expense_minor / peak) * 100}%` }} />
+              </div>
+              <span className="text-[8px] font-mono text-ink-faint">
+                {monthLabel(m.year, m.month - 1).slice(0, 3)}
+              </span>
+            </div>
+          ))}
+        </div>
+        </div>
+      </details>
+
     </div>
   );
 }

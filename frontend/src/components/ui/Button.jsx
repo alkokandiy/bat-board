@@ -12,7 +12,11 @@ import React from 'react';
 const TONES = {
   self: 'bg-signal-self text-bat-bg hover:brightness-110 shadow-tile',
   steady: 'bg-signal-steady text-bat-bg hover:brightness-110 shadow-tile',
-  ghost: 'bg-bat-raised text-ink-muted ring-1 ring-bat-line hover:text-ink hover:ring-bat-line-strong',
+  // Full-strength ink and a visible edge. At 10px, uppercase and tracked
+  // wide, muted grey on a raised panel inside a dark surface was legible in
+  // theory and invisible in practice — the Categories and Import buttons
+  // could not be found by somebody who knew they were there.
+  ghost: 'bg-bat-raised text-ink ring-1 ring-bat-line-strong hover:bg-white/[0.06] hover:ring-ink-faint',
   danger: 'bg-transparent text-signal-late ring-1 ring-signal-late/40 hover:bg-signal-late/10 hover:ring-signal-late/70',
 };
 

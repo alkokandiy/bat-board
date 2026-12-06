@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { formatMinor, formatMoney, groupAmount, parseToMinor, exponent, monthWindow, toDateString } from '../utils/money';
+import { GROUP_SEPARATOR, evaluateAmount, formatMinor, formatMoney, groupAmount, hasArithmetic,
+  parseToMinor, exponent, monthWindow, toDateString } from '../utils/money';
 
 describe('formatting minor units', () => {
   it('renders a real figure the way the ledger reads it', () => {
@@ -156,5 +157,74 @@ describe('grouping an amount as it is typed', () => {
     // The whole safety of typing into a formatted field rests on this.
     expect(parseToMinor(groupAmount('47000'), 'UZS')).toBe(4700000);
     expect(parseToMinor(groupAmount('1234567,89'), 'UZS')).toBe(123456789);
+  });
+});
+
+describe('arithmetic in the amount field', () => {
+  /**
+   * The reason: somebody buys two things at one till and the form asks for
+   * one amount. They either add it up in their head — which is where the
+   * mistake happens — or they make two records of a single purchase. In a
+   * currency where a bus fare is four figures, doing six-figure sums in your
+   * head several times a day is a real source of wrong ledgers.
+   */
+  it('adds up a sum', () => {
+    expect(evaluateAmount('3000+5000', 'UZS')).toBe(800000);
+    expect(evaluateAmount('3 000 + 5 000', 'UZS')).toBe(800000);
+    expect(evaluateAmount('10000-2500+500', 'UZS')).toBe(800000);
+  });
+
+  it('multiplies, for the three-of-the-same case', () => {
+    expect(evaluateAmount('3x12000', 'UZS')).toBe(3600000);
+    expect(evaluateAmount('3 × 400', 'JPY')).toBe(1200);
+  });
+
+  it('is exact, because it never leaves the integers', () => {
+    // 0.1 + 0.2 in floating point is 0.30000000000000004, and a ledger that
+    // loses a unit per row cannot be reconciled against a bank.
+    expect(evaluateAmount('0.1+0.2', 'USD')).toBe(30);
+  });
+
+  it('reads a multiplier as a count, not as an amount', () => {
+    // Rounding "0.333" into two-digit minor units first makes it 0.33 and
+    // knocks a percent off the answer without saying so.
+    expect(evaluateAmount('12000*0.333', 'UZS')).toBe(399600);
+  });
+
+  it('refuses a result that is not a whole number of minor units', () => {
+    // No minor unit exists to hold it, and quietly rounding money is the one
+    // thing this module exists to prevent.
+    expect(evaluateAmount('10*0.0001', 'UZS')).toBeNull();
+  });
+
+  it('returns nothing for a sum that is not finished', () => {
+    expect(evaluateAmount('3000+', 'UZS')).toBeNull();
+    expect(evaluateAmount('3000++500', 'UZS')).toBeNull();
+  });
+
+  it('still reads a plain number exactly as before', () => {
+    expect(evaluateAmount('47 000', 'UZS')).toBe(4700000);
+    expect(parseToMinor('45,5', 'UZS')).toBe(4550);
+    expect(parseToMinor('', 'UZS')).toBeNull();
+  });
+
+  it('keeps a sum readable while it is being typed', () => {
+    expect(groupAmount('3000+5000')).toBe(`3${GROUP_SEPARATOR}000 + 5${GROUP_SEPARATOR}000`);
+    // One multiplication sign, whichever key was available.
+    expect(groupAmount('3x12000')).toBe(`3 × 12${GROUP_SEPARATOR}000`);
+    expect(groupAmount('3*12000')).toBe(`3 × 12${GROUP_SEPARATOR}000`);
+  });
+
+  it('does not eat its own separators while tidying', () => {
+    // The grouping separator is a narrow no-break space, and `\s` in
+    // JavaScript matches it: a whitespace-collapsing pass here removed every
+    // separator the same function had just inserted.
+    expect(groupAmount('1000000')).toBe(`1${GROUP_SEPARATOR}000${GROUP_SEPARATOR}000`);
+  });
+
+  it('does not call a leading minus a sum', () => {
+    expect(hasArithmetic('-5')).toBe(false);
+    expect(hasArithmetic('5-5')).toBe(true);
+    expect(hasArithmetic('47000')).toBe(false);
   });
 });
