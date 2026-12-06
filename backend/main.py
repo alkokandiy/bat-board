@@ -1165,15 +1165,47 @@ def delete_habit(
     return None
 
 # --- Habit Check-In ---
+class HabitCheckInRequest(BaseModel):
+    # Their local day, omitted for today. You do the thing and forget to tap
+    # it, and by morning the app is the only witness and it says you missed.
+    on: Optional[str] = Field(None, max_length=10)
+
+
 @app.post("/api/habits/{habit_id}/check-in", response_model=BatHabitSchema)
 @limiter.limit("30/minute")
 def check_in_habit(
     request: Request,
     habit_id: int,
+    payload: Optional[HabitCheckInRequest] = None,
     db: Session = Depends(get_db),
     current_user: models.BatAccount = Depends(get_current_active_user),
 ):
-    habit = habit_service.check_in_habit(db, current_user, habit_id)
+    on = payload.on if payload else None
+    try:
+        habit = (habit_service.check_in_habit_on(db, current_user, habit_id, on)
+                 if on else
+                 habit_service.check_in_habit(db, current_user, habit_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    if habit is None:
+        raise HTTPException(status_code=404, detail="Habit not found")
+    return habit
+
+
+@app.delete("/api/habits/{habit_id}/check-in", response_model=BatHabitSchema)
+@limiter.limit("30/minute")
+def remove_habit_check_in(
+    request: Request,
+    habit_id: int,
+    on: Optional[str] = Query(None, max_length=10),
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Take a check-in back. A calendar you can tap is one you can mistap."""
+    try:
+        habit = habit_service.remove_check_in(db, current_user, habit_id, on)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     if habit is None:
         raise HTTPException(status_code=404, detail="Habit not found")
     return habit

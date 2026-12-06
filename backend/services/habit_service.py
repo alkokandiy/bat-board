@@ -4,7 +4,7 @@ Plain importable functions — no FastAPI request/response objects.
 Alfred's tool layer will call these directly later.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional
 
 from sqlalchemy.orm import Session
@@ -565,6 +565,196 @@ def _resolve_day(current_user: models.BatAccount, on: Optional[str]) -> date:
         return date.fromisoformat(str(on))
     except ValueError:
         raise ValueError("A date must look like 2026-11-04.")
+
+
+# --- correcting the record (Phase 42) --------------------------------------
+#
+# You do the thing and forget to tap it. By the next morning the app is the
+# only witness and it says you missed. Until now the only honest answer was
+# to leave the record wrong, which quietly teaches that the record is not
+# worth keeping straight.
+#
+# Back-dating cannot be bolted onto `check_in_habit`: that one walks the run
+# FORWARD one occasion at a time, and a check-in dropped into the middle of
+# a run changes what every later occasion meant. So the two paths differ —
+# the live one still steps forward, and anything that edits the past replays
+# the run from the record instead.
+
+
+def _rebuild_run(db: Session, current_user: models.BatAccount, habit, tz) -> None:
+    """Recompute the run from the completions themselves.
+
+    The streak is a cache of what the log already says. Incrementing it works
+    while time only moves forward; the moment a past day can change, the only
+    number worth trusting is the one derived from the record.
+
+    One deliberate difference from the live path: grace is granted here on a
+    run of at least two rather than on a recent-adherence reading. Adherence
+    means "lately", and there is no honest way to ask it about a Tuesday in
+    October — but a run of two before the gap carries the same signal the
+    adherence gate was put there for, which is that there is a run worth
+    protecting rather than a habit done twice ever.
+
+    `best_streak` is raised, never lowered. A past achievement is not undone
+    by editing a later day, and nothing in this codebase may reset it.
+    """
+    stamps = [r[0] for r in (
+        db.query(models.HabitCompletionLog.completed_at)
+        .filter(models.HabitCompletionLog.habit_id == habit.id).all()) if r[0]]
+    counts = _counts_by_occasion(habit, stamps, tz)
+    skipped = _skip_keys(db, current_user, habit, tz)
+    target = target_of(habit)
+    # `k not in skipped` mirrors `_met_and_window`, so a rested occasion is
+    # counted the same way in both. It is belt and braces rather than the
+    # protection itself: the run steps over a rest because
+    # `occasions_missed_between` is given the skip keys below, which is why
+    # removing this clause leaves every test green.
+    met = sorted(k for k, n in counts.items() if n >= target and k not in skipped)
+
+    streak = 0
+    grace = 0
+    last = None
+    for key in met:
+        if last is None:
+            streak, grace = 1, 0
+        else:
+            missed = habit_schedule.occasions_missed_between(
+                habit, last, key, skipped)
+            if missed == 0:
+                streak, grace = streak + 1, 0
+            elif missed == 1 and grace < GRACE_PER_RUN and streak >= 2:
+                streak, grace = streak + 1, grace + 1
+            else:
+                streak, grace = 1, 0
+        last = key
+
+    habit.streak = streak
+    habit.grace_used_in_run = grace
+    habit.last_met_period = last
+    habit.last_completed = max(stamps) if stamps else None
+    habit.best_streak = max(habit.best_streak or 0, streak)
+
+
+def _pay(db: Session, current_user: models.BatAccount, habit, delta: int,
+         reason: str) -> None:
+    """Move points, and leave the same trail a live check-in leaves.
+
+    Points never go below zero. Taking back a check-in that was paid for
+    before a reset, or before this code existed, must not put somebody into
+    debt for correcting their own record.
+    """
+    if not delta:
+        return
+    before = current_user.points
+    current_user.points = max(0, before + delta)
+    old_level = current_user.bat_level
+    current_user.bat_level = calculate_bat_level(current_user.points)
+    auto_log_event(db, current_user.id, "points_modified", {
+        "reason": reason,
+        "points_delta": current_user.points - before,
+        "old_points": before,
+        "new_points": current_user.points,
+        "old_level": old_level,
+        "new_level": current_user.bat_level,
+    })
+
+
+def check_in_habit_on(db: Session, current_user: models.BatAccount,
+                      habit_id: int, on: Optional[str] = None):
+    """Record a check-in on a past day, and replay the run.
+
+    Refuses tomorrow. A habit tracker whose record can run ahead of the
+    calendar is not a record of anything — and the one thing a person cannot
+    do is a thing they have not done yet.
+    """
+    habit = _owned_habit(db, current_user, habit_id)
+    if habit is None:
+        return None
+
+    tz = user_tz(current_user)
+    today = local_date(datetime.now(timezone.utc), tz)
+    day = _resolve_day(current_user, on)
+    if day > today:
+        raise ValueError("You cannot check in for a day that has not happened.")
+    if day == today:
+        # Today still goes through the live path, untouched: it is the one
+        # that runs thousands of times a day and it already works.
+        return check_in_habit(db, current_user, habit_id)
+
+    key = habit_schedule.occasion_key(habit, day)
+    target = target_of(habit)
+    stamps = [r[0] for r in (
+        db.query(models.HabitCompletionLog.completed_at)
+        .filter(models.HabitCompletionLog.habit_id == habit.id).all()) if r[0]]
+    already = _counts_by_occasion(habit, stamps, tz).get(key, 0)
+
+    # Midday in their own timezone, so the row lands on the day they meant
+    # whichever side of midnight the server is on.
+    at = datetime.combine(day, time(12, 0)).replace(tzinfo=tz).astimezone(timezone.utc)
+    db.add(models.HabitCompletionLog(
+        habit_id=habit.id, completed_at=at.replace(tzinfo=None)))
+    db.flush()
+
+    if already < target:
+        # Same flat reward as any other check-in. A day you did and forgot to
+        # tap is a day you did; paying less for it would price the tapping
+        # rather than the habit.
+        _pay(db, current_user, habit, HABIT_REWARD,
+             f"Checked in to '{habit.name}' for {day.isoformat()}")
+
+    _rebuild_run(db, current_user, habit, tz)
+    auto_log_event(db, current_user.id, "habit_checkin", {
+        "habit_id": habit.id, "name": habit.name, "date": day.isoformat(),
+        "backdated": True, "streak": habit.streak,
+        "points_awarded": HABIT_REWARD if already < target else 0,
+    })
+    db.commit()
+    db.refresh(habit)
+    db.refresh(current_user)
+    return attach_adherence(db, current_user, [habit])[0]
+
+
+def remove_check_in(db: Session, current_user: models.BatAccount,
+                    habit_id: int, on: Optional[str] = None):
+    """Take back every check-in on a day, and replay the run.
+
+    Its partner. A calendar you can tap is a calendar you can mistap, and an
+    edit that only goes one way is a trap rather than a correction. Each
+    check-in that was paid for is paid back, or the pair of them would be a
+    points machine.
+    """
+    habit = _owned_habit(db, current_user, habit_id)
+    if habit is None:
+        return None
+
+    tz = user_tz(current_user)
+    day = _resolve_day(current_user, on)
+    key = habit_schedule.occasion_key(habit, day)
+
+    rows = (db.query(models.HabitCompletionLog)
+            .filter(models.HabitCompletionLog.habit_id == habit.id).all())
+    doomed = [r for r in rows if r.completed_at
+              and habit_schedule.occasion_key(
+                  habit, local_date(r.completed_at, tz)) == key]
+    if not doomed:
+        return attach_adherence(db, current_user, [habit])[0]
+
+    paid_for = min(len(doomed), target_of(habit))
+    for row in doomed:
+        db.delete(row)
+    db.flush()
+
+    _pay(db, current_user, habit, -HABIT_REWARD * paid_for,
+         f"Removed a check-in to '{habit.name}' for {day.isoformat()}")
+    _rebuild_run(db, current_user, habit, tz)
+    auto_log_event(db, current_user.id, "habit_checkin_removed", {
+        "habit_id": habit.id, "name": habit.name, "date": day.isoformat(),
+        "removed": len(doomed), "streak": habit.streak,
+    })
+    db.commit()
+    db.refresh(habit)
+    db.refresh(current_user)
+    return attach_adherence(db, current_user, [habit])[0]
 
 
 def skip_habit(db: Session, current_user: models.BatAccount, habit_id: int,

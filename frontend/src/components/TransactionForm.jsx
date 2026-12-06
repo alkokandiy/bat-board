@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../utils/api';
 import { Button, Field, fieldClass } from './ui';
 import CategoryPicker from './CategoryPicker';
-import { groupAmount, parseToMinor, toDateString } from '../utils/money';
+import { OPERATORS, evaluateAmount, formatMinor, groupAmount, hasArithmetic, parseToMinor, toDateString }
+  from '../utils/money';
 
 /**
  * Recording one movement of money.
@@ -58,11 +59,21 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
     return found?.currency || '';
   }, [live, accountId, kind]);
 
+  const runningTotal = useMemo(
+    () => evaluateAmount(amount, currency), [amount, currency]);
+
   const submit = async (event) => {
     event.preventDefault();
     setError(null);
 
     const amountMinor = parseToMinor(amount, currency);
+    if (amountMinor === null && hasArithmetic(amount)) {
+      // "3 000 +" is not nothing, it is unfinished, and telling someone to
+      // put in an amount when they plainly have reads as the form not
+      // looking at what they typed.
+      setError('That sum is not finished.');
+      return;
+    }
     if (amountMinor === null || amountMinor <= 0) {
       setError('Put in an amount.');
       return;
@@ -139,6 +150,33 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
             onChange={(e) => setAmount(groupAmount(e.target.value))}
             placeholder="0" className={fieldClass}
           />
+          {/* A phone's number pad has no plus sign, so the operators are
+              buttons. Typing them works too, on a keyboard that has them. */}
+          <div className="mt-1.5 flex items-center gap-1.5">
+            {OPERATORS.map((op) => (
+              <button
+                key={op} type="button" aria-label={`Add ${op}`}
+                data-testid={`amount-op-${op}`}
+                onClick={() => setAmount((v) => groupAmount(`${v}${op}`))}
+                className="w-8 rounded-chip bg-bat-raised py-0.5 font-mono text-xs
+                  text-ink-muted ring-1 ring-bat-line hover:text-ink
+                  hover:ring-bat-line-strong transition-colors"
+              >
+                {op}
+              </button>
+            ))}
+            {/* The running total, only once there is a sum to total. Shown
+                BEFORE saving, because an amount you cannot check before you
+                commit it is no better than the mental arithmetic it replaced. */}
+            {hasArithmetic(amount) && (
+              <span data-testid="amount-running-total"
+                    className="ml-auto font-mono text-xs tabular-nums text-ink-muted">
+                {runningTotal === null
+                  ? '…'
+                  : `= ${formatMinor(runningTotal, currency)}`}
+              </span>
+            )}
+          </div>
         </Field>
       </div>
 

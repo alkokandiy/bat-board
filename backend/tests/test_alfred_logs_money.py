@@ -192,7 +192,7 @@ def test_the_overview_carries_no_transaction_rows():
         assert "a private merchant name" not in str(out)
         # It does carry what he needs to log and to answer a question about sums.
         assert {a["name"] for a in out["accounts"]} == {"Cash", "Humo"}
-        assert out["month_to_date"]["expense"] == "45000.00"
+        assert out["month_to_date"]["expense"] == "45 000,00 UZS"
     finally:
         db.close()
 
@@ -377,8 +377,7 @@ def test_a_month_in_deficit_reads_as_a_negative_net():
         _tool(db, uid, "log_expense", amount="150000", from_account=cash.id,
               category=food.id)
         mtd = _tool(db, uid, "get_finance_overview")["month_to_date"]
-        assert mtd["net_minor"] == -5000000
-        assert mtd["net"] == "-50000.00"
+        assert mtd["net"] == "-50 000,00 UZS"
     finally:
         db.close()
 
@@ -386,21 +385,58 @@ def test_a_month_in_deficit_reads_as_a_negative_net():
 def test_no_currency_is_invented_when_they_have_not_set_one():
     """The first draft formatted these as USD when `main_currency` was unset —
     a stock default standing in for the user's own setting, which would print
-    a JPY total with two decimals and read as authoritative."""
+    a JPY total with two decimals and read as authoritative.
+
+    Two accounts, two currencies, so there is genuinely nothing to add them
+    up in. The answer is the per-currency lines and no single figure at all:
+    an unconverted minor-unit sum with a note begging the reader not to quote
+    it is not a safeguard, because the reader quotes it.
+    """
     uid = _mk_user(currency=None)
     db = SessionLocal()
     try:
         user = db.get(models.BatAccount, uid)
         user.main_currency = None
         db.commit()
-        cash = finance_service.create_account(db, user, "Yen", "cash", "JPY")
-        _tool(db, uid, "log_expense", amount="1200", from_account=cash.id)
+        yen = finance_service.create_account(db, user, "Yen", "cash", "JPY")
+        som = finance_service.create_account(db, user, "Cash", "cash", "UZS")
+        _tool(db, uid, "log_expense", amount="1200", from_account=yen.id)
+        _tool(db, uid, "log_expense", amount="45000", from_account=som.id)
 
         mtd = _tool(db, uid, "get_finance_overview")["month_to_date"]
         assert mtd["currency"] is None
         assert "expense" not in mtd, "a figure was printed in a currency nobody chose"
-        assert mtd["expense_minor"] == 1200
+        assert "expense_minor" not in mtd, "a mixed minor-unit sum is quotable"
         assert "main currency" in mtd["note"]
+        assert mtd["by_currency"] == [
+            {"currency": "JPY", "income": "0 JPY",
+             "expense": "1 200 JPY", "net": "-1 200 JPY"},
+            {"currency": "UZS", "income": "0,00 UZS",
+             "expense": "45 000,00 UZS", "net": "-45 000,00 UZS"},
+        ]
+    finally:
+        db.close()
+
+
+def test_one_currency_everywhere_is_not_a_mixed_ledger():
+    """Somebody with two UZS accounts and an empty settings field has not got
+    a mixed ledger. Telling them their accounts "use different currencies"
+    and withholding the total was false, and it is what pushed the raw minor
+    units into the answer in their place."""
+    uid = _mk_user(currency=None)
+    db = SessionLocal()
+    try:
+        user = db.get(models.BatAccount, uid)
+        user.main_currency = None
+        db.commit()
+        cash, _, food, _ = _ledger(db, uid)
+        _tool(db, uid, "log_expense", amount="45000", from_account=cash.id,
+              category=food.id)
+
+        mtd = _tool(db, uid, "get_finance_overview")["month_to_date"]
+        assert mtd["currency"] == "UZS"
+        assert mtd["expense"] == "45 000,00 UZS"
+        assert "note" not in mtd
     finally:
         db.close()
 
@@ -414,7 +450,7 @@ def test_the_figures_are_formatted_once_a_main_currency_exists():
               category=food.id)
         mtd = _tool(db, uid, "get_finance_overview")["month_to_date"]
         assert mtd["currency"] == "UZS"
-        assert mtd["expense"] == "45000.00"
+        assert mtd["expense"] == "45 000,00 UZS"
         assert "note" not in mtd
     finally:
         db.close()

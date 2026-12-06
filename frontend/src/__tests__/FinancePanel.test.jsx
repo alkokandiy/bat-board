@@ -287,6 +287,14 @@ describe('the summary', () => {
     expect(within(networth).getByText('28 000,00')).toBeTruthy();
   });
 
+  it('says that the list under the figures is the accounts', async () => {
+    // Two unlabelled stacks of numbers, and you are left to work out which
+    // is which. Naming one of them is the whole fix.
+    render(<FinancePanel />);
+    fireEvent.click(await screen.findByTestId('finance-view-summary'));
+    const summary = await screen.findByTestId('finance-summary');
+    expect(within(summary).getByText('Accounts')).toBeTruthy();
+  });
 });
 
 describe('when there is nothing set up yet', () => {
@@ -367,6 +375,44 @@ describe('the transaction form', () => {
     expect(api.createTransaction.mock.calls[0][0].amount_minor).toBe(47000000);
   });
 
+  it('adds up a sum typed into the amount field', async () => {
+    // Two things at one till is one purchase, not two records, and the
+    // arithmetic that used to happen in somebody's head is where the
+    // factor-of-ten mistakes came from.
+    api.createTransaction.mockResolvedValue({});
+    renderForm();
+    const field = screen.getByLabelText('Amount');
+    fireEvent.change(field, { target: { value: '3000+5000' } });
+    expect(field.value).toBe('3\u202f000 + 5\u202f000');
+    expect(screen.getByTestId('amount-running-total').textContent).toContain('8\u202f000,00');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.createTransaction).toHaveBeenCalled());
+    expect(api.createTransaction.mock.calls[0][0].amount_minor).toBe(800000);
+  });
+
+  it('offers the operators as buttons, because a number pad has none', async () => {
+    renderForm();
+    const field = screen.getByLabelText('Amount');
+    fireEvent.change(field, { target: { value: '3000' } });
+    fireEvent.click(screen.getByTestId('amount-op-+'));
+    expect(field.value).toBe('3\u202f000 + ');
+  });
+
+  it('says a sum is unfinished rather than that there is no amount', async () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '3000+' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/not finished/i)).toBeTruthy();
+    expect(api.createTransaction).not.toHaveBeenCalled();
+  });
+
+  it('shows no running total until there is a sum to total', async () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '47000' } });
+    expect(screen.queryByTestId('amount-running-total')).toBeNull();
+  });
+
   it('refuses to send an empty amount rather than booking zero', async () => {
     renderForm();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -444,11 +490,27 @@ describe('where the money went', () => {
     await openStats();
     expect(screen.queryByText('Lunch')).toBeNull();
 
-    fireEvent.click(await screen.findByText(/Food/));
+    // Scoped to the row: the ring's wedge carries a <title> saying "Food"
+    // too, which is the point of it, and an unscoped query now sees both.
+    const row = await screen.findByTestId('finance-cat-10');
+    fireEvent.click(within(row).getByText(/Food/));
     const kids = await screen.findByTestId('finance-cat-10-children');
     expect(within(kids).getByText('Lunch')).toBeTruthy();
     expect(within(kids).getByText('Dinner')).toBeTruthy();
     expect(within(kids).getByText('500,00')).toBeTruthy();
+  });
+
+  it('leads with the ring and keeps the twelve months folded away below it', async () => {
+    // The trend answers a question worth asking once a quarter, and it was
+    // sitting above the one this screen is opened for.
+    await openStats();
+    const stats = await screen.findByTestId('finance-stats');
+    const donut = await screen.findByTestId('finance-donut');
+    const trend = within(stats).getByTestId('finance-trend');
+    expect(trend.tagName).toBe('DETAILS');
+    expect(trend.open).toBe(false);
+    expect(donut.compareDocumentPosition(trend)
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('does not offer to open a category that has no subcategories', async () => {

@@ -56,11 +56,18 @@ const weekdayIndex = (dateStr) => {
 
 const dayNumber = (dateStr) => Number(dateStr.slice(8, 10));
 
-export default function HabitDetailPanel({ habitId, habitName, onClose }) {
+// The two states a past day can be put into and taken out of. A rest is a
+// decision made elsewhere, and a day before the habit existed or one still
+// ahead is not a record of anything to correct.
+const EDITABLE = ['done', 'missed'];
+
+export default function HabitDetailPanel({ habitId, habitName, onClose, onChanged }) {
   const [month, setMonth] = useState(() => toMonthString(new Date()));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [busyDay, setBusyDay] = useState(null);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,10 +91,43 @@ export default function HabitDetailPanel({ habitId, habitName, onClose }) {
     return () => {
       cancelled = true;
     };
-  }, [habitId, month]);
+  }, [habitId, month, version]);
 
-  // Escape closes it; every other dialog on the web does, and this one is
-  // read-only so there is nothing to lose by leaving.
+  /**
+   * Put a past day right.
+   *
+   * He read four pages yesterday and again today, tapped today, and the
+   * calendar said he had missed yesterday — with no way to say otherwise.
+   * A record you cannot correct quietly teaches that the record is not
+   * worth keeping straight.
+   *
+   * Tapping is a toggle in both directions on purpose: a calendar you can
+   * tap is a calendar you can mistap, and an edit that only goes one way is
+   * a trap rather than a correction.
+   */
+  const toggleDay = async (day) => {
+    if (!EDITABLE.includes(day.state) || busyDay) return;
+    setBusyDay(day.date);
+    setError(null);
+    try {
+      if (day.state === 'done') {
+        await api.removeHabitCheckIn(habitId, day.date);
+      } else {
+        await api.checkInHabit(habitId, day.date);
+      }
+      setVersion((v) => v + 1);
+      // The streak and the points moved, and they are on the screen behind
+      // this dialog.
+      await onChanged?.();
+    } catch (err) {
+      setError(err.message || 'That day would not change.');
+    } finally {
+      setBusyDay(null);
+    }
+  };
+
+  // Escape closes it; every other dialog on the web does, and nothing here
+  // is held unsaved — each tap has already been written when it returns.
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
     window.addEventListener('keydown', onKey);
@@ -200,21 +240,48 @@ export default function HabitDetailPanel({ habitId, habitName, onClose }) {
               {Array.from({ length: leadingBlanks }, (_, i) => (
                 <div key={`blank-${i}`} aria-hidden="true" />
               ))}
-              {data.days.map((d) => (
-                <div
-                  key={d.date}
-                  data-testid={`habit-day-${d.date}`}
-                  data-state={d.state}
-                  aria-label={`${d.date}: ${STATE_LABELS[d.state] || d.state}`}
-                  title={`${d.date} · ${STATE_LABELS[d.state] || d.state}`}
-                  className={`aspect-square rounded-chip flex items-center justify-center text-[11px] font-mono tabular-nums
-                    ${STATE_STYLES[d.state] || STATE_STYLES.not_due}`}
-                >
-                  {dayNumber(d.date)}
-                </div>
-              ))}
+              {data.days.map((d) => {
+                const editable = EDITABLE.includes(d.state);
+                const label = `${d.date}: ${STATE_LABELS[d.state] || d.state}`;
+                return (
+                  <button
+                    key={d.date}
+                    type="button"
+                    disabled={!editable || !!busyDay}
+                    data-testid={`habit-day-${d.date}`}
+                    data-state={d.state}
+                    data-editable={editable || undefined}
+                    aria-pressed={editable ? d.state === 'done' : undefined}
+                    aria-label={editable
+                      ? `${label}. ${d.state === 'done'
+                        ? 'Take this check-in back' : 'Check in for this day'}`
+                      : label}
+                    title={editable
+                      ? `${d.date} · ${STATE_LABELS[d.state]} — tap to change`
+                      : `${d.date} · ${STATE_LABELS[d.state] || d.state}`}
+                    onClick={() => toggleDay(d)}
+                    className={`aspect-square w-full rounded-chip flex items-center justify-center
+                      text-[11px] font-mono tabular-nums transition-all duration-150
+                      ${editable
+                        // The focus ring is only on the cells that take a
+                        // tap. Putting it on every cell dressed a rest day
+                        // in the colour that means "kept".
+                        ? `cursor-pointer hover:brightness-125 hover:scale-[1.06]
+                           focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60`
+                        : 'cursor-default'}
+                      ${busyDay === d.date ? 'opacity-50' : ''}
+                      ${STATE_STYLES[d.state] || STATE_STYLES.not_due}`}
+                  >
+                    {dayNumber(d.date)}
+                  </button>
+                );
+              })}
             </div>
           </div>
+
+          <p className="text-[10px] font-mono text-ink-faint">
+            Tap a day to check in, or to take a check-in back.
+          </p>
 
           <div data-testid="habit-legend" className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {LEGEND_ORDER.map((state) => (

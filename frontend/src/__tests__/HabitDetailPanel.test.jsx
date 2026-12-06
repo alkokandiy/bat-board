@@ -7,6 +7,8 @@ import { api } from '../utils/api';
 vi.mock('../utils/api', () => ({
   api: {
     getHabitHistory: vi.fn(),
+    checkInHabit: vi.fn(),
+    removeHabitCheckIn: vi.fn(),
   },
 }));
 
@@ -222,5 +224,85 @@ describe('changing month without the box collapsing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
 
     expect(screen.getByTestId('habit-month').getAttribute('aria-busy')).toBe('true');
+  });
+});
+
+
+describe('putting a past day right', () => {
+  /**
+   * He read four pages yesterday and again today, tapped today, and the
+   * calendar said he had missed yesterday — with nothing he could do about
+   * it. A record you cannot correct teaches that the record is not worth
+   * keeping straight.
+   */
+  const month = currentMonth();
+  const day = (n) => `${month}-${String(n).padStart(2, '0')}`;
+
+  const open = async (states) => {
+    api.getHabitHistory.mockResolvedValue({
+      ...history(), month, days: buildDays(month, states),
+    });
+    api.checkInHabit.mockResolvedValue({});
+    api.removeHabitCheckIn.mockResolvedValue({});
+    render(<HabitDetailPanel habitId={3} onClose={() => {}} />);
+    return screen.findByTestId('habit-month');
+  };
+
+  it('checks in a day it says was missed', async () => {
+    await open({ [day(5)]: 'missed' });
+    fireEvent.click(screen.getByTestId(`habit-day-${day(5)}`));
+    await waitFor(() => expect(api.checkInHabit).toHaveBeenCalledWith(3, day(5)));
+  });
+
+  it('takes a check-in back, because a calendar you can tap you can mistap', async () => {
+    await open({ [day(6)]: 'done' });
+    fireEvent.click(screen.getByTestId(`habit-day-${day(6)}`));
+    await waitFor(() => expect(api.removeHabitCheckIn).toHaveBeenCalledWith(3, day(6)));
+  });
+
+  it('reloads the month and tells the screen behind it', async () => {
+    const onChanged = vi.fn();
+    api.getHabitHistory.mockResolvedValue({
+      ...history(), month, days: buildDays(month, { [day(5)]: 'missed' }),
+    });
+    api.checkInHabit.mockResolvedValue({});
+    render(<HabitDetailPanel habitId={3} onClose={() => {}} onChanged={onChanged} />);
+    await screen.findByTestId('habit-month');
+    api.getHabitHistory.mockClear();
+
+    fireEvent.click(screen.getByTestId(`habit-day-${day(5)}`));
+    // The streak and the points moved, and both are on the screen behind.
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(api.getHabitHistory).toHaveBeenCalled();
+  });
+
+  it('will not touch a day that is not a record of anything', async () => {
+    await open({ [day(7)]: 'upcoming', [day(8)]: 'before', [day(9)]: 'rested' });
+    for (const n of [7, 8, 9]) {
+      const cell = screen.getByTestId(`habit-day-${day(n)}`);
+      expect(cell.disabled).toBe(true);
+      fireEvent.click(cell);
+    }
+    expect(api.checkInHabit).not.toHaveBeenCalled();
+    expect(api.removeHabitCheckIn).not.toHaveBeenCalled();
+  });
+
+  it('says so rather than silently leaving the day as it was', async () => {
+    api.getHabitHistory.mockResolvedValue({
+      ...history(), month, days: buildDays(month, { [day(5)]: 'missed' }),
+    });
+    api.checkInHabit.mockRejectedValue(new Error('You cannot check in for a day that has not happened.'));
+    render(<HabitDetailPanel habitId={3} onClose={() => {}} />);
+    await screen.findByTestId('habit-month');
+    fireEvent.click(screen.getByTestId(`habit-day-${day(5)}`));
+    expect(await screen.findByText(/has not happened/)).toBeTruthy();
+  });
+
+  it('tells a screen reader which way the tap goes', async () => {
+    await open({ [day(5)]: 'missed', [day(6)]: 'done' });
+    expect(screen.getByTestId(`habit-day-${day(5)}`).getAttribute('aria-label'))
+      .toMatch(/Check in for this day/);
+    expect(screen.getByTestId(`habit-day-${day(6)}`).getAttribute('aria-label'))
+      .toMatch(/Take this check-in back/);
   });
 });

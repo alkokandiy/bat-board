@@ -398,7 +398,7 @@ READ_TOOLS = [
      }, "required": ["year"]}},
     {"name": "get_setup_state", "description": "How this user is set up: whether Telegram is linked, their timezone and what to call them, which tracks are switched on, and whether an AI provider is configured. Read it BEFORE promising that a briefing or a reminder will arrive — those are delivered over Telegram and nowhere else, so if `telegram_linked` is false the thing you just scheduled will reach nobody, and saying so is the honest answer to \"will that reach me?\". Never contains their API key.",
      "parameters": {"type": "object", "properties": {}}},
-    {"name": "get_finance_overview", "description": "The money picture WITHOUT individual transactions: every account with its balance, the categories that exist, and income/expense/net so far this calendar month. Read this first — it carries the account and category IDs that logging needs, and it is the right answer to almost any question about money. Amounts come as both a plain string to say out loud and a minor-unit integer; use the string and never do the arithmetic yourself.",
+    {"name": "get_finance_overview", "description": "The money picture WITHOUT individual transactions: every account with its balance, the category tree, and income/expense/net so far this budget month. Read this first — it is the right answer to almost any question about money, and it shows you the categories you are allowed to file into. Every figure arrives written out in `said` (\"599 000,00 UZS\") — quote THAT, exactly as given. The `*_minor` integers beside it are the raw stored units, a hundred times larger, and are there for the system, not for you: saying one aloud reports a month's spending as a hundred months of it. If `month_to_date` has no `income`/`expense`/`net`, their currencies genuinely do not add up — give the `by_currency` lines instead and never sum them yourself.",
      "parameters": {"type": "object", "properties": {}}},
     {"name": "list_transactions", "description": "Individual money records, newest first. Only when they ask about particular transactions — 'what did I spend on Tuesday', 'find that transfer'. For anything about totals, balances or a month, use get_finance_overview instead: these rows are the most private thing on the board and there is no reason to pull a merchant-by-merchant list to answer a question about a sum.",
      "parameters": {"type": "object", "properties": {
@@ -529,27 +529,27 @@ WRITE_TOOLS = [
          "mission_id": {"type": "integer"},
          "status": {"type": "string", "enum": ["pending", "active"], "description": "What to reopen it as. Defaults to pending."},
      }, "required": ["mission_id"]}},
-    {"name": "log_expense", "description": "Record money spent. Needs the account it came out of, by ID from get_finance_overview. A category is optional but worth asking for once if they did not say.",
+    {"name": "log_expense", "description": "Record money spent. Name the account it came out of; if they only have one, you may leave it out. File it under the most specific category that genuinely fits — the subcategory, not its parent, when one matches. If NOTHING fits, leave the category out: a record with no category is visible and fixable in one tap, while a wrong one is invisible and quietly poisons every report. Never pick a near-miss to avoid an empty field.",
      "parameters": {"type": "object", "properties": {
          "amount": {"type": "string", "description": "The amount in the account's OWN currency, as the person said it — \"45000\", \"12.50\". Not minor units: the system converts, and it refuses rather than rounds. Never a negative number; the kind of record carries the direction."},
-         "from_account": {"type": "integer", "description": "The account ID it came out of."},
-         "category": {"type": "integer", "description": "An expense category ID."},
+         "from_account": {"type": "string", "description": "The account it came out of, by name as they say it (\"Cash\", \"Humo\"). An id works too. Omit it only when they have exactly one account."},
+         "category": {"type": "string", "description": "The expense category, by name — a subcategory name such as \"Clothes\" or \"Lunch\" where one fits. Leave it out rather than guessing."},
          "note": {"type": "string", "description": "What it was, in their words. At most 200 characters."},
          "when": {"type": "string", "description": "YYYY-MM-DD. Defaults to today on their own clock."},
      }, "required": ["amount", "from_account"]}},
-    {"name": "log_income", "description": "Record money received. Needs the account it landed in, by ID from get_finance_overview.",
+    {"name": "log_income", "description": "Record money received. Name the account it landed in; if they only have one, you may leave it out. Same category rule as log_expense: the most specific one that truly fits, or none at all.",
      "parameters": {"type": "object", "properties": {
          "amount": {"type": "string", "description": "The amount in the account's OWN currency, as the person said it — \"45000\", \"12.50\". Not minor units: the system converts, and it refuses rather than rounds. Never a negative number; the kind of record carries the direction."},
-         "to_account": {"type": "integer", "description": "The account ID it landed in."},
-         "category": {"type": "integer", "description": "An income category ID."},
+         "to_account": {"type": "string", "description": "The account it landed in, by name as they say it. An id works too. Omit it only when they have exactly one account."},
+         "category": {"type": "string", "description": "The income category, by name. Leave it out rather than guessing."},
          "note": {"type": "string"},
          "when": {"type": "string", "description": "YYYY-MM-DD. Defaults to today on their own clock."},
      }, "required": ["amount", "to_account"]}},
     {"name": "log_transfer", "description": "Record money moved between two of their own accounts — paying a card off is this, not an expense. A transfer has no category, because moving your own money is not spending and counting it would double it in every report. Both accounts must be in the same currency.",
      "parameters": {"type": "object", "properties": {
          "amount": {"type": "string", "description": "The amount in the account's OWN currency, as the person said it — \"45000\", \"12.50\". Not minor units: the system converts, and it refuses rather than rounds. Never a negative number; the kind of record carries the direction."},
-         "from_account": {"type": "integer", "description": "The account ID it leaves."},
-         "to_account": {"type": "integer", "description": "The account ID it arrives in."},
+         "from_account": {"type": "string", "description": "The account it leaves, by name."},
+         "to_account": {"type": "string", "description": "The account it arrives in, by name."},
          "fee": {"type": "string", "description": "A fee charged on the transfer, in the same currency."},
          "note": {"type": "string"},
          "when": {"type": "string", "description": "YYYY-MM-DD. Defaults to today on their own clock."},
@@ -877,42 +877,66 @@ def _money(amount_minor, currency) -> dict:
     He is given the string so he never multiplies or divides a currency in
     his head — the figure a person hears should be the one the row holds.
     """
-    return {"amount": finance_service.from_minor(amount_minor, currency),
+    return {"said": finance_service.say_amount(amount_minor, currency),
+            "amount": finance_service.from_minor(amount_minor, currency),
             "currency": currency, "amount_minor": int(amount_minor)}
 
 
-def _month_to_date(totals, start, today, main) -> dict:
-    """The three figures, and no invented currency.
+def _month_to_date(db, current_user, totals, start, today, main) -> dict:
+    """The window's three figures, in a currency that exists or not at all.
 
     `period_totals` converts each row by its `rate_to_main`, so the sum only
-    means something once a main currency is set. The first draft of this
-    formatted it as USD when none was — a stock default standing in for the
-    user's own setting, which would print a JPY total with two decimal places
-    and read as authoritative. So: minor units always, the readable strings
-    only when there is a currency to read them in, and otherwise a plain
-    statement that the per-account balances are the honest answer.
+    means something once there is a main currency to convert into. The first
+    draft of this formatted it as USD when none was set — a stock default
+    standing in for the user's own choice. The second kept the minor units
+    and attached a note asking the reader not to quote them as one figure,
+    and the reader quoted them anyway: 39 900 000 offered as a month's
+    spending when the real figure was 399 000,00, out by a hundred and
+    sounding authoritative.
+
+    So the mixed minor-unit sum is no longer published at all. What goes out
+    instead is `by_currency`, which is true without anybody setting anything:
+    one line per currency, each already written the way the app writes it.
+    And somebody whose accounts are all in one currency gets their total,
+    because that ledger was never mixed — it only lacked a settings field.
     """
+    currency = main or finance_service.sole_currency(db, current_user)
     out = {"from": start.isoformat(), "to": today.isoformat(),
-           "currency": main,
-           "income_minor": totals["income_minor"],
-           "expense_minor": totals["expense_minor"],
-           "net_minor": totals["net_minor"]}
-    if main:
-        out["income"] = finance_service.from_minor(totals["income_minor"], main)
-        out["expense"] = finance_service.from_minor(totals["expense_minor"], main)
-        out["net"] = finance_service.from_minor(totals["net_minor"], main)
+           "currency": currency,
+           "by_currency": finance_service.totals_by_currency(
+               db, current_user, start, today)}
+    if currency:
+        out["income"] = finance_service.say_amount(totals["income_minor"], currency)
+        out["expense"] = finance_service.say_amount(totals["expense_minor"], currency)
+        out["net"] = finance_service.say_amount(totals["net_minor"], currency)
     else:
-        out["note"] = ("They have not set a main currency, so these totals mix "
-                       "whatever currencies their accounts are in. Do not quote "
-                       "them as one figure — give the per-account balances "
-                       "instead, and say a main currency would fix it.")
+        out["note"] = ("Their accounts are in more than one currency and no "
+                       "main currency is set, so there is no single total to "
+                       "give. Quote the by_currency lines, and say that "
+                       "choosing a main currency would let you add them up.")
     return out
 
 
-def _txn_dict(txn) -> dict:
+def _account_name(db, user, account_id):
+    account = (finance_service.get_account(db, user, account_id)
+               if account_id else None)
+    return account.name if account else None
+
+
+def _txn_dict(db, user, txn) -> dict:
+    """One record, carrying the names as well as the ids.
+
+    The ids are still here because the write tools take them; the names are
+    here because a reader given only ids either says them out loud — "1 for
+    Cash, 2 for your Card" — or has to guess what a row was filed under, and
+    guessing is how a coat ended up under Food.
+    """
     out = {"id": txn.id, "kind": txn.kind,
            "occurred_on": txn.occurred_on.isoformat() if txn.occurred_on else None,
            "note": txn.note, "description": txn.description,
+           "category": finance_service.category_path(db, user, txn.category_id),
+           "from_account": _account_name(db, user, txn.from_account_id),
+           "to_account": _account_name(db, user, txn.to_account_id),
            "from_account_id": txn.from_account_id,
            "to_account_id": txn.to_account_id,
            "category_id": txn.category_id}
@@ -927,17 +951,40 @@ def _log_money(db, current_user, kind: str, args: Dict[str, Any]) -> Dict[str, A
     other writer. The currency is the ANCHOR ACCOUNT'S, never the caller's:
     converting "45000" needs to know how many minor digits it has, and
     guessing that is how a ledger ends up out by a factor of a hundred."""
-    anchor_arg = args.get("to_account") if kind == "income" else args.get("from_account")
+    accounts = finance_service.list_accounts(db, current_user)
     try:
-        anchor_id = finance_service.resolve_account(db, current_user, anchor_arg)
+        from_id = finance_service.resolve_account_ref(
+            db, current_user, args.get("from_account"))
+        to_id = finance_service.resolve_account_ref(
+            db, current_user, args.get("to_account"))
     except ValueError as exc:
         return {"error": str(exc)}
+
+    # One wallet is not a choice. Asking somebody with a single account which
+    # account they meant is a question with one possible answer, and asking
+    # it is exactly the friction these tools exist to remove. A transfer is
+    # exempt on purpose: it needs two ends, so one account cannot stand in.
+    if kind != "transfer" and len(accounts) == 1:
+        if kind == "income" and to_id is None:
+            to_id = accounts[0].id
+        elif kind == "expense" and from_id is None:
+            from_id = accounts[0].id
+
+    anchor_id = to_id if kind == "income" else from_id
     if anchor_id is None:
-        return {"error": ("Name the account, by id from get_finance_overview — "
-                          "income has to land somewhere and spending has to "
-                          "come out of something.")}
+        names = ", ".join(a.name for a in accounts)
+        return {"error": ("Which account? Ask them by name — theirs are: "
+                          + (names or "none yet, so there is nowhere to put this."))}
     anchor = finance_service.get_account(db, current_user, anchor_id)
+
     try:
+        # A transfer's category is passed STRAIGHT through, unresolved, so
+        # `resolve_posting` can refuse it. Quietly dropping it would hide the
+        # mistake: the person would be told their transfer was categorised
+        # when it was not, and the invariant would be enforced by silence.
+        category_id = (args.get("category") if kind == "transfer" else
+                       finance_service.resolve_category_ref(
+                           db, current_user, args.get("category"), kind))
         amount_minor = finance_service.to_minor(args.get("amount"), anchor.currency)
         fee_minor = (finance_service.to_minor(args["fee"], anchor.currency)
                      if args.get("fee") else None)
@@ -945,13 +992,29 @@ def _log_money(db, current_user, kind: str, args: Dict[str, Any]) -> Dict[str, A
                 else local_today(current_user))
         txn = finance_service.create_transaction(
             db, current_user, kind, amount_minor, when,
-            from_account=args.get("from_account"),
-            to_account=args.get("to_account"),
-            category=args.get("category"),
+            from_account=from_id, to_account=to_id,
+            category=category_id,
             note=args.get("note"), fee_minor=fee_minor)
     except ValueError as exc:
         return {"error": str(exc)}
-    return {"transaction": _txn_dict(txn),
+
+    path = finance_service.category_path(db, current_user, txn.category_id)
+    if kind == "transfer":
+        where = f"from {_account_name(db, current_user, from_id)} to {_account_name(db, current_user, to_id)}"
+    elif kind == "income":
+        where = f"into {anchor.name}"
+    else:
+        where = f"from {anchor.name}"
+    return {"transaction": _txn_dict(db, current_user, txn),
+            # The sentence to confirm with, built here so that it cannot omit
+            # the category. "Logged 200 000 for your clothes" is what hid a
+            # coat filed under Food; naming the category in the same breath
+            # makes a misfile visible the moment it is made.
+            "summary": (f"{kind} of {finance_service.say_amount(txn.amount_minor, txn.currency)} "
+                        f"{where}"
+                        + (f", {path}" if path else ", no category")
+                        + f", on {txn.occurred_on.isoformat()}"),
+            "uncategorised": txn.category_id is None,
             "account_balance": _money(
                 finance_service.account_balance_minor(db, current_user, anchor_id),
                 anchor.currency)}
@@ -1335,7 +1398,11 @@ def execute_tool(
     if name == "get_finance_overview":
         accounts = finance_service.list_accounts(db, current_user)
         today = local_today(current_user)
-        start = today.replace(day=1)
+        # The budget month they are actually in, not the calendar one. If
+        # their month starts on payday the header on their screen does too,
+        # and an overview that disagreed with the screen would make every
+        # answer arguable.
+        start, _window_end = finance_service.current_window(current_user, today)
         totals = finance_service.period_totals(db, current_user, start, today)
         main = finance_service.main_currency(current_user)
         return {
@@ -1345,12 +1412,15 @@ def execute_tool(
                  **_money(finance_service.account_balance_minor(db, current_user, a.id),
                           a.currency)}
                 for a in accounts],
-            "categories": [{"id": c.id, "name": c.name, "kind": c.kind}
-                           for c in finance_service.list_categories(db, current_user)],
-            # The calendar month, named as such. A period that starts on
-            # payday is phase 29's, and inventing it here would give two
-            # different answers to "this month" before that work is done.
-            "month_to_date": _month_to_date(totals, start, today, main),
+            # Nested, because the nesting IS the information: a flat list
+            # cannot tell anyone that Lunch belongs under Food or that there
+            # is a Clothes to put clothes in.
+            "expense_categories": finance_service.category_tree(
+                db, current_user, "expense"),
+            "income_categories": finance_service.category_tree(
+                db, current_user, "income"),
+            "month_to_date": _month_to_date(
+                db, current_user, totals, start, today, main),
         }
     if name == "list_transactions":
         try:
@@ -1360,7 +1430,8 @@ def execute_tool(
             return {"error": "start and end are YYYY-MM-DD."}
         limit = max(1, min(100, int(args["limit"]) if args.get("limit") else 20))
         rows = finance_service.list_transactions(db, current_user, start, end, limit)
-        return {"transactions": [_txn_dict(t) for t in rows], "count": len(rows)}
+        return {"transactions": [_txn_dict(db, current_user, t) for t in rows],
+                "count": len(rows)}
     if name in ("log_expense", "log_income", "log_transfer"):
         return _log_money(db, current_user,
                           {"log_expense": "expense", "log_income": "income",
