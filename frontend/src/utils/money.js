@@ -230,6 +230,11 @@ export function evaluateAmount(input, currency) {
         // More decimal places than the currency has. Refusing beats
         // rounding: nobody finds a unit lost on every row.
         const shrink = 10 ** (scale - exp);
+        // Refused here, where the reason is legible. The safe-integer
+        // guard at the end would catch the same case, so deleting this line
+        // leaves the tests green — but it would turn a clear "this currency
+        // cannot hold that" into a result that fails for an unrelated-
+        // looking reason three lines later.
         if (mantissa % shrink !== 0) return null;
         product = mantissa / shrink;
       }

@@ -202,6 +202,13 @@ describe('arithmetic in the amount field', () => {
     expect(evaluateAmount('3000++500', 'UZS')).toBeNull();
   });
 
+  it('is what every existing caller already reaches for', () => {
+    // The feature lives behind the name the form, the fee field and
+    // everything else already call. A caller still on the plain-number path
+    // would take "3000+5000" in the box and quietly book 3000.
+    expect(parseToMinor('3000+5000', 'UZS')).toBe(800000);
+  });
+
   it('still reads a plain number exactly as before', () => {
     expect(evaluateAmount('47 000', 'UZS')).toBe(4700000);
     expect(parseToMinor('45,5', 'UZS')).toBe(4550);

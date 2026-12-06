@@ -248,7 +248,13 @@ export const api = {
   createHabit: (data) => request('/habits', { method: 'POST', body: data }),
   updateHabit: (id, data) => request(`/habits/${id}`, { method: 'PUT', body: data }),
   deleteHabit: (id) => request(`/habits/${id}`, { method: 'DELETE' }),
-  checkInHabit: (id) => request(`/habits/${id}/check-in`, { method: 'POST' }),
+  // `on` is their own local day, omitted for today. You do the thing and
+  // forget to tap it, and by morning the app is the only witness.
+  checkInHabit: (id, on = null) => request(`/habits/${id}/check-in`,
+    { method: 'POST', body: on ? { on } : {} }),
+  removeHabitCheckIn: (id, on) => request(
+    `/habits/${id}/check-in${on ? `?on=${encodeURIComponent(on)}` : ''}`,
+    { method: 'DELETE' }),
   // One month of a habit's own record, day by day. Omit `month` for this one.
   getHabitHistory: (id, month) =>
     request(`/habits/${id}/history${month ? `?month=${encodeURIComponent(month)}` : ''}`),

@@ -612,6 +612,10 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
           habitId={detail.id}
           habitName={detail.name}
           onClose={() => setDetail(null)}
+          onChanged={async () => {
+            await onRefreshHabits?.();
+            await onRefreshAccount?.();
+          }}
         />
       )}
 

@@ -184,16 +184,24 @@ def test_a_name_never_reaches_another_persons_wallet():
 
 def test_a_category_is_matched_in_its_own_tree_only():
     """"Food" the expense and "Food" the income category are different rows,
-    and a name resolved across both would file a wage under groceries."""
+    and a name resolved across both would file a wage under groceries.
+
+    Asserting only that a cross-tree match ERRORS proves nothing: the posting
+    rules refuse an expense category on an income either way, so the test
+    passed with the tree filter removed. What has to be pinned is WHICH row
+    the name picked.
+    """
     uid = _mk_user()
     db = SessionLocal()
     try:
         user = db.get(models.BatAccount, uid)
         cash = finance_service.create_account(db, user, "Cash", "cash", "UZS")
-        finance_service.create_category(db, user, "Food", "expense")
+        spent = finance_service.create_category(db, user, "Food", "expense")
+        earned = finance_service.create_category(db, user, "Food", "income")
         out = _tool(db, uid, "log_income", amount="100", to_account=cash.id,
                     category="Food")
-        assert "error" in out
+        assert out["transaction"]["category_id"] == earned.id
+        assert out["transaction"]["category_id"] != spent.id
     finally:
         db.close()
 
