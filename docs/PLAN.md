@@ -54,8 +54,10 @@ document you had open. Its content is at the end of this file under
 | 40a | Categories you can shape | done (2026-12-04) |
 | 40 | Everything recorded can be corrected | open — the records themselves |
 | 41 | It feels like an app on the phone | open |
+| 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
+| 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**21 done, 14 open, 8 dropped.**
+**22 done, 15 open, 8 dropped.**
 
 ---
 
@@ -1364,3 +1366,71 @@ and guarded by `X-Cron-Secret` (compared with `secrets.compare_digest`).
 inside a 3-hour window, in each user's own timezone; the two insert-first
 logs (`bat_briefing_log`, `bat_reminder_log`) are what make it
 exactly-once. The Railway cron setup steps are in the README.
+
+---
+
+## 42 — A day you did and forgot to tap ✅ done 2026-12-06
+
+He read four pages yesterday and again today, tapped today, and the calendar
+said he had missed yesterday. Nothing he could do about it: the only witness
+to yesterday was an app that was wrong, with no way in to say so.
+
+Shipped: tap a past day in the habit month grid to check in, tap a done day
+to take it back, tomorrow refused. The streak is a cache of the completions,
+so anything that edits the past replays the run from the record rather than
+nudging the number — the live check-in path, which walks forward one
+occasion at a time, is untouched. `best_streak` is raised and never lowered.
+Back-dating earns the flat reward; taking it back returns it; points never
+go below zero.
+
+---
+
+## 43 — A better model behind Alfred
+
+Alfred runs on **`gemini-3.1-flash-lite`**, the smallest tier Google sells.
+Two of the mistakes in the 6 December conversation were careless-reading
+errors — a coat filed under Food — and a larger model makes fewer of those.
+The rest were the tools' fault and were fixed in their own change: no tier
+would have stopped him reading out an unlabelled integer that the tool
+offered as the only number in the response. **The tier raises the floor; the
+tools set the ceiling.** This phase is worth doing, and worth doing after
+the tool work rather than instead of it.
+
+### What this does NOT need
+
+A **Gemini / Google AI Pro subscription, student offer included, does not
+come with API access.** Checked 2026-12-06: the plan's raised limits apply
+inside the Gemini app and the AI Studio web interface, and Google bills and
+manages direct API use separately. Buying the subscription would improve the
+chat on google.com and change nothing at all about Alfred, who reaches the
+API with a key. The route to a better model here is **paid API billing on
+the AI Studio project**, which is a different purchase.
+
+### The work, in order — and the order is the point
+
+The owner's standing rule, and it is a good one: **pair it first, then move.**
+Changing `model_name` in Profile is one field and takes a second, which is
+exactly what makes it dangerous.
+
+1. **Add the capability row before anything else.**
+   `services/llm_providers/capabilities.py` keys on `(provider, model)` and
+   an unknown pair falls to `SAFE_DEFAULT`, which is every capability
+   `False`. Tool calling survives — it is sent regardless — but **photo
+   reading and voice notes would stop working silently**, with no error and
+   nothing in the log. Verify each flag against Google's own model page, not
+   from memory: a wrong `True` makes Alfred promise what the model cannot do.
+2. **Then switch the model in Profile**, and check in this order: a plain
+   question, a question that needs a tool, a photo, a voice note.
+3. **Drop the temperature.** `services/llm_providers/gemini.py` hard-codes
+   `0.7` for chat. For a butler reading a ledger back, lower is better — the
+   figure should be the one in the row, not a plausible neighbour. This is
+   code, not settings, and worth doing in the same change.
+4. **Re-run the Alfred money conversation** from the 6 December screenshots
+   as an acceptance check: the month's total, today's expenses, "for what",
+   and logging an expense with a category. Every one of those was wrong once.
+
+### Worth taking while in there
+
+`supports_search_grounding` is declared `True` for the Gemini model and is
+**never wired into the call**. A capability already paid for and unused.
+Out of scope for the switch itself; its own small change.
