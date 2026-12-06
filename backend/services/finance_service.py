@@ -648,3 +648,179 @@ def archive_category(db: Session, user: models.BatAccount, category_id: int) -> 
         return False
     update_category(db, user, category_id, archived=True)
     return True
+
+
+# --- saying a figure out loud ----------------------------------------------
+
+def say_amount(amount_minor, currency: str) -> str:
+    """The figure exactly as the app prints it, with its currency: "599 000,00 UZS".
+
+    Alfred reads his numbers out of tool results, and the number he says has
+    to be the number on the screen the person is looking at — same grouping,
+    same decimal mark. `from_minor` stays the machine form ("599000.00");
+    this is the one for human ears, and it mirrors the frontend's
+    `formatMinor`, which the two must not drift apart from.
+
+    The currency is part of the string rather than a neighbouring field
+    because a bare integer in a tool result is exactly what got read aloud as
+    a total once: 39 900 000 minor units offered as the month's spending when
+    the real figure was 399 000,00. A number that cannot be separated from
+    its unit cannot be quoted in the wrong one.
+    """
+    plain = from_minor(amount_minor, currency)
+    sign, plain = ("-", plain[1:]) if plain.startswith("-") else ("", plain)
+    major, _, minor = plain.partition(".")
+    grouped = ""
+    while len(major) > 3:
+        grouped = " " + major[-3:] + grouped
+        major = major[:-3]
+    grouped = major + grouped
+    text = f"{grouped},{minor}" if minor else grouped
+    return f"{sign}{text} {currency}".strip()
+
+
+def totals_by_currency(db: Session, user: models.BatAccount,
+                       start: date, end: date) -> list:
+    """Income, expense and net for the window, one line per currency, unconverted.
+
+    `period_totals` sums everything through `rate_to_main`, which only means
+    something once a main currency is chosen. Asked what a month cost with
+    none set, the honest answer is not one mixed integer — it is a line per
+    currency, each in units that exist. This is what a reader should be given
+    in that case, instead of a figure carrying a note telling them not to
+    quote it.
+    """
+    buckets: dict = {}
+    for txn in list_transactions(db, user, start, end, limit=100000):
+        if txn.kind not in ("income", "expense"):
+            continue
+        slot = buckets.setdefault(txn.currency, {"income_minor": 0, "expense_minor": 0})
+        slot[f"{txn.kind}_minor"] += int(txn.amount_minor)
+    out = []
+    for currency in sorted(buckets):
+        slot = buckets[currency]
+        net = slot["income_minor"] - slot["expense_minor"]
+        out.append({"currency": currency,
+                    "income": say_amount(slot["income_minor"], currency),
+                    "expense": say_amount(slot["expense_minor"], currency),
+                    "net": say_amount(net, currency)})
+    return out
+
+
+def sole_currency(db: Session, user: models.BatAccount) -> Optional[str]:
+    """The one currency all their accounts are in, or None if they differ.
+
+    Someone with two UZS accounts and no main currency set has not got a
+    mixed ledger — they have a currency they never had to name. Telling them
+    their accounts "use different currencies" because a settings field is
+    empty is simply untrue, and it was the excuse for refusing them a total.
+    """
+    found = {a.currency for a in list_accounts(db, user)}
+    return found.pop() if len(found) == 1 else None
+
+
+# --- a name, not a database id ---------------------------------------------
+
+def _match_by_name(rows, value: str, what: str):
+    """One of `rows` whose name the person plainly meant, or a refusal.
+
+    Exact match first, then a unique prefix. Ambiguity is refused and never
+    guessed: picking the wrong wallet or the wrong category is not something
+    the person can see going wrong, and it is not recoverable from a chat.
+    """
+    wanted = value.strip().casefold()
+    exact = [r for r in rows if r.name.casefold() == wanted]
+    hits = exact or [r for r in rows if r.name.casefold().startswith(wanted)]
+    if len(hits) == 1:
+        return hits[0]
+    names = ", ".join(r.name for r in rows) or "none"
+    if len(hits) > 1:
+        raise ValueError(
+            f"'{value}' matches more than one {what} ({', '.join(h.name for h in hits)}). "
+            f"Ask them which.")
+    raise ValueError(f"No {what} called '{value}'. Theirs are: {names}")
+
+
+def resolve_account_ref(db: Session, user: models.BatAccount, value) -> Optional[int]:
+    """An account id, or the name a person actually says.
+
+    Taking ids only pushed the ids into the conversation — "I have your
+    account IDs ready: 1 for Cash and 2 for your Card" is a sentence no
+    butler should ever have to say. Names are matched against this user's own
+    accounts and nothing else, so the ownership guarantee `resolve_account`
+    exists for is unchanged; this only widens what may be typed.
+    """
+    if value is None or value == "":
+        return None
+    try:
+        return resolve_account(db, user, int(str(value).strip()))
+    except (TypeError, ValueError):
+        pass
+    return _match_by_name(list_accounts(db, user), str(value), "account").id
+
+
+def resolve_category_ref(db: Session, user: models.BatAccount, value,
+                         kind: Optional[str] = None) -> Optional[int]:
+    """A category id, or its name, within the right tree.
+
+    `kind` matters: "Food" the expense and "Food" the income category are
+    different rows, and a name resolved across both trees would file a wage
+    under groceries.
+    """
+    if value is None or value == "":
+        return None
+    try:
+        return resolve_category(db, user, int(str(value).strip()))
+    except (TypeError, ValueError):
+        pass
+    return _match_by_name(list_categories(db, user, kind), str(value), "category").id
+
+
+def category_tree(db: Session, user: models.BatAccount, kind: str) -> list:
+    """Parents each carrying their own children — the only shape worth filing into.
+
+    A flat list of every category is what a reader gets handed when the tree
+    is thrown away, and a reader holding one cannot tell that Lunch belongs
+    under Food, or that Clothes is a place to put clothes. Alfred, given the
+    flat list, filed a coat under Food. The nesting is the information.
+    """
+    rows = list_categories(db, user, kind)
+    children: dict = {}
+    for row in rows:
+        if row.parent_id is not None:
+            children.setdefault(row.parent_id, []).append(row)
+    return [{"id": r.id, "name": r.name, "icon": r.icon,
+             "children": [{"id": c.id, "name": c.name, "icon": c.icon}
+                          for c in children.get(r.id, [])]}
+            for r in rows if r.parent_id is None]
+
+
+def category_path(db: Session, user: models.BatAccount, category_id) -> Optional[str]:
+    """"Shopping > Clothes" — what the record reads as, parent included.
+
+    The confirmation Alfred gives has to name this. "Logged 200 000 for your
+    clothes" hid the fact that it had gone under Food; "Food > Lunch" in the
+    same sentence would have been visibly wrong the second it was said.
+    """
+    if category_id in (None, ""):
+        return None
+    cat = get_category(db, user, int(category_id))
+    if cat is None:
+        return None
+    if cat.parent_id is None:
+        return cat.name
+    parent = get_category(db, user, cat.parent_id)
+    return f"{parent.name} > {cat.name}" if parent else cat.name
+
+
+def current_window(user: models.BatAccount, today: date) -> tuple:
+    """The budget month `today` actually falls inside.
+
+    Not `period_window(today.year, today.month)`: with a month that starts on
+    the 25th, the 28th of December belongs to January's budget, and labelling
+    it December would report it against a window it is not in.
+    """
+    year, month = today.year, today.month
+    if 1 < period_start_day(user) <= today.day:
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return period_window(user, year, month)

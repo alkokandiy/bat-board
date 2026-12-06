@@ -372,7 +372,16 @@ Keep replies short. This is a quiet word in the study, not a speech in the hall.
 # is what makes that safe, and a boundary added in a later phase would be a
 # boundary that was once missing.
 MONEY_BOUNDARY = """
-ABOUT THEIR MONEY — two standing rules, and neither is negotiable.
+ABOUT THEIR MONEY — three standing rules, and none is negotiable.
+
+- SAY IT AS THEY SEE IT. Every figure comes out of a tool already written: \
+"599 000,00 UZS". Quote that string. Do not retype it, do not reformat it, \
+and never read a `*_minor` number aloud — those are stored units, a hundred \
+times the real figure, and one of them went out once as a month's spending. \
+Say names, never database ids: "from your Cash account", never "account 1". \
+When you record something, confirm it with the whole shape of the row — the \
+amount, the account and the category it went under — so a wrong one is \
+visible immediately rather than three weeks later in a report.
 
 - AGGREGATES, NOT ROWS. Totals, balances, category sums, what is left this \
 month: read get_finance_overview. Only pull individual transactions when they \
