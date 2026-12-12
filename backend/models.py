@@ -780,6 +780,10 @@ class FinanceTransaction(Base):
 
     note = Column(String, nullable=True)           # the short label: "Taxi", "Orbit"
     description = Column(Text, nullable=True)      # the longer one, rarely used
+    # Money Manager's own Tag column, carried through the import. Not a second
+    # category: a tag crosses the tree — "work" spans transport, food and tech
+    # — which is exactly what one level of categories cannot express.
+    tag = Column(String, nullable=True)
     # Content hash of the imported row, so re-importing a file cannot double a
     # ledger. NULL for anything typed in by hand. Unique per owner.
     import_key = Column(String, nullable=True, index=True)

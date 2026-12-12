@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronRight, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { ChevronRight, Merge, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '../utils/api';
 import { Button, fieldClass } from './ui';
 
@@ -8,10 +8,17 @@ import { Button, fieldClass } from './ui';
  *
  * Two things here are load-bearing rather than cosmetic.
  *
- * **Deleting never deletes.** It archives, so every record filed under a
- * category keeps reading its name for ever. The button says "Remove" and the
- * line underneath says what that actually does, because a person who believes
- * they destroyed a year of history will not use the button again.
+ * **Removing means one of two things, and it says which.** A category with
+ * records is put away so every record keeps reading its name for ever; one
+ * nothing was ever filed under is genuinely deleted, because a typo should
+ * not clutter the list until the end of time. One word that quietly means
+ * two things is how somebody ends up believing a year of history is gone.
+ *
+ * **Merging is how a used category is actually got rid of.** The import
+ * arrived with `Other` in both trees and an `Unknown` besides; archiving
+ * only hides that, and the records still read three words for the same
+ * nothing. Merge moves the records' pointer, which — because the name is
+ * never copied onto a row — relabels every one of them at once.
  *
  * **Renaming is not propagated, it is simply true.** A record points at the
  * category by id, so changing the name here changes what every past record
@@ -39,6 +46,8 @@ export default function CategoryManager({ categories, kind: initialKind = 'expen
   const [openId, setOpenId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [merging, setMerging] = useState(null);
+  const [said, setSaid] = useState(null);
 
   const mine = useMemo(() => categories.filter((c) => c.kind === kind), [categories, kind]);
   const parents = useMemo(() => mine.filter((c) => !c.parent_id), [mine]);
@@ -48,7 +57,17 @@ export default function CategoryManager({ categories, kind: initialKind = 'expen
     setBusy(true);
     setError(null);
     try {
-      await fn();
+      const outcome = await fn();
+      // Removing says which of the two things it did, in the words of the
+      // thing it actually did.
+      if (outcome?.outcome === 'archived') {
+        setSaid(`"${outcome.name}" is on ${outcome.transactions} record`
+          + `${outcome.transactions === 1 ? '' : 's'}, so it was put away rather than `
+          + 'deleted — those records keep reading its name. Merge it into another '
+          + 'category to be rid of it for good.');
+      } else if (outcome?.outcome === 'deleted') {
+        setSaid(`"${outcome.name}" was deleted. Nothing was filed under it.`);
+      }
       await onChanged?.();
     } catch (err) {
       setError(err.message || 'That did not save.');
@@ -104,6 +123,35 @@ export default function CategoryManager({ categories, kind: initialKind = 'expen
               px-3 py-2 text-[11px] text-signal-late">{error}</div>
           )}
 
+          {said && (
+            <div data-testid="category-outcome"
+                 className="rounded-chip bg-bat-raised ring-1 ring-bat-line px-3 py-2
+                   text-[11px] text-ink-muted">
+              {said}
+              <button type="button" onClick={() => setSaid(null)}
+                      aria-label="Dismiss" className="ml-2 text-ink-faint hover:text-ink">×</button>
+            </div>
+          )}
+
+          {merging && (
+            <MergePicker
+              source={merging}
+              choices={mine.filter((c) => c.id !== merging.id
+                && !(kidsOf(merging.id).length && c.parent_id))}
+              busy={busy}
+              onCancel={() => setMerging(null)}
+              onPick={(target) => {
+                setMerging(null);
+                setOpenId(null);
+                run(async () => {
+                  await api.mergeCategory(merging.id, target.id);
+                  setSaid(`Everything under "${merging.name}" is now under `
+                    + `"${target.name}", and "${merging.name}" is gone.`);
+                });
+              }}
+            />
+          )}
+
           {open ? (
             <>
               <button type="button" onClick={() => setOpenId(null)}
@@ -111,10 +159,11 @@ export default function CategoryManager({ categories, kind: initialKind = 'expen
                         text-ink-muted hover:text-ink transition-colors">
                 ← All categories
               </button>
-              <Row cat={open} busy={busy} run={run} />
+              <Row cat={open} busy={busy} run={run} onMerge={setMerging} />
               <div data-testid="category-children" className="space-y-1">
                 {kidsOf(open.id).map((c) => (
-                  <Row key={c.id} cat={c} busy={busy} run={run} nested />
+                  <Row key={c.id} cat={c} busy={busy} run={run} nested
+                       onMerge={setMerging} />
                 ))}
               </div>
               <AddRow kind={kind} parentId={open.id} busy={busy} run={run}
@@ -126,6 +175,7 @@ export default function CategoryManager({ categories, kind: initialKind = 'expen
                 {parents.map((c) => (
                   <Row key={c.id} cat={c} busy={busy} run={run}
                        childCount={kidsOf(c.id).length}
+                       onMerge={setMerging}
                        onOpen={() => setOpenId(c.id)} />
                 ))}
               </div>
@@ -143,8 +193,10 @@ export default function CategoryManager({ categories, kind: initialKind = 'expen
           )}
 
           <p className="pt-2 text-[10px] text-ink-faint border-t border-white/[0.04]">
-            Removing a category only takes it out of the picker. Everything you
-            already recorded keeps its name, for ever.
+            Removing one you have used takes it out of the picker and no
+            further — everything you already recorded keeps its name, for ever.
+            One you never used is deleted outright. To be rid of a used one,
+            merge it into another.
           </p>
         </div>
       </div>
@@ -152,7 +204,37 @@ export default function CategoryManager({ categories, kind: initialKind = 'expen
   );
 }
 
-function Row({ cat, busy, run, nested, childCount = 0, onOpen }) {
+/** Which category this one's records should be folded into. */
+function MergePicker({ source, choices, busy, onPick, onCancel }) {
+  return (
+    <div data-testid="category-merge-picker"
+         className="rounded-tile bg-bat-raised ring-1 ring-bat-line-strong p-3 space-y-2">
+      <p className="text-[11px] text-ink">
+        Move everything under <b>{source.name}</b> into — and then {source.name} is gone.
+      </p>
+      {choices.length === 0 ? (
+        <p className="text-[10px] text-ink-faint">
+          There is nothing to merge it into yet.
+        </p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {choices.map((c) => (
+            <button key={c.id} type="button" disabled={busy}
+                    data-testid={`merge-into-${c.id}`}
+                    onClick={() => onPick(c)}
+                    className="rounded-chip bg-bat-surface ring-1 ring-bat-line px-2.5 py-1
+                      text-[11px] text-ink hover:ring-bat-line-strong transition-all">
+              {c.icon || ''} {c.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <Button tone="ghost" size="sm" onClick={onCancel}>Cancel</Button>
+    </div>
+  );
+}
+
+function Row({ cat, busy, run, nested, childCount = 0, onOpen, onMerge }) {
   const [name, setName] = useState(cat.name);
   const [picking, setPicking] = useState(false);
   const dirty = name.trim() && name !== cat.name;
@@ -186,6 +268,14 @@ function Row({ cat, busy, run, nested, childCount = 0, onOpen }) {
                   aria-label={`Open ${cat.name}`}
                   className="shrink-0 text-ink-faint hover:text-ink transition-colors">
             <ChevronRight size={14} />
+          </button>
+        )}
+        {onMerge && (
+          <button type="button" disabled={busy} onClick={() => onMerge(cat)}
+                  aria-label={`Merge ${cat.name} into another category`}
+                  data-testid={`category-merge-${cat.id}`}
+                  className="shrink-0 text-ink-faint hover:text-ink transition-colors">
+            <Merge size={13} />
           </button>
         )}
         <button type="button" disabled={busy}

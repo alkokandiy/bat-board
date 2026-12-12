@@ -59,8 +59,49 @@ class TransactionCreate(BaseModel):
     category_id: Optional[int] = None
     note: Optional[str] = None
     description: Optional[str] = None
+    tag: Optional[str] = None
     rate_to_main: Optional[float] = None
     fee_minor: Optional[int] = None
+
+
+class TransactionUpdate(BaseModel):
+    """A correction. Every field optional, and an explicit null is meaningful
+    for most of them — clearing a category, a note, a fee, or the far side of
+    a record that is ceasing to be a transfer. The router therefore sends on
+    only the fields actually set, and the service tells "not sent" from
+    "sent as null" by a sentinel rather than by None.
+    """
+
+    kind: Optional[str] = None
+    amount_minor: Optional[int] = None
+    occurred_on: Optional[date] = None
+    from_account_id: Optional[int] = None
+    to_account_id: Optional[int] = None
+    category_id: Optional[int] = None
+    note: Optional[str] = None
+    description: Optional[str] = None
+    tag: Optional[str] = None
+    fee_minor: Optional[int] = None
+
+
+class CategoryMerge(BaseModel):
+    """Which category this one's records should be moved into."""
+
+    into_id: int
+
+
+class CategoryRemoved(BaseModel):
+    """What actually happened, in a word the interface can show.
+
+    "Delete" used to be one button that quietly meant archive. A category
+    with records is put away so every record keeps reading its name; an
+    unused one is genuinely deleted. The caller is told which, rather than
+    being left to guess what the word meant this time.
+    """
+
+    outcome: str          # archived | deleted
+    transactions: int
+    name: str
 
 
 class TransactionResponse(BaseModel):
@@ -78,6 +119,7 @@ class TransactionResponse(BaseModel):
     category_id: Optional[int]
     note: Optional[str]
     description: Optional[str]
+    tag: Optional[str] = None
     created_at: datetime
     # Resolved names, so the list does not need a second round trip to render.
     from_account_name: Optional[str] = None

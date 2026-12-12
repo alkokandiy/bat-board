@@ -38,7 +38,7 @@ document you had open. Its content is at the end of this file under
 | 24 | Quantified habit goals | open |
 | 25 | A habit detail panel | done (2026-11-20) |
 | 26 | The ledger | done (2026-11-20) |
-| 27 | Alfred can log it, and what he is allowed to say | open |
+| 27 | Alfred can log it, and what he is allowed to say | done (2026-12-06) |
 | 28 | Bringing the history in, and getting it out | done (2026-11-29) |
 | 29 | Budgets, and the month that starts on payday | open |
 | 30 | The predictable half, posted for you | open |
@@ -52,12 +52,12 @@ document you had open. Its content is at the end of this file under
 | 38 | What Alfred cannot operate yet | open |
 | 39 | The app has a face | open |
 | 40a | Categories you can shape | done (2026-12-04) |
-| 40 | Everything recorded can be corrected | open — the records themselves |
+| 40 | Everything recorded can be corrected | ✅ done 2026-12-12 |
 | 41 | It feels like an app on the phone | open |
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**22 done, 15 open, 8 dropped.**
+**24 done, 13 open, 8 dropped.**
 
 ---
 
@@ -710,7 +710,12 @@ list. Deliberately plain; the reports come later.
 **Done when** a person can record their real month and the balances match their
 real accounts, and a cross-user isolation test exists for every finance table.
 
-## 27 — Alfred can log it, and what he is allowed to say
+## 27 — Alfred can log it, and what he is allowed to say ✅ done 2026-12-06
+
+Marked done on 2026-12-12, having shipped with the tools themselves: the
+owner logged a day's spending in Telegram without opening the app, which
+is this phase's own "done when", and the boundary went out in the prompt
+beside them. The row in the table had simply never been moved.
 
 The phase that decides whether the ledger gets used. A finance tracker dies of
 entry friction, and this project's advantage over Money Manager's three taps is
@@ -1029,7 +1034,7 @@ Two rules are load-bearing in the backend, both the owner's:
 Verified by 28 backend tests (10/10 mutations caught) and 29 frontend
 (12/12 mutations).
 
-## 40 — Everything recorded can be corrected
+## 40 — Everything recorded can be corrected ✅ done 2026-12-12
 
 416 transactions were imported and **not one of them can be changed**. Nor can
 a category be renamed, given a different icon, or merged with another. The
@@ -1094,6 +1099,37 @@ it. Additive migration, nullable, and the importer starts carrying it.
 **Done when** a transaction can be corrected in every field, a category
 renamed and merged, and a re-import of the same file leaves every correction
 standing.
+
+### What shipped, 2026-12-12
+
+All of it, plus one thing that was not in the plan.
+
+Every field of a record is editable from a pencil on its row, through the
+same form that creates one — a separate edit screen is how the two drift
+until one allows a shape the other refuses. The edit goes through
+`resolve_posting`, so turning an expense into a transfer rearranges the row
+as a whole rather than field by field, and the currency is re-derived from
+the account the money ends up in. `import_key` is left alone, so a
+re-import of the same file skips the corrected row instead of restoring the
+file's version.
+
+Categories gained **merge** and a removal that says which of the two things
+it did. "In use" asks about the whole branch: a parent with nothing filed
+directly under it but a year of it under its children is archived, not
+deleted. Alfred got `update_transaction` — a correction rather than a
+delete-and-relog, which would take the receipt photo with it.
+
+The tag column arrived with migration 039, additive and reversible, and the
+importer carries it now.
+
+**Not in the plan, found on the way.** The guess-and-arm interlock that
+stops Alfred acting on the wrong record compares titles fuzzily, and a money
+record has no title — its label is mostly boilerplate. "expense of 6000.00
+UZS — Bus" scored 0.67 against "income of 78000.00 UZS — Parents", clearing
+the 0.6 bar. The guard would have waved through a correction, or a delete,
+aimed at the wrong row. `titles_match` now treats differing numbers as
+differing items, which reads just as true of a title: "Chapter 3" is not
+"Chapter 8".
 
 ---
 

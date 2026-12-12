@@ -345,3 +345,113 @@ def test_a_month_that_starts_on_payday_is_the_one_today_falls_in():
         assert (start, end) == (date(2026, 11, 25), date(2026, 12, 24))
     finally:
         db.close()
+
+
+# --- correcting a record, phase 40 ------------------------------------------
+
+
+def test_alfred_corrects_a_record_instead_of_deleting_and_relogging():
+    """A delete takes the receipt photo with it, loses the import key — so the
+    next import of the same file restores the old version — and changes the
+    id the person just referred to. The correction has to happen in place."""
+    uid = _mk_user()
+    db = SessionLocal()
+    try:
+        user = db.get(models.BatAccount, uid)
+        finance_service.create_account(db, user, "Cash", "cash", "UZS")
+        _tree(db, uid)
+        logged = _tool(db, uid, "log_expense", amount="6000",
+                       from_account="Cash", category="Food")
+        txn_id = logged["transaction"]["id"]
+
+        out = _tool(db, uid, "update_transaction", transaction_id=txn_id,
+                    amount="8000", category="Clothes")
+        assert out["transaction"]["id"] == txn_id, "the same row, not a new one"
+        assert out["transaction"]["said"] == "8 000,00 UZS"
+        assert out["transaction"]["category"] == "Shopping > Clothes"
+        assert "8 000,00 UZS" in out["summary"]
+    finally:
+        db.close()
+
+
+def test_what_he_does_not_send_he_does_not_touch():
+    uid = _mk_user()
+    db = SessionLocal()
+    try:
+        user = db.get(models.BatAccount, uid)
+        finance_service.create_account(db, user, "Cash", "cash", "UZS")
+        _tree(db, uid)
+        logged = _tool(db, uid, "log_expense", amount="6000", from_account="Cash",
+                       category="Lunch", note="canteen")
+        out = _tool(db, uid, "update_transaction",
+                    transaction_id=logged["transaction"]["id"], amount="8000")
+        assert out["transaction"]["note"] == "canteen"
+        assert out["transaction"]["category"] == "Food > Lunch"
+    finally:
+        db.close()
+
+
+def test_he_can_clear_a_category_he_got_wrong():
+    """An empty string clears it. Leaving it out leaves it alone — and the
+    two have to be told apart, or he could never undo his own misfile."""
+    uid = _mk_user()
+    db = SessionLocal()
+    try:
+        user = db.get(models.BatAccount, uid)
+        finance_service.create_account(db, user, "Cash", "cash", "UZS")
+        _tree(db, uid)
+        logged = _tool(db, uid, "log_expense", amount="6000", from_account="Cash",
+                       category="Food")
+        out = _tool(db, uid, "update_transaction",
+                    transaction_id=logged["transaction"]["id"], category="")
+        assert out["transaction"]["category"] is None
+    finally:
+        db.close()
+
+
+def test_he_cannot_correct_a_record_that_is_not_theirs():
+    mine = _mk_user()
+    theirs = _mk_user()
+    db = SessionLocal()
+    try:
+        other = db.get(models.BatAccount, theirs)
+        finance_service.create_account(db, other, "Vault", "cash", "UZS")
+        logged = _tool(db, theirs, "log_expense", amount="6000", from_account="Vault")
+        out = _tool(db, mine, "update_transaction",
+                    transaction_id=logged["transaction"]["id"], amount="1")
+        assert "error" in out
+    finally:
+        db.close()
+
+
+def test_correcting_is_not_behind_the_confirmation_gate():
+    """A correction is the opposite of a destructive act, and gating it would
+    put back exactly the friction this phase removes. It is still targeted:
+    it names the one record it means."""
+    assert "update_transaction" not in alfred_tools.DESTRUCTIVE_TOOL_NAMES
+    assert "update_transaction" in alfred_tools.TARGETED_TOOL_NAMES
+
+
+def test_a_correction_aimed_at_the_wrong_record_is_refused():
+    """Rewriting the wrong record is quieter than deleting it and just as
+    wrong. The same interlock that guards deletes guards this: he has to say
+    what he believes he is correcting, and it is checked."""
+    from services import alfred_agent
+
+    uid = _mk_user()
+    db = SessionLocal()
+    try:
+        user = db.get(models.BatAccount, uid)
+        finance_service.create_account(db, user, "Cash", "cash", "UZS")
+        logged = _tool(db, uid, "log_expense", amount="6000",
+                       from_account="Cash", note="Bus")
+        args = {"transaction_id": logged["transaction"]["id"],
+                "expected_title": "income of 78000.00 UZS — Parents",
+                "amount": "8000"}
+        refused = alfred_agent.wrong_target(db, user, "update_transaction", args)
+        assert refused is not None and "WRONG TARGET" in refused["error"]
+
+        args["expected_title"] = "expense of 6000.00 UZS — Bus"
+        assert alfred_agent.wrong_target(db, user, "update_transaction", args) is None
+    finally:
+        db.close()

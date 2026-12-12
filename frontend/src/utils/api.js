@@ -436,7 +436,14 @@ export const api = {
   previewImport: (file) => uploadFinance('/finance/import/preview', file),
   runImport: (file) => uploadFinance('/finance/import', file),
   exportLedgerUrl: () => `${API_BASE_URL}/finance/export.csv`,
+  // A correction, not a retype: only the fields that change are sent, so a
+  // delete-and-relog — which would take the receipt photo with it and lose
+  // the row's import key — is never the way to fix a typo.
+  updateTransaction: (id, data) => request(`/finance/transactions/${id}`,
+    { method: 'PATCH', body: data }),
   deleteTransaction: (id) => request(`/finance/transactions/${id}`, { method: 'DELETE' }),
+  mergeCategory: (id, intoId) => request(`/finance/categories/${id}/merge`,
+    { method: 'POST', body: { into_id: intoId } }),
 
   // Admin (gated server-side by ADMIN_USERNAMES; getAdminMe returns is_admin:false
   // for everyone else, so the UI stays hidden rather than erroring)

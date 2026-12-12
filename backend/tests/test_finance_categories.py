@@ -151,15 +151,37 @@ class TestMoving:
 
 
 class TestPuttingOneAway:
-    def test_delete_archives_rather_than_removing(self, client, auth_headers):
+    def test_an_unused_one_is_genuinely_deleted(self, client, auth_headers):
+        """A typo nobody ever filed anything under should not clutter the
+        list until the end of time. Nothing points at it, so nothing loses a
+        name when it goes."""
         h = auth_headers("cat_del")
         cat = _cat(client, h, "Eram")
-        assert client.delete(f"/api/finance/categories/{cat['id']}",
-                             headers=h).status_code == 204
-        # Gone from the picker...
+        r = client.delete(f"/api/finance/categories/{cat['id']}", headers=h)
+        assert r.status_code == 200
+        assert r.json()["outcome"] == "deleted"
+
         names = [c["name"] for c in
                  client.get("/api/finance/categories", headers=h).json()]
         assert "Eram" not in names
+        # Really gone, not hidden: it cannot be brought back.
+        assert client.patch(f"/api/finance/categories/{cat['id']}", headers=h,
+                            json={"archived": False}).status_code == 400
+
+    def test_one_in_use_is_put_away_and_says_so(self, client, auth_headers):
+        """The other half of the same button. One word that quietly means two
+        things is how somebody ends up believing a category with a year of
+        spending under it has been removed."""
+        h = auth_headers("cat_del_used")
+        acc = _account(client, h)
+        cat = _cat(client, h, "Eram")
+        _spend(client, h, acc["id"], cat["id"])
+
+        r = client.delete(f"/api/finance/categories/{cat['id']}", headers=h)
+        assert r.status_code == 200
+        assert r.json() == {"outcome": "archived", "transactions": 1, "name": "Eram"}
+        assert "Eram" not in [c["name"] for c in
+                              client.get("/api/finance/categories", headers=h).json()]
 
     def test_a_record_keeps_the_name_after_the_category_is_deleted(self, client, auth_headers):
         """The owner's rule, stated plainly: records hold their category name
@@ -199,7 +221,11 @@ class TestPuttingOneAway:
 
     def test_one_can_be_brought_back(self, client, auth_headers):
         h = auth_headers("cat_unarchive")
+        acc = _account(client, h)
         cat = _cat(client, h, "Food")
+        # In use, so putting it away archives rather than deletes — which is
+        # the only case where bringing it back means anything.
+        _spend(client, h, acc["id"], cat["id"])
         client.delete(f"/api/finance/categories/{cat['id']}", headers=h)
         r = client.patch(f"/api/finance/categories/{cat['id']}", headers=h,
                          json={"archived": False})

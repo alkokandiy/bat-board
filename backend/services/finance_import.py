@@ -46,6 +46,9 @@ _ACCOUNT = "Accounts"
 _CATEGORY = "Category"
 _SUBCATEGORY = "Subcategory"
 _NOTE = "Note"
+# Carried through rather than dropped: it was the one field of the old
+# record this importer still lost, which made a re-import lossy.
+_TAG = "Tag"
 _KIND = "Income/Expense"
 _AMOUNT = "Amount"
 _CURRENCY = "Currency"
@@ -401,7 +404,8 @@ def run(db: Session, user: models.BatAccount, blob: bytes,
                 txn = finance_service.create_transaction(
                     db, user, "transfer", amount, when.date(),
                     from_account=src_id, to_account=account_for(other, code),
-                    note=(row.get(_NOTE) or None))
+                    note=(row.get(_NOTE) or None),
+                    tag=(row.get(_TAG) or None))
             else:
                 category_id = category_for(
                     kind, (row.get(_CATEGORY) or "").strip(),
@@ -412,7 +416,8 @@ def run(db: Session, user: models.BatAccount, blob: bytes,
                     to_account=src_id if kind == "income" else None,
                     category=category_id,
                     note=(row.get(_NOTE) or None),
-                    description=(row.get("Description") or None))
+                    description=(row.get("Description") or None),
+                    tag=(row.get(_TAG) or None))
         except ValueError as exc:
             summary["failed"] += 1
             summary["problems"].append(f"row {number}: {exc}")
