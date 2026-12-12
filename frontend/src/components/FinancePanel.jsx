@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Camera, ChevronLeft, ChevronRight, FileUp, Paperclip, Plus, Tags,
-         Trash2, X } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, FileUp, Paperclip, Pencil, Plus,
+         Tags, Trash2, X } from 'lucide-react';
 import { api } from '../utils/api';
 import { Button, EmptyState, IconButton, Panel } from './ui';
 import TransactionForm from './TransactionForm';
@@ -63,6 +63,7 @@ export default function FinancePanel({ onRefreshAccount }) {
   const [managing, setManaging] = useState(false);
   const [pickedDay, setPickedDay] = useState(null);
   const [receiptsFor, setReceiptsFor] = useState(null);
+  const [editing, setEditing] = useState(null);
 
   const [settings, setSettings] = useState(null);
   const [accounts, setAccounts] = useState([]);
@@ -218,7 +219,7 @@ export default function FinancePanel({ onRefreshAccount }) {
 
           {view === 'daily' && (
             <DailyView rows={transactions} currency={currency} onDelete={handleDelete}
-                       onReceipts={setReceiptsFor} />
+                       onEdit={setEditing} onReceipts={setReceiptsFor} />
           )}
           {view === 'calendar' && (
             <CalendarView rows={transactions} year={year} monthIndex={monthIndex}
@@ -242,6 +243,26 @@ export default function FinancePanel({ onRefreshAccount }) {
           onImported={() => { load(); onRefreshAccount?.(); }}
           onClose={() => setImporting(false)}
         />
+      )}
+
+      {editing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4
+             bg-black/70 backdrop-blur-md" onClick={() => setEditing(null)}>
+          <div role="dialog" aria-modal="true" aria-label="Correct this record"
+               data-testid="finance-edit-dialog"
+               className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-card
+                 bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line-strong
+                 shadow-lift animate-rise-in p-4"
+               onClick={(e) => e.stopPropagation()}>
+            <TransactionForm
+              accounts={accounts}
+              categories={categories}
+              existing={editing}
+              onSaved={() => { setEditing(null); handleSaved(); }}
+              onCancel={() => setEditing(null)}
+            />
+          </div>
+        </div>
       )}
 
       {receiptsFor && (
@@ -270,6 +291,7 @@ export default function FinancePanel({ onRefreshAccount }) {
           categories={categories}
           onSaved={async () => { await load(); onRefreshAccount?.(); }}
           onDelete={handleDelete}
+          onEdit={setEditing}
           onReceipts={setReceiptsFor}
           onClose={() => setPickedDay(null)}
         />
@@ -288,7 +310,7 @@ export default function FinancePanel({ onRefreshAccount }) {
  * the kind of small insult that stops people using a thing.
  */
 function DayDialog({ date, rows, currency, accounts, categories,
-                    onSaved, onDelete, onReceipts, onClose }) {
+                    onSaved, onDelete, onEdit, onReceipts, onClose }) {
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
@@ -363,7 +385,7 @@ function DayDialog({ date, rows, currency, accounts, categories,
             <div data-testid="finance-day-rows">
               {rows.map((row) => (
                 <Row key={row.id} row={row} currency={currency} onDelete={onDelete}
-                 onReceipts={onReceipts} />
+                 onEdit={onEdit} onReceipts={onReceipts} />
               ))}
             </div>
           )}
@@ -392,7 +414,7 @@ function Figure({ label, value, currency, tone }) {
 }
 
 /** The record, grouped by the day it happened on. */
-function DailyView({ rows, currency, onDelete, onReceipts }) {
+function DailyView({ rows, currency, onDelete, onEdit, onReceipts }) {
   const days = useMemo(() => {
     const byDay = new Map();
     for (const row of rows) {
@@ -430,7 +452,7 @@ function DailyView({ rows, currency, onDelete, onReceipts }) {
             </div>
 
             {items.map((row) => <Row key={row.id} row={row} currency={currency} onDelete={onDelete}
-                 onReceipts={onReceipts} />)}
+                 onEdit={onEdit} onReceipts={onReceipts} />)}
           </div>
         );
       })}
@@ -438,7 +460,7 @@ function DailyView({ rows, currency, onDelete, onReceipts }) {
   );
 }
 
-function Row({ row, currency, onDelete, onReceipts }) {
+function Row({ row, currency, onDelete, onEdit, onReceipts }) {
   const transfer = row.kind === 'transfer';
   const count = row.attachment_count || 0;
   const amountColour = transfer ? 'text-ink-muted'
@@ -470,6 +492,20 @@ function Row({ row, currency, onDelete, onReceipts }) {
       <div className={`shrink-0 font-mono text-sm tabular-nums ${amountColour}`}>
         {formatMinor(row.amount_minor, row.currency || currency)}
       </div>
+
+      {/* A correction, not a retype. Deleting the row and typing it again
+          takes the receipt photo with it and loses the import key, so the
+          next import of the same file puts the old version back. */}
+      <button
+        type="button"
+        onClick={() => onEdit?.(row)}
+        aria-label={`Correct ${row.note || 'this record'}`}
+        data-testid={`finance-edit-${row.id}`}
+        className="shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100
+          text-ink-faint hover:text-ink transition-opacity"
+      >
+        <Pencil size={13} />
+      </button>
 
       <button
         type="button"

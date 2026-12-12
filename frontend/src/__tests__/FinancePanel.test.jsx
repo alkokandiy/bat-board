@@ -12,6 +12,7 @@ vi.mock('../utils/api', () => ({
     getFinanceCategories: vi.fn(),
     getLedger: vi.fn(),
     createTransaction: vi.fn(),
+    updateTransaction: vi.fn(),
     deleteTransaction: vi.fn(),
     getFinanceReport: vi.fn(),
     getAttachments: vi.fn(),
@@ -602,5 +603,67 @@ describe('receipts on a row', () => {
     fireEvent.click(await screen.findByTestId('finance-receipts-4'));
     expect(await screen.findByTestId('receipts-dialog')).toBeTruthy();
     await waitFor(() => expect(api.getAttachments).toHaveBeenCalledWith(4));
+  });
+});
+
+
+describe('correcting a record that is already there', () => {
+  /**
+   * The one from the screenshots: a hat and a scarf, logged as clothes, filed
+   * under Food, with nothing that could move it. Deleting and retyping is not
+   * a fix — it throws away the receipt photo hanging off the row and loses
+   * the import key, so the next import of the same file restores the old
+   * version.
+   */
+  const openEditor = async (over = {}) => {
+    api.getLedger.mockResolvedValue(ledger([txn(over)]));
+    api.updateTransaction.mockResolvedValue({});
+    render(<FinancePanel />);
+    fireEvent.click(await screen.findByTestId('finance-edit-1'));
+    return screen.findByTestId('finance-edit-dialog');
+  };
+
+  it('opens the record with its own values already in the fields', async () => {
+    await openEditor();
+    expect(screen.getByLabelText('Amount').value).toBe('6\u202f000,00');
+    expect(screen.getByLabelText('Date').value).toBe('2026-11-18');
+    expect(screen.getByLabelText('Note').value).toBe('Orbit');
+    // The kind it already is, not the form's default.
+    expect(screen.getByRole('button', { name: 'Expense' })
+      .getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('patches the row rather than creating a second one', async () => {
+    await openEditor();
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '8000' } });
+    fireEvent.click(screen.getByRole('button', { name: /save the correction/i }));
+
+    await waitFor(() => expect(api.updateTransaction).toHaveBeenCalled());
+    const [id, body] = api.updateTransaction.mock.calls[0];
+    expect(id).toBe(1);
+    expect(body.amount_minor).toBe(800000);
+    expect(api.createTransaction).not.toHaveBeenCalled();
+  });
+
+  it('sends an explicit null so a category can actually be cleared', async () => {
+    // "Not sent" and "sent as empty" have to be different, or a misfile
+    // could never be undone — only moved somewhere else.
+    await openEditor({ category_id: null, category_name: null });
+    fireEvent.click(screen.getByRole('button', { name: /save the correction/i }));
+    await waitFor(() => expect(api.updateTransaction).toHaveBeenCalled());
+    expect(api.updateTransaction.mock.calls[0][1].category_id).toBeNull();
+  });
+
+  it('carries a tag, which the importer used to throw away', async () => {
+    await openEditor({ tag: 'work' });
+    expect(screen.getByLabelText('Tag').value).toBe('work');
+  });
+
+  it('closes without saving when the correction is abandoned', async () => {
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByTestId('finance-edit-dialog')).toBeNull());
+    expect(api.updateTransaction).not.toHaveBeenCalled();
   });
 });

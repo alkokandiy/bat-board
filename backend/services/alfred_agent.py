@@ -7,6 +7,7 @@ returned string via send_telegram_message.
 import asyncio
 import json
 import random
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import List, Optional, Tuple
@@ -913,6 +914,19 @@ def titles_match(expected: str, actual: str) -> bool:
         return True          # nothing to check against; the gate still asks
     if exp == act or exp in act or act in exp:
         return True
+
+    # Different numbers mean a different item, whatever the words around them
+    # score. A money record has no title of its own, so its label is mostly
+    # boilerplate — "expense of 6000.00 UZS — Bus" against "income of
+    # 78000.00 UZS — Parents" shares enough filler to pass the ratio at 0.67,
+    # and the whole guard would have waved through a correction aimed at the
+    # wrong row. It reads just as true of a title: "Chapter 3" is not
+    # "Chapter 8".
+    exp_numbers = re.findall(r"\d+", exp)
+    act_numbers = re.findall(r"\d+", act)
+    if exp_numbers and act_numbers and exp_numbers != act_numbers:
+        return False
+
     return difflib.SequenceMatcher(None, exp, act).ratio() >= TITLE_MATCH_RATIO
 
 

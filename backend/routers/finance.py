@@ -19,11 +19,12 @@ from sqlalchemy.orm import Session
 import models
 from dependencies import get_current_active_user, get_db, limiter
 from schemas.finance import (AccountCreate, AccountResponse, CategoryCreate,
-                             CategoryReport, CategoryResponse, CategoryUpdate,
+                             CategoryMerge, CategoryRemoved, CategoryReport,
+                             CategoryResponse, CategoryUpdate,
                              FinanceReport,
                              FinanceSettings, FinanceSettingsUpdate,
                              LedgerResponse, PeriodTotals, TransactionCreate,
-                             TransactionResponse)
+                             TransactionResponse, TransactionUpdate)
 from services import (attachment_service, finance_defaults, finance_import,
                       finance_service)
 
@@ -54,7 +55,7 @@ def _txn_response(db: Session, user: models.BatAccount,
         rate_to_main=txn.rate_to_main, fee_minor=txn.fee_minor,
         from_account_id=txn.from_account_id, to_account_id=txn.to_account_id,
         category_id=txn.category_id, note=txn.note, description=txn.description,
-        created_at=txn.created_at,
+        tag=txn.tag, created_at=txn.created_at,
         from_account_name=src.name if src else None,
         to_account_name=dst.name if dst else None,
         category_name=cat.name if cat else None,
@@ -185,16 +186,44 @@ def update_category(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@router.delete("/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/categories/{category_id}", response_model=CategoryRemoved)
 def delete_category(
     category_id: int,
     db: Session = Depends(get_db),
     current_user: models.BatAccount = Depends(get_current_active_user),
 ):
-    """Puts it away rather than removing it, so every record filed under it
-    keeps reading its name for ever."""
-    if not finance_service.archive_category(db, current_user, category_id):
-        raise HTTPException(status_code=404, detail="No such category")
+    """Deletes it if nothing used it; puts it away if something did.
+
+    It returns WHICH, because one button that quietly means two things is
+    how somebody ends up believing a category with a year of spending under
+    it has been removed.
+    """
+    try:
+        return finance_service.remove_category(db, current_user, category_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/categories/{category_id}/merge", response_model=CategoryResponse)
+@limiter.limit("30/minute")
+def merge_category(
+    request: Request,
+    category_id: int,
+    payload: CategoryMerge,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Move every record into another category, then delete the empty one.
+
+    The real data needs this: the import arrived with `Other` in both trees
+    and an `Unknown` besides, and archiving them only hides the mess.
+    """
+    try:
+        finance_service.merge_categories(db, current_user, category_id,
+                                         payload.into_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return finance_service.get_category(db, current_user, payload.into_id)
 
 
 @router.post("/categories/defaults", response_model=List[CategoryResponse])
@@ -274,7 +303,39 @@ def create_transaction(
         txn = finance_service.create_transaction(
             db, current_user, payload.kind, payload.amount_minor, payload.occurred_on,
             payload.from_account_id, payload.to_account_id, payload.category_id,
-            payload.note, payload.description, payload.rate_to_main, payload.fee_minor)
+            payload.note, payload.description, payload.rate_to_main,
+            payload.fee_minor, payload.tag)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return _txn_response(db, current_user, txn)
+
+
+@router.patch("/transactions/{txn_id}", response_model=TransactionResponse)
+@limiter.limit("120/minute")
+def update_transaction(
+    request: Request,
+    txn_id: int,
+    payload: TransactionUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Correct any field of a record — imported or typed, no second class.
+
+    Only the fields actually sent are passed on. An explicit null is a real
+    instruction here (clear the category, drop the note), which is why this
+    cannot read the payload with `.get()` and defaults.
+    """
+    sent = payload.model_dump(exclude_unset=True)
+    pick = lambda key: sent[key] if key in sent else ...
+    try:
+        txn = finance_service.update_transaction(
+            db, current_user, txn_id,
+            kind=pick("kind"), amount_minor=pick("amount_minor"),
+            occurred_on=pick("occurred_on"),
+            from_account=pick("from_account_id"), to_account=pick("to_account_id"),
+            category=pick("category_id"), note=pick("note"),
+            description=pick("description"), tag=pick("tag"),
+            fee_minor=pick("fee_minor"))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return _txn_response(db, current_user, txn)

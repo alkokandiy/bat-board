@@ -9,6 +9,7 @@ vi.mock('../utils/api', () => ({
     createFinanceCategory: vi.fn(),
     updateFinanceCategory: vi.fn(),
     deleteFinanceCategory: vi.fn(),
+    mergeCategory: vi.fn(),
     plantDefaultCategories: vi.fn(),
   },
 }));
@@ -32,6 +33,7 @@ beforeEach(() => {
   api.createFinanceCategory.mockResolvedValue({});
   api.updateFinanceCategory.mockResolvedValue({});
   api.deleteFinanceCategory.mockResolvedValue({});
+  api.mergeCategory.mockResolvedValue({});
   api.plantDefaultCategories.mockResolvedValue([]);
 });
 
@@ -166,5 +168,89 @@ describe('an empty tree', () => {
   it('does not offer it to someone who already has categories', async () => {
     open();
     expect(screen.queryByTestId('plant-defaults')).toBeNull();
+  });
+});
+
+
+describe('removing one says which of the two things it did', () => {
+  /**
+   * "Delete" used to be one button that quietly meant archive. That is right
+   * for a category with records — the row has to survive so every past
+   * record keeps reading its name — and wrong for a typo nobody ever used.
+   * One word meaning two things is how somebody ends up believing a year of
+   * history is gone.
+   */
+  it('says it was put away, and why, when records point at it', async () => {
+    api.deleteFinanceCategory.mockResolvedValue(
+      { outcome: 'archived', transactions: 416, name: 'Food' });
+    open();
+    fireEvent.click(screen.getByLabelText('Remove Food'));
+    const said = await screen.findByTestId('category-outcome');
+    expect(said.textContent).toMatch(/416 records/);
+    expect(said.textContent).toMatch(/put away rather than deleted/);
+    expect(said.textContent).toMatch(/keep reading its name/);
+  });
+
+  it('says it was deleted when nothing was filed under it', async () => {
+    api.deleteFinanceCategory.mockResolvedValue(
+      { outcome: 'deleted', transactions: 0, name: 'Transport' });
+    open();
+    fireEvent.click(screen.getByLabelText('Remove Transport'));
+    const said = await screen.findByTestId('category-outcome');
+    expect(said.textContent).toMatch(/was deleted/);
+    expect(said.textContent).toMatch(/Nothing was filed under it/);
+  });
+});
+
+describe('merging, which is how a used one is actually got rid of', () => {
+  it('moves everything into the category that is picked', async () => {
+    // The import arrived with Other in both trees and an Unknown besides.
+    // Archiving only hides that; the records still read three words for the
+    // same nothing.
+    open();
+    fireEvent.click(screen.getByTestId('category-merge-1'));
+    fireEvent.click(await screen.findByTestId('merge-into-4'));
+    await waitFor(() => expect(api.mergeCategory).toHaveBeenCalledWith(1, 4));
+  });
+
+  it('says what happened, in the names of the two categories', async () => {
+    open();
+    fireEvent.click(screen.getByTestId('category-merge-1'));
+    fireEvent.click(await screen.findByTestId('merge-into-4'));
+    const said = await screen.findByTestId('category-outcome');
+    expect(said.textContent).toMatch(/under "Food" is now under "Transport"/);
+  });
+
+  it('never offers to merge a category into itself', async () => {
+    open();
+    fireEvent.click(screen.getByTestId('category-merge-1'));
+    await screen.findByTestId('category-merge-picker');
+    expect(screen.queryByTestId('merge-into-1')).toBeNull();
+  });
+
+  it('will not fold a parent with children under a subcategory', async () => {
+    // One level deep: the children would land at a second level.
+    open();
+    fireEvent.click(screen.getByTestId('category-merge-1'));   // Food has Lunch
+    await screen.findByTestId('category-merge-picker');
+    expect(screen.queryByTestId('merge-into-2')).toBeNull();
+    expect(screen.getByTestId('merge-into-4')).toBeTruthy();
+  });
+
+  it('keeps the two trees apart', async () => {
+    open();
+    fireEvent.click(screen.getByTestId('category-merge-4'));
+    await screen.findByTestId('category-merge-picker');
+    // Salary is income; this list is spending.
+    expect(screen.queryByTestId('merge-into-9')).toBeNull();
+  });
+
+  it('can be backed out of without touching anything', async () => {
+    open();
+    fireEvent.click(screen.getByTestId('category-merge-1'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByTestId('category-merge-picker')).toBeNull());
+    expect(api.mergeCategory).not.toHaveBeenCalled();
   });
 });

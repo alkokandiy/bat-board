@@ -21,18 +21,32 @@ const KINDS = [
   { value: 'transfer', label: 'Transfer' },
 ];
 
+/**
+ * `existing` turns this into a correction rather than a new record.
+ *
+ * The same form on purpose. A separate edit screen is how the two drift
+ * apart until one of them allows a shape the other refuses, and the person
+ * correcting a row wants exactly the fields they had when they made it.
+ */
 export default function TransactionForm({ accounts = [], categories = [], defaultDate,
-                                         onSaved, onCancel }) {
-  const [kind, setKind] = useState('expense');
-  const [amount, setAmount] = useState('');
+                                         existing = null, onSaved, onCancel }) {
+  const editing = !!existing;
+  const [kind, setKind] = useState(existing?.kind || 'expense');
+  const [amount, setAmount] = useState(
+    () => (existing ? groupAmount(formatMinor(existing.amount_minor, existing.currency)) : ''));
   // Pre-filled when opened from a calendar day: having just tapped the 14th
   // and then being asked which day you meant is a small insult.
-  const [occurredOn, setOccurredOn] = useState(() => defaultDate || toDateString(new Date()));
-  const [accountId, setAccountId] = useState('');
-  const [toAccountId, setToAccountId] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [note, setNote] = useState('');
-  const [fee, setFee] = useState('');
+  const [occurredOn, setOccurredOn] = useState(
+    () => existing?.occurred_on || defaultDate || toDateString(new Date()));
+  const [accountId, setAccountId] = useState(
+    () => String(existing?.from_account_id || existing?.to_account_id || ''));
+  const [toAccountId, setToAccountId] = useState(
+    () => String(existing?.kind === 'transfer' ? existing.to_account_id || '' : ''));
+  const [categoryId, setCategoryId] = useState(() => String(existing?.category_id || ''));
+  const [note, setNote] = useState(existing?.note || '');
+  const [tag, setTag] = useState(existing?.tag || '');
+  const [fee, setFee] = useState(
+    () => (existing?.fee_minor ? formatMinor(existing.fee_minor, existing.currency) : ''));
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -84,6 +98,7 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
       amount_minor: amountMinor,
       occurred_on: occurredOn,
       note: note.trim() || null,
+      tag: tag.trim() || null,
     };
     if (kind === 'expense') {
       body.from_account_id = Number(accountId) || null;
@@ -98,11 +113,27 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
       if (feeMinor) body.fee_minor = feeMinor;
     }
 
+    if (editing) {
+      // Every field is sent, nulls included, so clearing a category or the
+      // far side of a record that is ceasing to be a transfer actually
+      // clears it. The server tells "sent as null" from "not sent".
+      body.category_id = body.category_id ?? null;
+      body.from_account_id = body.from_account_id ?? null;
+      body.to_account_id = body.to_account_id ?? null;
+      body.fee_minor = body.fee_minor ?? null;
+    }
+
     setSaving(true);
     try {
+      if (editing) {
+        await api.updateTransaction(existing.id, body);
+        onSaved?.();
+        return;
+      }
       await api.createTransaction(body);
       setAmount('');
       setNote('');
+      setTag('');
       setFee('');
       // The date deliberately STAYS, so adding three things to the same
       // day is three amounts rather than three date pickers.
@@ -220,11 +251,21 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
         </Field>
       )}
 
-      <Field label="Note">
-        <input type="text" value={note} aria-label="Note" maxLength={200}
-               onChange={(e) => setNote(e.target.value)}
-               placeholder="Taxi, Orbit, Abed…" className={fieldClass} />
-      </Field>
+      <div className="grid grid-cols-1 sm:grid-cols-[2fr,1fr] gap-3">
+        <Field label="Note">
+          <input type="text" value={note} aria-label="Note" maxLength={200}
+                 onChange={(e) => setNote(e.target.value)}
+                 placeholder="Taxi, Orbit, Abed…" className={fieldClass} />
+        </Field>
+        {/* Not a second category. A tag crosses the tree — "work" spans
+            transport, food and tech — which is exactly what one level of
+            categories cannot express. */}
+        <Field label="Tag">
+          <input type="text" value={tag} aria-label="Tag" maxLength={60}
+                 onChange={(e) => setTag(e.target.value)}
+                 placeholder="work, trip…" className={fieldClass} />
+        </Field>
+      </div>
 
       {error && (
         <div role="alert" className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30 px-3 py-2
@@ -235,7 +276,7 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
 
       <div className="flex gap-2">
         <Button type="submit" tone="primary" size="md" disabled={saving}>
-          {saving ? 'Saving' : 'Save'}
+          {saving ? 'Saving' : editing ? 'Save the correction' : 'Save'}
         </Button>
         {onCancel && <Button tone="ghost" size="md" onClick={onCancel}>Cancel</Button>}
       </div>
