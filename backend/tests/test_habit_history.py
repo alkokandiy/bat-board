@@ -425,7 +425,9 @@ def test_today_is_not_a_miss_while_the_day_is_still_running():
     finally:
         db.close()
 
-    assert _state_on(out, today.isoformat()) == "upcoming"
+    # It was `upcoming` until today was given a state of its own. Still not
+    # a miss, which is what this test is actually about.
+    assert _state_on(out, today.isoformat()) == "today"
 
 
 def test_today_becomes_done_the_moment_it_is_kept():

@@ -329,10 +329,10 @@ describe('today, which is the day most likely to be tapped', () => {
   const month = currentMonth();
   const today = new Date().toISOString().slice(0, 10);
 
-  const open = async (editable) => {
+  const open = async (editable, state = 'today') => {
     api.getHabitHistory.mockResolvedValue({
       ...history(), month,
-      days: buildDays(month, { [today]: 'upcoming' }, editable),
+      days: buildDays(month, { [today]: state }, editable),
     });
     api.checkInHabit.mockResolvedValue({});
     render(<HabitDetailPanel habitId={3} onClose={() => {}} />);
@@ -345,19 +345,39 @@ describe('today, which is the day most likely to be tapped', () => {
     await waitFor(() => expect(api.checkInHabit).toHaveBeenCalledWith(3, today));
   });
 
-  it('is not called "Upcoming" to the person standing in it', async () => {
+  it('is not filed with next Thursday under "Upcoming"', async () => {
     await open({ [today]: true });
     const cell = screen.getByTestId(`habit-day-${today}`);
-    expect(cell.getAttribute('aria-label')).toMatch(/Today, not yet checked in/);
+    expect(cell.getAttribute('aria-label')).toMatch(/Today, still open/);
     expect(cell.getAttribute('aria-label')).not.toMatch(/Upcoming/);
+  });
+
+  it('is a state of its own, not a colour the panel works out', async () => {
+    // It was inferred once, from "ahead of the line but tappable". That
+    // inference is wrong on a Mondays-only habit, where today arrives as
+    // `not_due` — so the panel stopped inferring and the server says it.
+    await open({ [today]: true }, 'not_due');
+    const cell = screen.getByTestId(`habit-day-${today}`);
+    expect(cell.getAttribute('data-state')).toBe('not_due');
+    expect(cell.getAttribute('aria-label')).not.toMatch(/Today, still open/);
+    // Still tappable: doing it on a day it never asked for is still real.
+    expect(cell.disabled).toBe(false);
+  });
+
+  it('is named in the legend, so the colour means something', async () => {
+    await open({ [today]: true });
+    expect(screen.getByText('Today, still open')).toBeTruthy();
   });
 
   it('is marked out from the empty month ahead of it', async () => {
     await open({ [today]: true });
     // It looked identical to every day after it, which is no help to the
     // one person using this: the one standing in it.
+    // Not `focus-visible:ring-signal-self`, which every tappable cell has
+    // and which only shows once you are already on the square. The mark has
+    // to be there before anyone looks for it.
     expect(screen.getByTestId(`habit-day-${today}`).className)
-      .toMatch(/ring-signal-self/);
+      .toMatch(/(^|\s)ring-signal-self/);
   });
 
   it('obeys the server, not the colour, when the day is shut', async () => {

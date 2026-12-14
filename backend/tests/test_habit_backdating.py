@@ -367,18 +367,79 @@ class TestWhatTheMonthViewSaysIsEditable:
         return {d["date"]: d
                 for d in habit_service.history(db, user, habit.id)["days"]}
 
-    def test_today_can_be_tapped_though_it_is_not_yet_a_miss(self):
-        """The 14th of December. Today is `upcoming` — correctly, a day still
-        running is not a failure — and only `done` and `missed` had been
-        tappable, so the one day somebody is most likely to be tapping was
-        the one day they could not."""
+    def test_today_is_its_own_state_and_can_be_tapped(self):
+        """The 14th of December. Today was filed with next Thursday under
+        `upcoming`, which is true of neither: the day is running, not
+        waiting. It is also the likeliest day of the month to be tapped, and
+        only `done` and `missed` had been tappable."""
         uid = _mk_user()
         db = SessionLocal()
         try:
             h = _habit(db, uid)
             today = self._days(db, uid, h)[date.today().isoformat()]
-            assert today["state"] == "upcoming"
+            assert today["state"] == "today"
             assert today["editable"] is True
+        finally:
+            db.close()
+
+    def test_today_once_kept_reads_as_kept_not_as_in_progress(self):
+        """Nothing is in progress about a thing that is done."""
+        uid = _mk_user()
+        db = SessionLocal()
+        try:
+            h = _habit(db, uid)
+            _done(db, h, 0)
+            today = self._days(db, uid, h)[date.today().isoformat()]
+            assert today["state"] == "done"
+        finally:
+            db.close()
+
+    def test_today_on_a_habit_that_does_not_want_it_is_not_in_progress(self):
+        """The edge the whole state turns on. A Mondays-only habit on a
+        Thursday is asking nothing of anybody — calling that "in progress"
+        invents an obligation the person never set. It stays `not_due`, and
+        stays tappable, because keeping it anyway is still real."""
+        uid = _mk_user()
+        db = SessionLocal()
+        try:
+            h = _habit(db, uid)
+            h.frequency = "weekly"
+            # Every weekday except today, so this test does not depend on
+            # which day of the week it is run.
+            h.weekdays = ",".join(str(w) for w in range(7)
+                                  if w != date.today().weekday())
+            h.created_at = datetime.now(timezone.utc) - timedelta(days=40)
+            db.commit()
+            today = self._days(db, uid, h)[date.today().isoformat()]
+            assert today["state"] == "not_due"
+            assert today["editable"] is True
+        finally:
+            db.close()
+
+    def test_today_rested_is_a_rest(self):
+        """A rest outranks it: the habit was told to stop asking today."""
+        uid = _mk_user()
+        db = SessionLocal()
+        try:
+            h = _habit(db, uid)
+            user = db.get(models.BatAccount, uid)
+            habit_service.skip_habit(db, user, h.id, on=date.today().isoformat())
+            today = self._days(db, uid, h)[date.today().isoformat()]
+            assert today["state"] == "rested"
+        finally:
+            db.close()
+
+    def test_tomorrow_is_still_upcoming(self):
+        """Splitting today out must not sweep the rest of the month with it."""
+        uid = _mk_user()
+        db = SessionLocal()
+        try:
+            h = _habit(db, uid)
+            days = self._days(db, uid, h)
+            later = [d for d in days.values()
+                     if d["date"] > date.today().isoformat()]
+            assert later, "the month needs a future day in it"
+            assert all(d["state"] == "upcoming" for d in later)
         finally:
             db.close()
 

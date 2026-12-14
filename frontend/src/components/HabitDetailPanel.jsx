@@ -17,6 +17,9 @@ const STATE_STYLES = {
   missed: 'bg-signal-late/20 text-signal-late ring-1 ring-signal-late/40',
   not_due: 'bg-transparent text-ink-faint/40',
   upcoming: 'bg-transparent text-ink-faint ring-1 ring-bat-line',
+  // The day being lived in. Outlined in the colour that means "kept" but
+  // not filled with it: the shape of a done day, waiting to be one.
+  today: 'bg-signal-self/10 text-ink ring-1 ring-signal-self/70 font-bold',
 };
 
 const STATE_LABELS = {
@@ -26,6 +29,7 @@ const STATE_LABELS = {
   missed: 'Missed',
   not_due: 'Not due',
   upcoming: 'Upcoming',
+  today: 'Today, still open',
 };
 
 const LEGEND_SWATCHES = {
@@ -35,9 +39,10 @@ const LEGEND_SWATCHES = {
   missed: 'bg-signal-late/30 ring-1 ring-signal-late/50',
   not_due: 'bg-bat-surface ring-1 ring-bat-line/50',
   upcoming: 'bg-transparent ring-1 ring-bat-line-strong',
+  today: 'bg-signal-self/10 ring-1 ring-signal-self/70',
 };
 
-const LEGEND_ORDER = ['done', 'rested', 'missed', 'not_due', 'upcoming', 'before'];
+const LEGEND_ORDER = ['done', 'today', 'rested', 'missed', 'not_due', 'upcoming', 'before'];
 
 const toMonthString = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
@@ -57,12 +62,12 @@ const weekdayIndex = (dateStr) => {
 const dayNumber = (dateStr) => Number(dateStr.slice(8, 10));
 
 // Whether a square can be tapped is the server's answer, not a guess from
-// its colour. It was a guess once — `done` or `missed` — and it got TODAY
-// wrong: today is `upcoming`, because a day still running is not yet a
-// failure, so the one day a person is most likely to be tapping was the one
-// day they could not. The rule also turns on the user's own today, which
-// this side cannot know: the device's local date is not the day their
-// habits run on.
+// its colour. It was a guess once — `done` or `missed` — which shut out the
+// likeliest day of the month to be tapped. The rule turns on the user's own
+// today, which this side cannot know: the device's local date is not the
+// day their habits run on. It is also wider than the colours suggest, and
+// deliberately so: a Mondays-only habit shows `not_due` on a Thursday, yet
+// somebody who did it anyway is entitled to say so.
 const isEditable = (day) => day.editable === true;
 
 export default function HabitDetailPanel({ habitId, habitName, onClose, onChanged }) {
@@ -246,12 +251,7 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
               ))}
               {data.days.map((d) => {
                 const editable = isEditable(d);
-                // The only day that is both ahead of the line and tappable is
-                // today, so calling it "Upcoming" to the person tapping it
-                // would be the panel disagreeing with their calendar.
-                const today = editable && d.state === 'upcoming';
-                const label = `${d.date}: ${today ? 'Today, not yet checked in'
-                  : STATE_LABELS[d.state] || d.state}`;
+                const label = `${d.date}: ${STATE_LABELS[d.state] || d.state}`;
                 return (
                   <button
                     key={d.date}
@@ -266,8 +266,7 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
                         ? 'Take this check-in back' : 'Check in for this day'}`
                       : label}
                     title={editable
-                      ? `${d.date} · ${today ? 'Today' : STATE_LABELS[d.state]}`
-                        + ' — tap to change'
+                      ? `${d.date} · ${STATE_LABELS[d.state]} — tap to change`
                       : `${d.date} · ${STATE_LABELS[d.state] || d.state}`}
                     onClick={() => toggleDay(d)}
                     className={`aspect-square w-full rounded-chip flex items-center justify-center
@@ -280,11 +279,7 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
                            focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60`
                         : 'cursor-default'}
                       ${busyDay === d.date ? 'opacity-50' : ''}
-                      ${STATE_STYLES[d.state] || STATE_STYLES.not_due}
-                      ${/* Today looked exactly like the rest of the month
-                            ahead of it, which is no help to the one person
-                            using this: the one standing in it. */ ''}
-                      ${today ? 'ring-1 ring-signal-self/70 text-ink font-bold' : ''}`}
+                      ${STATE_STYLES[d.state] || STATE_STYLES.not_due}`}
                   >
                     {dayNumber(d.date)}
                   </button>
