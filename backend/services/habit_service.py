@@ -938,20 +938,46 @@ def history(db: Session, current_user: models.BatAccount, habit_id: int,
             rested_in_month += 1
         elif not is_due:
             state = "not_due"
-        elif day >= today:
-            # Not yet missed. A month view of November on the 20th must not
-            # colour the rest of the month as failure — and TODAY belongs on
-            # this side of the line too: the day is still running, so calling
-            # it a miss at nine in the morning is a verdict on something that
-            # has not happened. A habit made today would otherwise open by
-            # telling its owner they had already failed it.
+        elif day == today:
+            # Today is its OWN state, not a miss and not the future. The day
+            # is still running: calling it a miss at nine in the morning is a
+            # verdict on something that has not happened, and a habit made
+            # today would open by telling its owner they had already failed
+            # it. But filing it with next Thursday was no better — it is the
+            # day the person is standing in and by far the likeliest one for
+            # them to be tapping, and a calendar that cannot point at today
+            # is not much of a calendar.
+            #
+            # Only reached when the day ASKED for it. A weekly habit on a day
+            # it does not want keeps `not_due` above: nothing is in progress,
+            # and saying otherwise would invent an obligation the person
+            # never set. They can still tap it — see `editable`.
+            state = "today"
+        elif day > today:
+            # A month view of November on the 20th must not colour the rest
+            # of the month as failure.
             state = "upcoming"
         else:
             state = "missed"
             missed += 1
         if is_due and day < today and existed and state != "rested":
             due_count += 1
-        days.append({"date": day.isoformat(), "state": state, "count": count})
+        # Whether this square can be tapped, decided HERE rather than read off
+        # the state in the browser. Three of the four things it depends on —
+        # the user's own today, whether the habit existed yet, and a rest —
+        # are only knowable on this side: the browser's local date is the
+        # device's, which for a traveller is not the day their habits run on.
+        #
+        # It is deliberately wider than "done or missed". TODAY is `upcoming`,
+        # because a day still running is not yet a failure — and that is
+        # exactly the day somebody is most likely to be tapping. A day the
+        # habit did not ask for is editable too: keeping it on a spare
+        # Tuesday is a real thing that happened. A rest is not, by the same
+        # rule as everywhere else — it is a day the habit was told to stop
+        # asking about, and undoing one belongs on the rest control.
+        days.append({"date": day.isoformat(), "state": state, "count": count,
+                     "editable": bool(existed and day <= today
+                                      and state != "rested")})
         day += timedelta(days=1)
 
     return {

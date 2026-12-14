@@ -309,7 +309,8 @@ def create_transaction(db: Session, user: models.BatAccount, kind: str,
                        from_account=None, to_account=None, category=None,
                        note: Optional[str] = None, description: Optional[str] = None,
                        rate_to_main: Optional[float] = None,
-                       fee_minor: Optional[int] = None) -> models.FinanceTransaction:
+                       fee_minor: Optional[int] = None,
+                       tag: Optional[str] = None) -> models.FinanceTransaction:
     """Record one movement. The only way a transaction is ever created."""
     amount_minor = int(amount_minor)
     if amount_minor <= 0:
@@ -357,10 +358,116 @@ def create_transaction(db: Session, user: models.BatAccount, kind: str,
         fee_minor=fee_minor,
         note=note,
         description=(description or "").strip() or None,
+        tag=(tag or "").strip() or None,
         owner_id=user.id,
         **placement,
     )
     db.add(txn)
+    db.commit()
+    db.refresh(txn)
+    return txn
+
+
+_KEEP = ...   # "this field was not sent", which None does not mean
+
+
+def update_transaction(db: Session, user: models.BatAccount, txn_id: int, *,
+                       kind=_KEEP, amount_minor=_KEEP, occurred_on=_KEEP,
+                       from_account=_KEEP, to_account=_KEEP, category=_KEEP,
+                       note=_KEEP, description=_KEEP, tag=_KEEP,
+                       fee_minor=_KEEP) -> models.FinanceTransaction:
+    """Correct a record — any field of it, imported or typed.
+
+    416 rows came in from an export and not one of them could be changed. The
+    only edit the ledger offered was deletion, which is not an edit: it is
+    throwing the record away and typing it again, and it loses the receipt
+    attached to it on the way.
+
+    Three things this has to get right, and they are why it is here and not
+    four lines in the router.
+
+    **It goes through `resolve_posting` like every other writer.** Turning an
+    expense into a transfer rearranges which account fields may be set, and
+    that invariant has exactly one home (rule 5). Half-applying it — moving
+    the kind but leaving a stale `category_id` on a transfer — would produce
+    a row no writer could have created.
+
+    **The currency is re-derived from the account the money ends up moving
+    in**, never carried over. Move a row from a som wallet to a dollar card
+    and the old currency on it would relabel the amount by a factor of
+    twelve thousand.
+
+    **`import_key` is left alone.** A corrected imported row keeps its key, so
+    re-importing the same file skips it instead of restoring the file's
+    version. The person's correction beats the file — that is the only
+    defensible order, and the opposite is a silent revert.
+
+    Every field defaults to a sentinel, because `None` is a real value for
+    the category, the note, the fee and both accounts.
+    """
+    txn = (db.query(models.FinanceTransaction)
+           .filter(models.FinanceTransaction.id == txn_id,
+                   models.FinanceTransaction.owner_id == user.id).first())
+    if txn is None:
+        raise ValueError("No such transaction")
+
+    new_kind = txn.kind if kind is _KEEP else kind
+    # The posting is resolved as a WHOLE, from the fields as they will be —
+    # not patched field by field. Changing only the kind has to be judged
+    # against the accounts the row already has.
+    placement = resolve_posting(
+        db, user, new_kind,
+        txn.from_account_id if from_account is _KEEP else from_account,
+        txn.to_account_id if to_account is _KEEP else to_account,
+        txn.category_id if category is _KEEP else category)
+
+    if amount_minor is not _KEEP:
+        amount_minor = int(amount_minor)
+        if amount_minor <= 0:
+            raise ValueError("An amount has to be more than nothing")
+        txn.amount_minor = amount_minor
+
+    new_fee = txn.fee_minor if fee_minor is _KEEP else fee_minor
+    if new_fee is not None:
+        new_fee = int(new_fee)
+        if new_fee < 0:
+            raise ValueError("A fee cannot be negative")
+    if new_kind != "transfer":
+        # Not an error when the fee is simply along for the ride: an expense
+        # that used to be a transfer drops the fee with the shape it belonged
+        # to. Only a fee sent WITH a non-transfer is a mistake worth saying.
+        if fee_minor is not _KEEP and new_fee:
+            raise ValueError("Only a transfer carries a fee")
+        new_fee = None
+    txn.fee_minor = new_fee
+
+    if occurred_on is not _KEEP:
+        txn.occurred_on = occurred_on
+    if note is not _KEEP:
+        note = (note or "").strip() or None
+        if note and len(note) > MAX_NOTE:
+            raise ValueError(f"A note is at most {MAX_NOTE} characters")
+        txn.note = note
+    if description is not _KEEP:
+        txn.description = (description or "").strip() or None
+    if tag is not _KEEP:
+        txn.tag = (tag or "").strip() or None
+
+    txn.kind = new_kind
+    txn.from_account_id = placement["from_account_id"]
+    txn.to_account_id = placement["to_account_id"]
+    txn.category_id = placement["category_id"]
+
+    anchor = get_account(db, user, txn.from_account_id or txn.to_account_id)
+    if new_kind == "transfer":
+        other = get_account(db, user, txn.to_account_id)
+        if other.currency != anchor.currency:
+            raise ValueError(
+                f"A transfer between {anchor.currency} and {other.currency} "
+                "is not something this can record yet — the amount that leaves "
+                "is not the amount that arrives.")
+    txn.currency = anchor.currency
+
     db.commit()
     db.refresh(txn)
     return txn
@@ -633,6 +740,113 @@ def update_category(db: Session, user: models.BatAccount, category_id: int, *,
     db.commit()
     db.refresh(cat)
     return cat
+
+
+def category_usage(db: Session, user: models.BatAccount, category_id: int) -> int:
+    """How many records are filed under it, its subcategories included.
+
+    A parent's children hold records the parent does not, and putting the
+    parent away takes them with it — so "is this in use" has to ask about the
+    whole branch or it will offer to delete a heading with a year of
+    spending underneath it.
+    """
+    ids = [category_id] + [c.id for c in db.query(models.FinanceCategory)
+                           .filter(models.FinanceCategory.parent_id == category_id,
+                                   models.FinanceCategory.owner_id == user.id).all()]
+    return (db.query(models.FinanceTransaction)
+            .filter(models.FinanceTransaction.owner_id == user.id,
+                    models.FinanceTransaction.category_id.in_(ids)).count())
+
+
+def remove_category(db: Session, user: models.BatAccount, category_id: int) -> dict:
+    """Delete it if nothing used it; put it away if something did.
+
+    "Delete" was a button that quietly meant archive. That is the right
+    behaviour for a category with records — the row has to survive so every
+    past record keeps reading its name, for ever, which is the owner's rule
+    from 2026-12-03 and the reason the name is not copied onto each
+    transaction. But it is the wrong behaviour for a typo nobody ever used,
+    which then clutters the list until the end of time.
+
+    So the two cases are separated and the caller is TOLD which happened,
+    rather than being offered one word that means two things. Getting rid of
+    a category that is in use is what `merge_categories` is for: move its
+    records somewhere, and then it deletes for real.
+    """
+    cat = get_category(db, user, category_id)
+    if cat is None:
+        raise ValueError("No such category")
+
+    used = category_usage(db, user, category_id)
+    if used:
+        update_category(db, user, category_id, archived=True)
+        return {"outcome": "archived", "transactions": used, "name": cat.name}
+
+    name = cat.name
+    # Children go with it. They are unused too — the count above covered the
+    # whole branch — and leaving them behind orphans them under a parent that
+    # is no longer there.
+    for kid in db.query(models.FinanceCategory).filter(
+            models.FinanceCategory.parent_id == cat.id,
+            models.FinanceCategory.owner_id == user.id).all():
+        db.delete(kid)
+    db.delete(cat)
+    db.commit()
+    return {"outcome": "deleted", "transactions": 0, "name": name}
+
+
+def merge_categories(db: Session, user: models.BatAccount,
+                     source_id: int, target_id: int) -> dict:
+    """Move every record from one category to another, then delete the empty one.
+
+    This is how a used category is actually got rid of, and the real data
+    needs it: the imported set arrived with `Other` in both trees AND an
+    `Unknown`, and nothing could tidy that. Archiving them only hides the
+    mess; the records still read three different words for the same nothing.
+
+    The records move rather than being re-labelled, because the name is never
+    copied onto a row — it is read live through `category_id`. Repointing the
+    id IS the rename, for every affected record at once.
+    """
+    if int(source_id) == int(target_id):
+        raise ValueError("A category cannot be merged into itself")
+    source = get_category(db, user, source_id)
+    target = get_category(db, user, target_id)
+    if source is None or target is None:
+        raise ValueError("No such category")
+    if source.kind != target.kind:
+        # Spending and income are two separate trees, and folding a wage into
+        # groceries would put it on the wrong side of every total.
+        raise ValueError("A spending category and an income one cannot be merged")
+
+    kids = (db.query(models.FinanceCategory)
+            .filter(models.FinanceCategory.parent_id == source.id,
+                    models.FinanceCategory.owner_id == user.id).all())
+    if kids and target.parent_id is not None:
+        # One level deep. The children would land at a second level under the
+        # target's own parent, which no other path in this module allows.
+        raise ValueError(
+            f"'{source.name}' has subcategories, so it can only be merged "
+            "into a top-level category")
+
+    moved = (db.query(models.FinanceTransaction)
+             .filter(models.FinanceTransaction.owner_id == user.id,
+                     models.FinanceTransaction.category_id == source.id)
+             .update({"category_id": target.id}, synchronize_session=False))
+    for kid in kids:
+        kid.parent_id = target.id
+    # Flushed and re-read BEFORE the delete. `FinanceCategory.children` is a
+    # delete-orphan cascade, and the source still holds the old collection in
+    # memory — deleting it would take the children this line has just moved
+    # out, which is how a merge silently ate two subcategories.
+    db.flush()
+    db.refresh(source)
+
+    db.delete(source)
+    db.commit()
+    db.refresh(target)
+    return {"moved": moved, "subcategories_moved": len(kids),
+            "into": target.name, "from": source.name}
 
 
 def archive_category(db: Session, user: models.BatAccount, category_id: int) -> bool:

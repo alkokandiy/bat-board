@@ -545,6 +545,18 @@ WRITE_TOOLS = [
          "note": {"type": "string"},
          "when": {"type": "string", "description": "YYYY-MM-DD. Defaults to today on their own clock."},
      }, "required": ["amount", "to_account"]}},
+    {"name": "update_transaction", "description": "Correct a money record that is already there — \"that bus one was 8 000, not 6 000\", \"the clothes went under Food, it should be Clothes\". Send ONLY the fields that change; everything you leave out stays as it is. Read the record first with list_transactions so you are correcting the one they mean. Prefer this to deleting and re-logging: a delete throws away the receipt photo attached to the row.",
+     "parameters": {"type": "object", "properties": {
+         "expected_title": {"type": "string", "description": "How the record reads in the list you JUST read, e.g. 'expense of 6000.00 UZS — Bus'. The system compares it with the real record and refuses if they differ, so never guess an id from memory."},
+         "transaction_id": {"type": "integer"},
+         "amount": {"type": "string", "description": "The new amount in the account's own currency, as they say it. Never negative — the kind carries the direction."},
+         "category": {"type": "string", "description": "The new category, by name. Send an empty string to clear it."},
+         "from_account": {"type": "string", "description": "The account it came out of, by name."},
+         "to_account": {"type": "string", "description": "The account it landed in, by name."},
+         "when": {"type": "string", "description": "YYYY-MM-DD."},
+         "note": {"type": "string"},
+         "kind": {"type": "string", "enum": ["income", "expense", "transfer"], "description": "Only when they say the record is the wrong sort entirely. Changing it rearranges which accounts the record may have, so send the accounts with it."},
+     }, "required": ["transaction_id", "expected_title"]}},
     {"name": "log_transfer", "description": "Record money moved between two of their own accounts — paying a card off is this, not an expense. A transfer has no category, because moving your own money is not spending and counting it would double it in every report. Both accounts must be in the same currency.",
      "parameters": {"type": "object", "properties": {
          "amount": {"type": "string", "description": "The amount in the account's OWN currency, as the person said it — \"45000\", \"12.50\". Not minor units: the system converts, and it refuses rather than rounds. Never a negative number; the kind of record carries the direction."},
@@ -795,7 +807,8 @@ CAPABILITY_GROUPS = [
         "show_daily_brief"]),
     ("Money (only if their finance track is on)", [
         "get_finance_overview", "list_transactions",
-        "log_expense", "log_income", "log_transfer", "delete_transaction"]),
+        "log_expense", "log_income", "log_transfer",
+        "update_transaction", "delete_transaction"]),
     ("Himself and the board at large", [
         "find_on_board", "alfred_remember", "alfred_recall", "alfred_list_memory_topics",
         "get_profile", "get_setup_state", "list_recent_logs",
@@ -867,7 +880,8 @@ def tools_for(db: Session, current_user: models.BatAccount) -> list:
 
 FINANCE_TOOL_NAMES = {
     "get_finance_overview", "list_transactions",
-    "log_expense", "log_income", "log_transfer", "delete_transaction",
+    "log_expense", "log_income", "log_transfer",
+    "update_transaction", "delete_transaction",
 }
 
 
@@ -1020,6 +1034,67 @@ def _log_money(db, current_user, kind: str, args: Dict[str, Any]) -> Dict[str, A
                 anchor.currency)}
 
 
+def _correct_money(db, current_user, args: Dict[str, Any]) -> Dict[str, Any]:
+    """Put a record right, without deleting it.
+
+    Deliberately NOT a delete-and-relog. A delete takes the receipt photo
+    with it, loses the row's import key — so the next import of the same file
+    puts the old version back — and changes the id the person just referred
+    to. The correction has to happen in place.
+
+    Only what was sent is passed on. `update_transaction` tells "not sent"
+    from "sent as empty" by a sentinel, so clearing a category is possible
+    and leaving one alone is the default.
+    """
+    txn_id = args.get("transaction_id")
+    txn = (db.query(models.FinanceTransaction)
+           .filter(models.FinanceTransaction.id == int(txn_id or -1),
+                   models.FinanceTransaction.owner_id == current_user.id).first()
+           if txn_id is not None else None)
+    if txn is None:
+        return {"error": "No such record. Read the list again."}
+
+    fields: Dict[str, Any] = {}
+    try:
+        for sent, field in (("from_account", "from_account"),
+                            ("to_account", "to_account")):
+            if sent in args:
+                fields[field] = finance_service.resolve_account_ref(
+                    db, current_user, args[sent])
+        if "category" in args:
+            kind = args.get("kind", txn.kind)
+            fields["category"] = (
+                None if not str(args["category"]).strip()
+                else finance_service.resolve_category_ref(
+                    db, current_user, args["category"], kind))
+        if "amount" in args:
+            # The currency of the account it will END UP in, which may be the
+            # one being moved to in this very call.
+            anchor_id = (fields.get("to_account", txn.to_account_id)
+                         if args.get("kind", txn.kind) == "income"
+                         else fields.get("from_account", txn.from_account_id))
+            anchor = finance_service.get_account(db, current_user, anchor_id)
+            fields["amount_minor"] = finance_service.to_minor(
+                args["amount"], anchor.currency if anchor else txn.currency)
+        if "when" in args:
+            fields["occurred_on"] = date.fromisoformat(args["when"])
+        for sent in ("note", "kind"):
+            if sent in args:
+                fields[sent] = args[sent]
+
+        updated = finance_service.update_transaction(
+            db, current_user, txn.id, **fields)
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+    path = finance_service.category_path(db, current_user, updated.category_id)
+    return {"transaction": _txn_dict(db, current_user, updated),
+            "summary": (f"{updated.kind} of "
+                        f"{finance_service.say_amount(updated.amount_minor, updated.currency)}"
+                        + (f", {path}" if path else ", no category")
+                        + f", on {updated.occurred_on.isoformat()}")}
+
+
 def describe_tool_target(
     db: Session, current_user: models.BatAccount, name: str, args: Dict[str, Any]
 ) -> Optional[str]:
@@ -1076,7 +1151,7 @@ def _describe_tool_target(
     if name == "update_note":
         note = notes_service.get_note(db, current_user, int(args.get("note_id")))
         return note.title if note else None
-    if name == "delete_transaction":
+    if name in ("delete_transaction", "update_transaction"):
         txn = (db.query(models.FinanceTransaction)
                .filter(models.FinanceTransaction.id == int(args.get("transaction_id")),
                        models.FinanceTransaction.owner_id == current_user.id)
@@ -1118,7 +1193,7 @@ TARGETED_TOOL_NAMES = {
     "complete_mission", "update_mission", "reopen_mission",
     "update_list", "rename_section",
     "check_in_habit", "update_habit", "rest_habit", "unrest_habit",
-    "update_note",
+    "update_note", "update_transaction",
 }
 
 
@@ -1432,6 +1507,8 @@ def execute_tool(
         rows = finance_service.list_transactions(db, current_user, start, end, limit)
         return {"transactions": [_txn_dict(db, current_user, t) for t in rows],
                 "count": len(rows)}
+    if name == "update_transaction":
+        return _correct_money(db, current_user, args)
     if name in ("log_expense", "log_income", "log_transfer"):
         return _log_money(db, current_user,
                           {"log_expense": "expense", "log_income": "income",

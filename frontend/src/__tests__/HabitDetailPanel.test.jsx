@@ -17,13 +17,23 @@ const currentMonth = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-const buildDays = (month, states = {}) => {
+// `editable` is the server's, not the panel's — it turns on the user's own
+// today, which the browser cannot know. The fixture mirrors the server's
+// rule: anything up to today that is not a rest and not before the habit
+// existed. Pass `editable` explicitly to pin a specific case.
+const buildDays = (month, states = {}, editable = {}) => {
   const [year, m] = month.split('-').map(Number);
   const total = new Date(year, m, 0).getDate();
   return Array.from({ length: total }, (_, i) => {
     const date = `${month}-${String(i + 1).padStart(2, '0')}`;
     const state = states[date] || 'not_due';
-    return { date, state, count: state === 'done' ? 1 : 0 };
+    return {
+      date,
+      state,
+      count: state === 'done' ? 1 : 0,
+      editable: date in editable ? editable[date]
+        : !['rested', 'before', 'upcoming'].includes(state),
+    };
   });
 };
 
@@ -304,5 +314,79 @@ describe('putting a past day right', () => {
       .toMatch(/Check in for this day/);
     expect(screen.getByTestId(`habit-day-${day(6)}`).getAttribute('aria-label'))
       .toMatch(/Take this check-in back/);
+  });
+});
+
+
+describe('today, which is the day most likely to be tapped', () => {
+  /**
+   * The 14th of December. He had done it that day, the square was grey and
+   * dead, and the calendar gave him no way to say so. Today is `upcoming`
+   * on purpose — a day still running is not yet a failure — and the panel
+   * was deciding tappability from the state, so the one day that mattered
+   * most fell through the gap between "done" and "missed".
+   */
+  const month = currentMonth();
+  const today = new Date().toISOString().slice(0, 10);
+
+  const open = async (editable, state = 'today') => {
+    api.getHabitHistory.mockResolvedValue({
+      ...history(), month,
+      days: buildDays(month, { [today]: state }, editable),
+    });
+    api.checkInHabit.mockResolvedValue({});
+    render(<HabitDetailPanel habitId={3} onClose={() => {}} />);
+    return screen.findByTestId('habit-month');
+  };
+
+  it('can be checked in even though it is not yet a miss', async () => {
+    await open({ [today]: true });
+    fireEvent.click(screen.getByTestId(`habit-day-${today}`));
+    await waitFor(() => expect(api.checkInHabit).toHaveBeenCalledWith(3, today));
+  });
+
+  it('is not filed with next Thursday under "Upcoming"', async () => {
+    await open({ [today]: true });
+    const cell = screen.getByTestId(`habit-day-${today}`);
+    expect(cell.getAttribute('aria-label')).toMatch(/Today, still open/);
+    expect(cell.getAttribute('aria-label')).not.toMatch(/Upcoming/);
+  });
+
+  it('is a state of its own, not a colour the panel works out', async () => {
+    // It was inferred once, from "ahead of the line but tappable". That
+    // inference is wrong on a Mondays-only habit, where today arrives as
+    // `not_due` — so the panel stopped inferring and the server says it.
+    await open({ [today]: true }, 'not_due');
+    const cell = screen.getByTestId(`habit-day-${today}`);
+    expect(cell.getAttribute('data-state')).toBe('not_due');
+    expect(cell.getAttribute('aria-label')).not.toMatch(/Today, still open/);
+    // Still tappable: doing it on a day it never asked for is still real.
+    expect(cell.disabled).toBe(false);
+  });
+
+  it('is named in the legend, so the colour means something', async () => {
+    await open({ [today]: true });
+    expect(screen.getByText('Today, still open')).toBeTruthy();
+  });
+
+  it('is marked out from the empty month ahead of it', async () => {
+    await open({ [today]: true });
+    // It looked identical to every day after it, which is no help to the
+    // one person using this: the one standing in it.
+    // Not `focus-visible:ring-signal-self`, which every tappable cell has
+    // and which only shows once you are already on the square. The mark has
+    // to be there before anyone looks for it.
+    expect(screen.getByTestId(`habit-day-${today}`).className)
+      .toMatch(/(^|\s)ring-signal-self/);
+  });
+
+  it('obeys the server, not the colour, when the day is shut', async () => {
+    // Same state, server says no — a habit made tomorrow, a day off, a
+    // clock the browser disagrees with. The panel does not argue.
+    await open({ [today]: false });
+    const cell = screen.getByTestId(`habit-day-${today}`);
+    expect(cell.disabled).toBe(true);
+    fireEvent.click(cell);
+    await waitFor(() => expect(api.checkInHabit).not.toHaveBeenCalled());
   });
 });

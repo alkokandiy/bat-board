@@ -14,13 +14,14 @@ but all of them general:
 Once someone cannot trust the list, the board stops being worth keeping.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 import models
 from database import SessionLocal
-from services import alfred_agent, alfred_tools, list_service, section_service, focus_service
+from services import (alfred_agent, alfred_tools, finance_service, list_service,
+                      section_service, focus_service)
 
 _n = [990000]
 
@@ -91,6 +92,10 @@ def test_the_resolver_knows_every_targeted_tool():
                                              name="A section")
         db.add_all([m, h, note])
         db.flush()
+        cash = finance_service.create_account(db, user, "Cash", "cash", "UZS")
+        txn = finance_service.create_transaction(
+            db, user, "expense", 6000, date(2026, 12, 5),
+            from_account=cash.id, note="Bus")
         db.commit()
 
         cases = {
@@ -109,6 +114,10 @@ def test_the_resolver_knows_every_targeted_tool():
             "update_list": ({"list": "A list"}, "A list"),
             "rename_section": ({"list": "A list", "section": "A section"},
                                "A section"),
+            # A record has no title. What identifies it to a person is the
+            # kind, the amount and what they wrote on it.
+            "update_transaction": ({"transaction_id": txn.id},
+                                   "expense of 60.00 UZS — Bus"),
         }
         assert set(cases) == alfred_tools.TARGETED_TOOL_NAMES
         for name, (args, title) in cases.items():

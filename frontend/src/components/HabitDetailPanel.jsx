@@ -17,6 +17,9 @@ const STATE_STYLES = {
   missed: 'bg-signal-late/20 text-signal-late ring-1 ring-signal-late/40',
   not_due: 'bg-transparent text-ink-faint/40',
   upcoming: 'bg-transparent text-ink-faint ring-1 ring-bat-line',
+  // The day being lived in. Outlined in the colour that means "kept" but
+  // not filled with it: the shape of a done day, waiting to be one.
+  today: 'bg-signal-self/10 text-ink ring-1 ring-signal-self/70 font-bold',
 };
 
 const STATE_LABELS = {
@@ -26,6 +29,7 @@ const STATE_LABELS = {
   missed: 'Missed',
   not_due: 'Not due',
   upcoming: 'Upcoming',
+  today: 'Today, still open',
 };
 
 const LEGEND_SWATCHES = {
@@ -35,9 +39,10 @@ const LEGEND_SWATCHES = {
   missed: 'bg-signal-late/30 ring-1 ring-signal-late/50',
   not_due: 'bg-bat-surface ring-1 ring-bat-line/50',
   upcoming: 'bg-transparent ring-1 ring-bat-line-strong',
+  today: 'bg-signal-self/10 ring-1 ring-signal-self/70',
 };
 
-const LEGEND_ORDER = ['done', 'rested', 'missed', 'not_due', 'upcoming', 'before'];
+const LEGEND_ORDER = ['done', 'today', 'rested', 'missed', 'not_due', 'upcoming', 'before'];
 
 const toMonthString = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
@@ -56,10 +61,14 @@ const weekdayIndex = (dateStr) => {
 
 const dayNumber = (dateStr) => Number(dateStr.slice(8, 10));
 
-// The two states a past day can be put into and taken out of. A rest is a
-// decision made elsewhere, and a day before the habit existed or one still
-// ahead is not a record of anything to correct.
-const EDITABLE = ['done', 'missed'];
+// Whether a square can be tapped is the server's answer, not a guess from
+// its colour. It was a guess once — `done` or `missed` — which shut out the
+// likeliest day of the month to be tapped. The rule turns on the user's own
+// today, which this side cannot know: the device's local date is not the
+// day their habits run on. It is also wider than the colours suggest, and
+// deliberately so: a Mondays-only habit shows `not_due` on a Thursday, yet
+// somebody who did it anyway is entitled to say so.
+const isEditable = (day) => day.editable === true;
 
 export default function HabitDetailPanel({ habitId, habitName, onClose, onChanged }) {
   const [month, setMonth] = useState(() => toMonthString(new Date()));
@@ -106,7 +115,7 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
    * a trap rather than a correction.
    */
   const toggleDay = async (day) => {
-    if (!EDITABLE.includes(day.state) || busyDay) return;
+    if (!isEditable(day) || busyDay) return;
     setBusyDay(day.date);
     setError(null);
     try {
@@ -241,7 +250,7 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
                 <div key={`blank-${i}`} aria-hidden="true" />
               ))}
               {data.days.map((d) => {
-                const editable = EDITABLE.includes(d.state);
+                const editable = isEditable(d);
                 const label = `${d.date}: ${STATE_LABELS[d.state] || d.state}`;
                 return (
                   <button
@@ -280,7 +289,7 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
           </div>
 
           <p className="text-[10px] font-mono text-ink-faint">
-            Tap a day to check in, or to take a check-in back.
+            Tap any day up to today to check in, or to take a check-in back.
           </p>
 
           <div data-testid="habit-legend" className="flex flex-wrap items-center gap-x-4 gap-y-2">
