@@ -951,7 +951,22 @@ def history(db: Session, current_user: models.BatAccount, habit_id: int,
             missed += 1
         if is_due and day < today and existed and state != "rested":
             due_count += 1
-        days.append({"date": day.isoformat(), "state": state, "count": count})
+        # Whether this square can be tapped, decided HERE rather than read off
+        # the state in the browser. Three of the four things it depends on —
+        # the user's own today, whether the habit existed yet, and a rest —
+        # are only knowable on this side: the browser's local date is the
+        # device's, which for a traveller is not the day their habits run on.
+        #
+        # It is deliberately wider than "done or missed". TODAY is `upcoming`,
+        # because a day still running is not yet a failure — and that is
+        # exactly the day somebody is most likely to be tapping. A day the
+        # habit did not ask for is editable too: keeping it on a spare
+        # Tuesday is a real thing that happened. A rest is not, by the same
+        # rule as everywhere else — it is a day the habit was told to stop
+        # asking about, and undoing one belongs on the rest control.
+        days.append({"date": day.isoformat(), "state": state, "count": count,
+                     "editable": bool(existed and day <= today
+                                      and state != "rested")})
         day += timedelta(days=1)
 
     return {

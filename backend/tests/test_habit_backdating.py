@@ -354,3 +354,95 @@ def test_a_date_that_is_not_a_date_is_refused():
             habit_service.check_in_habit_on(db, user, h.id, "yesterday")
     finally:
         db.close()
+
+
+# --- which squares can be tapped -------------------------------------------
+
+class TestWhatTheMonthViewSaysIsEditable:
+    """The month view decides this, because the browser cannot: the device's
+    local date is not the day the person's habits run on."""
+
+    def _days(self, db, uid, habit):
+        user = db.get(models.BatAccount, uid)
+        return {d["date"]: d
+                for d in habit_service.history(db, user, habit.id)["days"]}
+
+    def test_today_can_be_tapped_though_it_is_not_yet_a_miss(self):
+        """The 14th of December. Today is `upcoming` — correctly, a day still
+        running is not a failure — and only `done` and `missed` had been
+        tappable, so the one day somebody is most likely to be tapping was
+        the one day they could not."""
+        uid = _mk_user()
+        db = SessionLocal()
+        try:
+            h = _habit(db, uid)
+            today = self._days(db, uid, h)[date.today().isoformat()]
+            assert today["state"] == "upcoming"
+            assert today["editable"] is True
+        finally:
+            db.close()
+
+    def test_a_day_that_did_not_ask_for_it_can_be_tapped_too(self):
+        """Keeping a weekly habit on a spare Tuesday is a real thing that
+        happened, and the record already counts it."""
+        uid = _mk_user()
+        db = SessionLocal()
+        try:
+            h = _habit(db, uid)
+            h.frequency = "weekly"
+            h.weekdays = "0"          # Mondays only
+            h.created_at = datetime.now(timezone.utc) - timedelta(days=40)
+            db.commit()
+            days = self._days(db, uid, h)
+            spare = [d for d in days.values()
+                     if d["state"] == "not_due" and d["date"] < date.today().isoformat()]
+            assert spare, "a weekly habit should leave some days unasked"
+            assert all(d["editable"] is True for d in spare)
+        finally:
+            db.close()
+
+    def test_tomorrow_cannot(self):
+        """A record that can run ahead of the calendar is not a record."""
+        uid = _mk_user()
+        db = SessionLocal()
+        try:
+            h = _habit(db, uid)
+            days = self._days(db, uid, h)
+            later = [d for d in days.values()
+                     if d["date"] > date.today().isoformat()]
+            assert later, "the month needs a future day in it"
+            assert all(d["editable"] is False for d in later)
+        finally:
+            db.close()
+
+    def test_a_day_before_the_habit_existed_cannot(self):
+        uid = _mk_user()
+        db = SessionLocal()
+        try:
+            h = _habit(db, uid)
+            h.created_at = datetime.now(timezone.utc) - timedelta(days=2)
+            db.commit()
+            days = self._days(db, uid, h)
+            before = [d for d in days.values() if d["state"] == "before"]
+            assert before, "the habit needs to have been made mid-month"
+            assert all(d["editable"] is False for d in before)
+        finally:
+            db.close()
+
+    def test_a_rest_day_cannot(self):
+        """A rest is a day the habit was told to stop asking about. Undoing
+        one belongs on the rest control, not on a square."""
+        uid = _mk_user()
+        db = SessionLocal()
+        try:
+            h = _habit(db, uid)
+            h.created_at = datetime.now(timezone.utc) - timedelta(days=40)
+            db.commit()
+            user = db.get(models.BatAccount, uid)
+            habit_service.skip_habit(db, user, h.id, on=_ago(1))
+            days = self._days(db, uid, h)
+            rested = [d for d in days.values() if d["state"] == "rested"]
+            assert rested, "the rest did not take"
+            assert all(d["editable"] is False for d in rested)
+        finally:
+            db.close()

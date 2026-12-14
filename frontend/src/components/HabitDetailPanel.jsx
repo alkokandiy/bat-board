@@ -56,10 +56,14 @@ const weekdayIndex = (dateStr) => {
 
 const dayNumber = (dateStr) => Number(dateStr.slice(8, 10));
 
-// The two states a past day can be put into and taken out of. A rest is a
-// decision made elsewhere, and a day before the habit existed or one still
-// ahead is not a record of anything to correct.
-const EDITABLE = ['done', 'missed'];
+// Whether a square can be tapped is the server's answer, not a guess from
+// its colour. It was a guess once — `done` or `missed` — and it got TODAY
+// wrong: today is `upcoming`, because a day still running is not yet a
+// failure, so the one day a person is most likely to be tapping was the one
+// day they could not. The rule also turns on the user's own today, which
+// this side cannot know: the device's local date is not the day their
+// habits run on.
+const isEditable = (day) => day.editable === true;
 
 export default function HabitDetailPanel({ habitId, habitName, onClose, onChanged }) {
   const [month, setMonth] = useState(() => toMonthString(new Date()));
@@ -106,7 +110,7 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
    * a trap rather than a correction.
    */
   const toggleDay = async (day) => {
-    if (!EDITABLE.includes(day.state) || busyDay) return;
+    if (!isEditable(day) || busyDay) return;
     setBusyDay(day.date);
     setError(null);
     try {
@@ -241,8 +245,13 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
                 <div key={`blank-${i}`} aria-hidden="true" />
               ))}
               {data.days.map((d) => {
-                const editable = EDITABLE.includes(d.state);
-                const label = `${d.date}: ${STATE_LABELS[d.state] || d.state}`;
+                const editable = isEditable(d);
+                // The only day that is both ahead of the line and tappable is
+                // today, so calling it "Upcoming" to the person tapping it
+                // would be the panel disagreeing with their calendar.
+                const today = editable && d.state === 'upcoming';
+                const label = `${d.date}: ${today ? 'Today, not yet checked in'
+                  : STATE_LABELS[d.state] || d.state}`;
                 return (
                   <button
                     key={d.date}
@@ -257,7 +266,8 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
                         ? 'Take this check-in back' : 'Check in for this day'}`
                       : label}
                     title={editable
-                      ? `${d.date} · ${STATE_LABELS[d.state]} — tap to change`
+                      ? `${d.date} · ${today ? 'Today' : STATE_LABELS[d.state]}`
+                        + ' — tap to change'
                       : `${d.date} · ${STATE_LABELS[d.state] || d.state}`}
                     onClick={() => toggleDay(d)}
                     className={`aspect-square w-full rounded-chip flex items-center justify-center
@@ -270,7 +280,11 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
                            focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60`
                         : 'cursor-default'}
                       ${busyDay === d.date ? 'opacity-50' : ''}
-                      ${STATE_STYLES[d.state] || STATE_STYLES.not_due}`}
+                      ${STATE_STYLES[d.state] || STATE_STYLES.not_due}
+                      ${/* Today looked exactly like the rest of the month
+                            ahead of it, which is no help to the one person
+                            using this: the one standing in it. */ ''}
+                      ${today ? 'ring-1 ring-signal-self/70 text-ink font-bold' : ''}`}
                   >
                     {dayNumber(d.date)}
                   </button>
@@ -280,7 +294,7 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
           </div>
 
           <p className="text-[10px] font-mono text-ink-faint">
-            Tap a day to check in, or to take a check-in back.
+            Tap any day up to today to check in, or to take a check-in back.
           </p>
 
           <div data-testid="habit-legend" className="flex flex-wrap items-center gap-x-4 gap-y-2">
