@@ -18,6 +18,7 @@ from datetime import date, timedelta
 import models
 from database import SessionLocal
 from services import alfred_tools, finance_service
+from services.timezones import local_today
 
 _n = [8300000]
 
@@ -317,7 +318,12 @@ def test_the_overview_uses_the_budget_month_not_the_calendar_one():
     try:
         user = db.get(models.BatAccount, uid)
         cash = finance_service.create_account(db, user, "Cash", "cash", "UZS")
-        today = date.today()
+        # THEIR today, not the machine's. On a box five hours ahead of UTC
+        # these are different dates for a quarter of the day, and this test
+        # spent one of those quarters logging a row into the user's future
+        # and then asking why the month-to-date had not counted it. The
+        # naive-today bug, inside the test written to catch naive dates.
+        today = local_today(user)
         _tool(db, uid, "log_expense", amount="10000", from_account=cash.id,
               when=today.isoformat())
         # Five weeks back is in the previous budget month however the dates fall.

@@ -48,7 +48,7 @@ document you had open. Its content is at the end of this file under
 | 34 | Cards, loans, and what you actually owe | open |
 | 35 | Before you commit to it | open |
 | 36 | Alfred's financial register | open |
-| 37 | Alfred reads a receipt | open |
+| 37 | Alfred reads a receipt | done (2026-12-16) |
 | 38 | What Alfred cannot operate yet | open |
 | 39 | The app has a face | open |
 | 40a | Categories you can shape | done (2026-12-04) |
@@ -57,7 +57,7 @@ document you had open. Its content is at the end of this file under
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**24 done, 11 open, 2 parked, 8 dropped.**
+**25 done, 10 open, 2 parked, 8 dropped.**
 
 ---
 
@@ -948,7 +948,7 @@ hours, since the evidence says reminders work and then fade.
 
 ---
 
-## 37 — Alfred reads a receipt
+## 37 — Alfred reads a receipt — DONE 2026-12-16
 
 The owner's idea, 2026-11-21, and the best argument yet for attachments:
 photograph a cheque or a receipt, and Alfred reads it, works out what it was,
@@ -987,6 +987,45 @@ a photograph is the riskiest thing in the project:
 **Done when** a photographed receipt becomes a correct row that the owner
 approved, and a deliberately unreadable one produces a question rather than a
 number.
+
+### What shipped, 2026-12-16
+
+`read_receipt` reads the picture and calls `receipt_service.propose`, which
+writes nothing: it stages the row behind the same gate as the deletions and
+returns the question. The gate guards a delete because it cannot be undone,
+and guards this because the figure was inferred from an image. A proposal
+stands for thirty minutes.
+
+All four requirements above hold, and each has a test that fails without it:
+
+- **It proposes, never posts.** YES is answered by the gate, never by the
+  model. That nearly shipped broken — the gate recognised only `delete_*`,
+  so a yes fell through to the model, which would then have been free to
+  narrate a row that did not exist.
+- **It names what it could not read.** An unreadable total produces no
+  proposal at all; everything else named in `could_not_read` is declared in
+  the question as the reader's own reckoning rather than the paper's.
+- **`resolve_posting` decides the shape**, before the person is asked — a
+  proposal the ledger would refuse means approving something that then
+  fails, detached from the decision that caused it. A receipt is never a
+  transfer.
+- **The disclosure is made once**, in the conversation where the image is
+  handed over, and before the proposal rather than after it. Recorded in
+  `receipt_notice_at` (migration 040, nullable, reversible).
+
+The image is taken from the turn, never from the model's arguments: naming
+an image is how a model files one it was not handed. It is stored
+unattached and bound to the row on YES, through the owner check — never by
+id alone.
+
+Sixteen deliberate breaks, sixteen caught.
+
+### Found on the way
+
+Two test files were asking the machine what day it was while the code asked
+the user. The habit back-dating file failed every night between local
+midnight and UTC midnight, and one money test failed for the same window —
+the naive-today bug, inside the tests written to prevent it.
 
 ---
 

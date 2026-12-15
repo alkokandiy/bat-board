@@ -64,6 +64,10 @@ class BatAccount(Base):
     # Which day of the month a budget month starts on. Salary dates, not the
     # 1st, are what make a month match a life. NULL = the 1st.
     period_start_day = Column(Integer, nullable=True)
+    # When this person was told that reading a receipt sends the photograph
+    # to their AI provider. NULL means never — which is why the first
+    # reading says it and the ones after do not.
+    receipt_notice_at = Column(DateTime, nullable=True)
     # Embedded in every JWT ("tv"); bumping it revokes all issued tokens.
     token_version = Column(Integer, default=0, server_default="0", nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
