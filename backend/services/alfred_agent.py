@@ -31,7 +31,7 @@ from services.mission_service import delete_mission
 from services.habit_service import delete_habit
 from services.calendar_service import delete_event
 from services import (alfred_principles, briefing_service, finance_service,
-                      list_service, section_service)
+                      list_service, receipt_service, section_service)
 from services.llm_providers.base import LLMProviderAdapter, extract_system_instruction
 from services.timezones import local_now, local_today
 
@@ -390,6 +390,7 @@ ask about particular ones. Your context reaches an AI provider that may be a \
 third party under their own key, and a merchant-by-merchant list of somebody's \
 spending is the most private thing on this board. There is no reason to send it \
 to answer a question about a sum.
+- A PHOTOGRAPH IS A GUESS UNTIL THEY SAY OTHERWISE. When they send a picture of a receipt, cheque or bill, read it and call read_receipt with what you ACTUALLY read. It stages the row and asks them; it does not write anything, and you must not say it did. Never fill a gap on the paper with a plausible number: if the total is blurred, cut off, or one of two candidates, do not call the tool at all — tell them which part defeated you and ask. Everything you did not genuinely read goes in could_not_read, including the date when the receipt does not show one, because the alternative is them believing a figure of yours came off the paper. A receipt is never a transfer. If the amount on the paper disagrees with what they have told you, say both and let them pick — do not quietly prefer either.
 - YOU DO NOT ADVISE. You do arithmetic on their own numbers, and you say what \
 the figures are. You do not recommend products, funds, accounts, cards, loans, \
 insurance, currencies, crypto or investments, you do not say whether to borrow, \
@@ -828,6 +829,17 @@ def _execute_pending(
     except (json.JSONDecodeError, TypeError):
         args = {}
 
+    # A row read off a photograph. It shares the gate with the deletions and
+    # nothing else: the gate guards those because they cannot be undone, and
+    # guards this because the figure was guessed from a picture and only the
+    # person can say it is right.
+    if row.action_type == receipt_service.RECEIPT_ACTION:
+        txn = receipt_service.confirm(db, user, args)
+        db.delete(row)
+        db.commit()
+        said = finance_service.say_amount(txn.amount_minor, txn.currency)
+        return f"Written down: {said}, {txn.occurred_on.isoformat()}."
+
     # A batch: every item the user was shown is deleted, not merely the first.
     # Before this existed, a turn asking to remove four things armed only one
     # of them while the reply named all four — so YES quietly did less than it
@@ -866,9 +878,15 @@ def check_pending_action(
     row = _get_pending(db, user)
     if row is None:
         return None, None
-    if not (row.action_type or "").startswith("delete_"):  # includes delete_batch
-        # Not a destructive confirmation (e.g. a setup wizard row owned by
+    GATED = (row.action_type or "").startswith("delete_")   # includes delete_batch
+    if not GATED and row.action_type != receipt_service.RECEIPT_ACTION:
+        # Not a confirmation this gate owns (e.g. a setup wizard row owned by
         # the Telegram flow) — leave it alone for its own handler.
+        #
+        # A receipt row is NOT a delete, and reading the prefix was enough
+        # until one existed: a YES to a proposed row fell through to the
+        # model, which then had a staged proposal it could not execute and
+        # every freedom to narrate a record that was never written.
         return None, None
     if text.strip().lower() in CONFIRM_WORDS:
         return "handled", _execute_pending(db, user, row)
@@ -1348,7 +1366,8 @@ async def run_turn(
     )
 
     try:
-        final_text = await _tool_loop(db, user, messages, adapter=adapter, media_sink=media_sink)
+        final_text = await _tool_loop(db, user, messages, adapter=adapter,
+                                      media_sink=media_sink, inbound_images=images)
     except llm_provider.LLMNotConfiguredError:
         final_text = NOT_CONFIGURED_REPLY
     except llm_provider.LLMLimitError:
@@ -1391,6 +1410,11 @@ async def _tool_loop(
     messages: List[dict],
     adapter: Optional["LLMProviderAdapter"] = None,
     media_sink: Optional[list] = None,
+    # The pictures this very turn carried. A tool that acts on an image gets
+    # it from here, never from the model's own arguments: naming a picture is
+    # how a model would file one it had not been handed, and a receipt can
+    # carry a card number, a name and a signature.
+    inbound_images: Optional[list] = None,
     max_model_calls: Optional[int] = None,
     lean: bool = False,
 ) -> str:
@@ -1473,7 +1497,8 @@ async def _tool_loop(
                 if mismatch is not None:
                     result = mismatch
                 else:
-                    result = _execute_tool_safely(db, user, call.name, call.arguments or {}, media_sink)
+                    result = _execute_tool_safely(db, user, call.name, call.arguments or {},
+                                                  media_sink, inbound_images)
                     executions += 1
                     executed.append((call.name, result if isinstance(result, dict) else {}))
             messages.append({"role": "tool", "name": call.name, "result": result})
@@ -1548,7 +1573,7 @@ def _summarize_turn(executed: List[Tuple[str, dict]]) -> str:
     return f"{opener} — {', '.join(parts)}."
 
 
-def _execute_tool_safely(db: Session, user: models.BatAccount, name: str, args: dict, media_sink: Optional[list] = None) -> dict:
+def _execute_tool_safely(db: Session, user: models.BatAccount, name: str, args: dict, media_sink: Optional[list] = None, inbound_images: Optional[list] = None) -> dict:
     """Run one tool; any failure becomes an error result for the model.
 
     Bad model arguments (missing keys, wrong types) and DB errors used to
@@ -1556,7 +1581,8 @@ def _execute_tool_safely(db: Session, user: models.BatAccount, name: str, args: 
     after earlier tools in the same turn had already committed.
     """
     try:
-        return execute_tool(db, user, name, args, media_sink=media_sink)
+        return execute_tool(db, user, name, args, media_sink=media_sink,
+                            inbound_images=inbound_images)
     except Exception as exc:  # noqa: BLE001 — reported back to the model
         db.rollback()
         logger.warning("alfred_tool_failed", tool=name, error_type=type(exc).__name__, error=str(exc)[:200])

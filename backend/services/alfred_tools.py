@@ -25,6 +25,7 @@ from services import (
     notes_service,
     profile_service,
     provider_config_service,
+    receipt_service,
     stats_service,
     telegram_service,
 )
@@ -537,6 +538,17 @@ WRITE_TOOLS = [
          "note": {"type": "string", "description": "What it was, in their words. At most 200 characters."},
          "when": {"type": "string", "description": "YYYY-MM-DD. Defaults to today on their own clock."},
      }, "required": ["amount", "from_account"]}},
+    {"name": "read_receipt", "description": "They have sent a PHOTOGRAPH of a receipt, cheque or bill and want it logged. Read the picture, then call this with what you actually read. It does NOT write the record: it stages it and asks them to confirm, because the figure came out of a picture rather than out of their mouth. Never call it for anything but an image they just sent. If you cannot read the total, do not call it at all — say which part defeated you and ask them.",
+     "parameters": {"type": "object", "properties": {
+         "kind": {"type": "string", "enum": ["expense", "income"], "description": "Almost always expense. A receipt records a dealing with somebody else, so it is never a transfer."},
+         "amount": {"type": "string", "description": "The TOTAL actually printed on it, in the account's own currency — not a subtotal, not a line item, not the change given. If two numbers are both plausible as the total, do not choose: leave this out, name both to them, and ask."},
+         "when": {"type": "string", "description": "YYYY-MM-DD, the date printed on the receipt. Omit it if the receipt does not show one or you cannot read it — and then say so in could_not_read, because today is a guess, not a reading."},
+         "from_account": {"type": "string", "description": "For an expense: which account it came out of, if the receipt says (a card's last digits, \"CASH\"). Omit it when they have exactly one account, or when you cannot tell."},
+         "to_account": {"type": "string", "description": "For an income: which account it landed in."},
+         "category": {"type": "string", "description": "The category the merchant and the items suggest, by name. Leave it out rather than guessing — an uncategorised record is visible and fixable, a wrongly categorised one is not."},
+         "note": {"type": "string", "description": "The merchant, and what was bought if the receipt makes it plain. Their words where you have them, at most 200 characters."},
+         "could_not_read": {"type": "array", "items": {"type": "string", "enum": ["amount", "date", "merchant", "category", "account"]}, "description": "Every field you did NOT genuinely read off the picture — blurred, cut off, absent, or ambiguous. This is not an admission of failure, it is the point: what you name here is shown to them as yours rather than the receipt's, so they know what to check. Inventing a confident date is a worse outcome than saying you could not see one."},
+     }, "required": ["kind", "amount"]}},
     {"name": "log_income", "description": "Record money received. Name the account it landed in; if they only have one, you may leave it out. Same category rule as log_expense: the most specific one that truly fits, or none at all.",
      "parameters": {"type": "object", "properties": {
          "amount": {"type": "string", "description": "The amount in the account's OWN currency, as the person said it — \"45000\", \"12.50\". Not minor units: the system converts, and it refuses rather than rounds. Never a negative number; the kind of record carries the direction."},
@@ -807,7 +819,7 @@ CAPABILITY_GROUPS = [
         "show_daily_brief"]),
     ("Money (only if their finance track is on)", [
         "get_finance_overview", "list_transactions",
-        "log_expense", "log_income", "log_transfer",
+        "log_expense", "log_income", "log_transfer", "read_receipt",
         "update_transaction", "delete_transaction"]),
     ("Himself and the board at large", [
         "find_on_board", "alfred_remember", "alfred_recall", "alfred_list_memory_topics",
@@ -880,7 +892,7 @@ def tools_for(db: Session, current_user: models.BatAccount) -> list:
 
 FINANCE_TOOL_NAMES = {
     "get_finance_overview", "list_transactions",
-    "log_expense", "log_income", "log_transfer",
+    "log_expense", "log_income", "log_transfer", "read_receipt",
     "update_transaction", "delete_transaction",
 }
 
@@ -1032,6 +1044,59 @@ def _log_money(db, current_user, kind: str, args: Dict[str, Any]) -> Dict[str, A
             "account_balance": _money(
                 finance_service.account_balance_minor(db, current_user, anchor_id),
                 anchor.currency)}
+
+
+def _read_receipt(db, current_user, args: Dict[str, Any],
+                  inbound_images: Optional[list]) -> Dict[str, Any]:
+    """Stage a row read off a photograph. Writes nothing to the ledger.
+
+    The image is taken from the TURN, never from the model's arguments. A
+    model that could name which picture to file would be able to file one
+    it was not handed — and the receipt is the most sensitive image in the
+    app, since it can carry a card number, a name and a signature.
+    """
+    if not inbound_images:
+        return {"error": ("There is no photograph in this message. This tool "
+                          "is only for an image they have just sent.")}
+
+    anchor = (finance_service.get_account(
+        db, current_user,
+        finance_service.resolve_account_ref(db, current_user,
+                                            args.get("from_account")
+                                            or args.get("to_account")))
+        if (args.get("from_account") or args.get("to_account")) else None)
+    accounts = finance_service.list_accounts(db, current_user)
+    if anchor is None and len(accounts) == 1:
+        anchor = accounts[0]
+    if anchor is None:
+        names = ", ".join(a.name for a in accounts)
+        return {"error": ("Which account was it paid from? Theirs are: "
+                          + (names or "none yet, so there is nowhere to put this."))}
+
+    try:
+        amount_minor = finance_service.to_minor(args.get("amount"), anchor.currency)
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+    first = inbound_images[0]
+    attachment_id = receipt_service.stage_image(
+        db, current_user, data=first.get("data") or b"",
+        content_type=first.get("mime_type") or "image/jpeg")
+
+    try:
+        return receipt_service.propose(
+            db, current_user,
+            kind=str(args.get("kind") or "expense"),
+            amount_minor=amount_minor,
+            occurred_on=args.get("when"),
+            from_account=args.get("from_account"),
+            to_account=args.get("to_account"),
+            category=args.get("category"),
+            note=args.get("note"),
+            could_not_read=args.get("could_not_read"),
+            attachment_id=attachment_id)
+    except ValueError as exc:
+        return {"error": str(exc)}
 
 
 def _correct_money(db, current_user, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -1200,6 +1265,7 @@ TARGETED_TOOL_NAMES = {
 def execute_tool(
     db: Session, current_user: models.BatAccount, name: str, args: Dict[str, Any],
     media_sink: Optional[list] = None,
+    inbound_images: Optional[list] = None,
 ) -> Dict[str, Any]:
     """Execute a non-destructive tool with the authenticated user injected.
 
@@ -1509,6 +1575,8 @@ def execute_tool(
                 "count": len(rows)}
     if name == "update_transaction":
         return _correct_money(db, current_user, args)
+    if name == "read_receipt":
+        return _read_receipt(db, current_user, args, inbound_images)
     if name in ("log_expense", "log_income", "log_transfer"):
         return _log_money(db, current_user,
                           {"log_expense": "expense", "log_income": "income",

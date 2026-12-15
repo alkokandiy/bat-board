@@ -24,6 +24,7 @@ import pytest
 import models
 from database import SessionLocal
 from services import habit_service
+from services.timezones import local_date
 
 _n = [4200000]
 
@@ -60,8 +61,22 @@ def _done(db, habit, *days_ago):
     db.commit()
 
 
+def _today() -> date:
+    """THEIR today, never the machine's.
+
+    Every user in this file is in UTC, so their day is the UTC day. This
+    machine is not in UTC, so for the hours between local midnight and UTC
+    midnight `_today()` is already tomorrow as far as every habit here
+    is concerned — the whole file failed, nightly, on precisely the bug it
+    was written to prevent. Hard-coding the user's timezone is not a
+    shortcut: `_mk_user` fixes it at UTC, and a test that wants another one
+    should say so and build its own dates.
+    """
+    return local_date(datetime.now(timezone.utc), timezone.utc)
+
+
 def _ago(n):
-    return (date.today() - timedelta(days=n)).isoformat()
+    return (_today() - timedelta(days=n)).isoformat()
 
 
 def _kept_days(db, habit, user):
@@ -100,7 +115,7 @@ def test_a_day_that_has_not_happened_is_refused():
         h = _habit(db, uid)
         with pytest.raises(ValueError):
             habit_service.check_in_habit_on(
-                db, user, h.id, (date.today() + timedelta(days=1)).isoformat())
+                db, user, h.id, (_today() + timedelta(days=1)).isoformat())
         assert not _kept_days(db, h, user)
     finally:
         db.close()
@@ -113,7 +128,7 @@ def test_today_still_goes_through_the_live_path():
     try:
         user = db.get(models.BatAccount, uid)
         h = _habit(db, uid)
-        habit_service.check_in_habit_on(db, user, h.id, date.today().isoformat())
+        habit_service.check_in_habit_on(db, user, h.id, _today().isoformat())
         db.refresh(h)
         assert h.streak == 1
         assert h.last_completed is not None
@@ -376,7 +391,7 @@ class TestWhatTheMonthViewSaysIsEditable:
         db = SessionLocal()
         try:
             h = _habit(db, uid)
-            today = self._days(db, uid, h)[date.today().isoformat()]
+            today = self._days(db, uid, h)[_today().isoformat()]
             assert today["state"] == "today"
             assert today["editable"] is True
         finally:
@@ -389,7 +404,7 @@ class TestWhatTheMonthViewSaysIsEditable:
         try:
             h = _habit(db, uid)
             _done(db, h, 0)
-            today = self._days(db, uid, h)[date.today().isoformat()]
+            today = self._days(db, uid, h)[_today().isoformat()]
             assert today["state"] == "done"
         finally:
             db.close()
@@ -407,10 +422,10 @@ class TestWhatTheMonthViewSaysIsEditable:
             # Every weekday except today, so this test does not depend on
             # which day of the week it is run.
             h.weekdays = ",".join(str(w) for w in range(7)
-                                  if w != date.today().weekday())
+                                  if w != _today().weekday())
             h.created_at = datetime.now(timezone.utc) - timedelta(days=40)
             db.commit()
-            today = self._days(db, uid, h)[date.today().isoformat()]
+            today = self._days(db, uid, h)[_today().isoformat()]
             assert today["state"] == "not_due"
             assert today["editable"] is True
         finally:
@@ -423,8 +438,8 @@ class TestWhatTheMonthViewSaysIsEditable:
         try:
             h = _habit(db, uid)
             user = db.get(models.BatAccount, uid)
-            habit_service.skip_habit(db, user, h.id, on=date.today().isoformat())
-            today = self._days(db, uid, h)[date.today().isoformat()]
+            habit_service.skip_habit(db, user, h.id, on=_today().isoformat())
+            today = self._days(db, uid, h)[_today().isoformat()]
             assert today["state"] == "rested"
         finally:
             db.close()
@@ -437,7 +452,7 @@ class TestWhatTheMonthViewSaysIsEditable:
             h = _habit(db, uid)
             days = self._days(db, uid, h)
             later = [d for d in days.values()
-                     if d["date"] > date.today().isoformat()]
+                     if d["date"] > _today().isoformat()]
             assert later, "the month needs a future day in it"
             assert all(d["state"] == "upcoming" for d in later)
         finally:
@@ -456,7 +471,7 @@ class TestWhatTheMonthViewSaysIsEditable:
             db.commit()
             days = self._days(db, uid, h)
             spare = [d for d in days.values()
-                     if d["state"] == "not_due" and d["date"] < date.today().isoformat()]
+                     if d["state"] == "not_due" and d["date"] < _today().isoformat()]
             assert spare, "a weekly habit should leave some days unasked"
             assert all(d["editable"] is True for d in spare)
         finally:
@@ -470,7 +485,7 @@ class TestWhatTheMonthViewSaysIsEditable:
             h = _habit(db, uid)
             days = self._days(db, uid, h)
             later = [d for d in days.values()
-                     if d["date"] > date.today().isoformat()]
+                     if d["date"] > _today().isoformat()]
             assert later, "the month needs a future day in it"
             assert all(d["editable"] is False for d in later)
         finally:
