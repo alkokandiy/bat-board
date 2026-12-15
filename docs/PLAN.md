@@ -40,8 +40,8 @@ document you had open. Its content is at the end of this file under
 | 26 | The ledger | done (2026-11-20) |
 | 27 | Alfred can log it, and what he is allowed to say | done (2026-12-06) |
 | 28 | Bringing the history in, and getting it out | done (2026-11-29) |
-| 29 | Budgets, and the month that starts on payday | open |
-| 30 | The predictable half, posted for you | open |
+| 29 | Budgets, and the month that starts on payday | **parked by the owner, 2026-12-16** |
+| 30 | The predictable half, posted for you | **parked by the owner, 2026-12-16** |
 | 31 | Where the money went | done (2026-12-03) |
 | 32 | What the next months look like | open |
 | 33 | Things you are saving for | open |
@@ -57,7 +57,7 @@ document you had open. Its content is at the end of this file under
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**24 done, 13 open, 8 dropped.**
+**24 done, 11 open, 2 parked, 8 dropped.**
 
 ---
 
@@ -789,7 +789,19 @@ first-class feature in a product holding somebody's ledger, not a courtesy.
 **Done when** a real export file lands as rows whose totals match the source
 file, and a second import of the same file creates nothing new.
 
-## 29 — Budgets, and the month that starts on payday
+## 29 — Budgets, and the month that starts on payday — PARKED
+
+**Parked, not dropped, on 2026-12-16.** The owner does not want a budget
+right now. Shelved whole and ready to pull off the shelf when he says so —
+so nothing below is deleted, and nothing elsewhere should be built to
+assume a budget exists.
+
+Worth knowing when it comes back: the hard half is already in the codebase
+and shipped for other reasons. `period_start_day` is on the account,
+`period_window` and `current_window` are in `finance_service`, and Alfred
+already answers "this month" through them. What is missing is a budget
+table, the payday setting in front of a person, and the bars.
+
 
 A monthly budget per category, with weekly and annual periods, and spend against
 it. The period start day is a per-user setting resolved through
@@ -803,7 +815,19 @@ opt-in per budget, off by default.
 **Done when** a budget whose month starts on the 25th reports the right window
 in any timezone.
 
-## 30 — The predictable half, posted for you
+## 30 — The predictable half, posted for you — PARKED
+
+**Parked, not dropped, on 2026-12-16.** It automates the half of logging
+that is knowable in advance, and the owner's outgoings are not predictable
+at the moment — so it would automate almost nothing. He expects to want it
+when that changes. Shelved whole; nothing below is deleted.
+
+The design holds whenever it comes back, and the hard part is unchanged:
+scheduling rides on the existing minute tick, which can fire on two workers
+at once, so posting goes insert-first against a UNIQUE constraint. A salary
+posted twice is a corrupted ledger whose first symptom is a balance nobody
+can explain.
+
 
 Salary, rent, subscriptions, loan instalments — recurring transactions and
 automatic transfers on a configurable frequency. This removes the half of the

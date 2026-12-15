@@ -62,3 +62,8 @@ research_notes/
 frontend/.claude/
 frontend/preview.html
 frontend/src/preview.jsx
+
+# The owner's own context — plans, circumstances, reasons behind decisions.
+# This repository is PUBLIC. Anything personal that shapes a decision lives
+# here, and only the technical shape of the decision goes into docs/.
+private/
