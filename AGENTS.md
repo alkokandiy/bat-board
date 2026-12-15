@@ -93,6 +93,12 @@ Never run a dev server to "check" something; run the tests.
    seeded from the owner's own export, which put a month of his income into a
    public `.js` file. When building against a real file, read it from outside
    the repo and invent the numbers that go in.
+   **The owner's own context lives in `private/`, which is gitignored** —
+   plans, circumstances, the reasons behind decisions. Read it for context;
+   never quote or paraphrase it into a tracked file, a commit message, a PR
+   description, a test fixture or a comment, and never `git add -f` it. What
+   reaches `docs/PLAN.md` is the technical shape of a decision, never the
+   life behind it.
 7. Tests are part of the change, not an afterthought — and a bug fix gets a test
    that fails before the fix.
 
