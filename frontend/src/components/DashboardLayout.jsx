@@ -72,24 +72,32 @@ export default function DashboardLayout({ account, currentView, onViewChange = (
 
   const isCollapsed = sidebarCollapsed;
 
+  // `dvh`, not the viewport units: on iOS the URL bar counts towards those
+  // but not towards what you can see, so a full-height shell comes out
+  // around 60px taller than the screen and the bottom bar hangs off it.
   return (
-    <div className="h-screen bg-bat-bg text-ink flex flex-col font-sans overflow-hidden">
+    <div className="h-[100dvh] px-safe bg-bat-bg text-ink flex flex-col font-sans overflow-hidden">
       {!focusMode && (
-        <header className="h-16 border-b border-white/[0.04] flex items-center justify-between px-6 bg-bat-surface z-10">
+        <header className="h-16 pt-safe box-content border-b border-white/[0.04]
+          flex items-center justify-between px-4 sm:px-6 bg-bat-surface z-10">
           <div className="flex items-center space-x-3">
             <button
               onClick={() => onViewChange('dashboard')}
-              className="font-display text-signal-self text-2xl tracking-widest hover:brightness-110 transition-all duration-200 ease-soft"
+              className="font-display text-signal-self text-xl sm:text-2xl tracking-widest
+                whitespace-nowrap hover:brightness-110 transition-all duration-200 ease-soft"
               title="Back to Command Center"
             >
               BAT-BOARD
             </button>
-            <span className="text-[10px] bg-bat-raised text-ink-muted px-2.5 py-1 rounded-chip font-mono uppercase tracking-widest ring-1 ring-bat-line">
+            {/* Decoration, and the first thing to go when 375px of header
+                has to hold a wordmark, a score and a way out. */}
+            <span className="hidden sm:inline text-[10px] bg-bat-raised text-ink-muted px-2.5 py-1
+              rounded-chip font-mono uppercase tracking-widest ring-1 ring-bat-line">
               SYSTEM ONLINE
             </span>
           </div>
 
-          <div className="flex items-center space-x-6">
+          <div className="flex items-center gap-3 sm:gap-6">
             <div className="text-right hidden sm:block">
               <div className="text-sm font-semibold text-ink">{username}</div>
               <div className="text-[10px] text-signal-self font-mono uppercase tracking-widest font-semibold">
@@ -102,7 +110,8 @@ export default function DashboardLayout({ account, currentView, onViewChange = (
             </div>
             <button
               onClick={onLogout}
-              className="text-[10px] text-ink-faint hover:text-signal-late transition-colors duration-200 font-mono uppercase tracking-widest"
+              className="touch-target flex items-center justify-center text-[10px] text-ink-faint
+                hover:text-signal-late transition-colors duration-200 font-mono uppercase tracking-widest"
               title="Disconnect"
             >
               EXIT
@@ -235,13 +244,21 @@ export default function DashboardLayout({ account, currentView, onViewChange = (
           </aside>
         )}
 
-        <main className={`flex-1 min-h-0 bg-bat-bg overflow-y-auto ${focusMode ? 'p-0' : 'p-6 md:p-8'}`}>
+        {/* Tighter padding on a phone: 24px a side on a 390px screen is an
+            eighth of the width given to nothing. */}
+        <main className={`flex-1 min-h-0 bg-bat-bg overflow-y-auto
+          ${focusMode ? 'p-0' : 'p-4 sm:p-6 md:p-8'}`}>
           {children}
         </main>
       </div>
 
       {!focusMode && (
-        <nav className="md:hidden border-t border-white/[0.04] bg-bat-surface h-16 flex items-center justify-around px-2 shrink-0">
+        <nav
+          /* `pb-safe` on the bar itself rather than a spacer underneath it:
+             the bar is the last thing on screen, so the home indicator has
+             to sit in the bar's own padding or it floats over the labels. */
+          className="md:hidden border-t border-white/[0.04] bg-bat-surface
+            h-16 pb-safe box-content flex items-center justify-around px-1 shrink-0">
           {navItems.map((item) => {
             const isActive = currentView === item.id;
             const Icon = ICON_MAP[item.id];
@@ -249,7 +266,10 @@ export default function DashboardLayout({ account, currentView, onViewChange = (
               <button
                 key={item.id}
                 onClick={() => onViewChange(item.id)}
-                className={`flex flex-col items-center justify-center py-2 px-2 transition-colors duration-200 ${isActive ? 'text-signal-self' : 'text-ink-faint'}`}
+                aria-current={isActive ? 'page' : undefined}
+                className={`touch-target flex flex-1 flex-col items-center justify-center
+                  py-2 transition-colors duration-200
+                  ${isActive ? 'text-signal-self' : 'text-ink-faint'}`}
               >
                 <span className="w-6 h-6 flex items-center justify-center">
                   <Icon size={16} strokeWidth={1.5} />
@@ -258,10 +278,6 @@ export default function DashboardLayout({ account, currentView, onViewChange = (
               </button>
             );
           })}
-          <button onClick={onLogout} aria-label="Sign out" className="flex flex-col items-center justify-center py-2 px-2 text-ink-faint hover:text-signal-late transition-colors duration-200">
-            <span className="w-6 h-6 flex items-center justify-center text-xs font-bold border border-current rounded">X</span>
-            <span className="text-[9px] mt-1 font-semibold">Exit</span>
-          </button>
         </nav>
       )}
     </div>

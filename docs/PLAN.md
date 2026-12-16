@@ -53,11 +53,11 @@ document you had open. Its content is at the end of this file under
 | 39 | The app has a face | open |
 | 40a | Categories you can shape | done (2026-12-04) |
 | 40 | Everything recorded can be corrected | ✅ done 2026-12-12 |
-| 41 | It feels like an app on the phone | open |
+| 41 | It feels like an app on the phone | done (2026-12-16) |
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**25 done, 10 open, 2 parked, 8 dropped.**
+**26 done, 9 open, 2 parked, 8 dropped.**
 
 ---
 
@@ -1196,10 +1196,7 @@ differing items, which reads just as true of a title: "Chapter 3" is not
 
 ---
 
-## 41 — It feels like an app on the phone
-
-**Open, and deliberately not next.** The owner's call on 2026-12-03: do it
-when the queue arrives at it.
+## 41 — It feels like an app on the phone ✅ done 2026-12-16
 
 The owner uses bat-board as a web app on an iPhone. It is currently a desktop
 site that happens to fit. Asked for on 2026-12-03, including Apple's **Liquid
@@ -1269,6 +1266,55 @@ notch or the home bar, no input zooms the page, and every control reachable
 by mouse is reachable by thumb.
 
 Shares the manifest and icons with **39**, so they are built together.
+
+### What shipped
+
+The audit above held, with three corrections found by measuring rather than
+reading: the bottom tab bar **already existed** (it needed the safe-area
+inset and real targets, not building); `font-mono` is used 282 times and
+there is no `mono` key in the Tailwind config, so **Share Tech Mono was
+downloaded on every page load and never applied**; and Exit appeared twice,
+in the header and as an eighth tab on a bar already sharing 375px.
+
+- **The shell.** `viewport-fit=cover`, `theme-color`, the Apple standalone
+  meta, a manifest and a drawn icon set. Four font stylesheets became one,
+  three families, and the weights Inter actually uses — no visual change,
+  one round trip instead of four.
+- **`dvh` everywhere**, including the three splash screens.
+- **Safe areas on the shell**, not on `main`. See the trap below.
+- **Touch.** The eight hover-only controls get a `can-hover:` variant, so
+  they hide only where a mouse exists. Targets grew in the shared
+  primitives rather than in forty call sites: `IconButton` 28 → 40,
+  `Button` and `Segmented` to 44 and 36 below `sm`, the ledger row's three
+  actions to 44 tall, the arithmetic chips from **32×20** — the smallest
+  controls in the app, on the one feature built for a phone — to 44×40.
+  The mission checkbox keeps its 20px box and takes the tap out to 44 with
+  a pseudo-element, so the hit area grows and the layout does not move.
+- **Dialogs are bottom sheets** below `sm` and centred cards above it.
+- **Rows restack.** A ledger row gave a quarter of its width to the
+  category and squeezed the note to "Gro…"; the category now joins the
+  account on the second line. A mission's five actions take their own row,
+  so the title stops wrapping to three lines.
+
+### The trap this phase is really about
+
+`.px-safe` and `p-4` set the same two properties. Which wins is decided by
+**stylesheet order, not class order** — the custom utility did, and `main`
+rendered with **zero horizontal padding** at every width. It looked
+deliberate, which is why nothing caught it. The insets moved to the shell,
+which has no padding of its own.
+
+jsdom applies no Tailwind, so no rendering test can see a CSS conflict.
+`frontend/src/__tests__/mobile.test.js` reads the source instead: it fails
+the build if a safe-area utility ever lands on an element that also sets
+that padding, if a `vh` unit returns, if a control hides behind hover
+alone, if an input drops below 16px, or if a dialog stays centred on a
+phone. It found a live second instance of the same bug the day it was
+written. Sixteen deliberate mutations, sixteen caught.
+
+**Liquid Glass stays out**, per the withdrawal above.
+
+The manifest and icons are built, so **39** inherits them.
 
 ---
 

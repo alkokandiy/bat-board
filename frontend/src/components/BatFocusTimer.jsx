@@ -689,7 +689,7 @@ export default function BatFocusTimer({
           display: 'flex',
           flexDirection: 'column',
           width: '100vw',
-          height: '100vh',
+          height: '100dvh',   // see DashboardLayout: `vh` counts the URL bar
           overflow: 'hidden',
           fontFamily: "'Inter', sans-serif",
         }}

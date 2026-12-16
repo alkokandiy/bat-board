@@ -1,0 +1,146 @@
+/**
+ * The phone rules that nothing else can catch.
+ *
+ * jsdom applies no Tailwind, so a CSS conflict is invisible to a rendering
+ * test — and the worst bug in this phase was exactly that: `.px-safe` and
+ * `p-4` set the same two properties, mine landed later in the stylesheet,
+ * and the whole app rendered with zero horizontal padding. It looked
+ * deliberate. These read the source instead.
+ */
+import { describe, it, expect } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SRC = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(SRC, '..');
+
+const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+  const full = join(dir, e.name);
+  if (e.isDirectory()) return e.name === '__tests__' ? [] : walk(full);
+  return /\.jsx?$/.test(e.name) ? [full] : [];
+});
+
+const FILES = walk(SRC).map((f) => [f.replace(`${SRC}/`, ''), readFileSync(f, 'utf8')]);
+const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+const css = readFileSync(join(SRC, 'index.css'), 'utf8');
+
+/** Every class list in the source, however it is written. */
+const classLists = (source) =>
+  [...source.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)]
+    // Keep what is INSIDE an interpolation, stripped of its syntax. The
+    // padding that `px-safe` clobbered lived in a ternary — throwing
+    // `${...}` away made the one real instance invisible to this check.
+    .map((m) => (m[1] ?? m[2])
+      .replace(/\$\{([^}]*)\}/g, (_, inner) => inner.replace(/[^\w\s:[\]/.%-]/g, ' '))
+      .replace(/\s+/g, ' '));
+
+describe('the shell', () => {
+  it('asks for the safe areas, or env() reads as zero everywhere', () => {
+    // Must be the meta tag, not any mention: the first version of this
+    // test passed on the HTML comment that explains the meta tag.
+    const meta = html.match(/<meta name="viewport" content="([^"]*)"/);
+    expect(meta?.[1]).toContain('viewport-fit=cover');
+  });
+
+  it('declares a theme colour matching the page', () => {
+    // Safari tints the status bar from what is near the top. A mismatch
+    // shows as a bright strip above the header.
+    expect(html).toMatch(/name="theme-color" content="#0b0b0f"/);
+  });
+
+  it('ships a manifest and an icon, so it can be added to a home screen', () => {
+    expect(html).toMatch(/rel="manifest"/);
+    expect(html).toMatch(/rel="apple-touch-icon"/);
+  });
+
+  it('loads its fonts in one request', () => {
+    // Four render-blocking stylesheets, one of which was never applied.
+    const requests = html.match(/fonts\.googleapis\.com\/css2/g) || [];
+    expect(requests.length).toBe(1);
+  });
+});
+
+describe('no viewport unit that lies about its height', () => {
+  it('uses dvh rather than vh for anything full-height', () => {
+    // iOS counts the URL bar towards `vh` but not towards what you can
+    // see, so a 100vh shell hangs ~60px off the bottom of the screen.
+    const offenders = FILES
+      .filter(([, src]) => /h-screen(?![a-z-])|100vh/.test(src))
+      .map(([name]) => name);
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('the safe-area utilities', () => {
+  const SAFE = /\b(p[btlrxy]?-safe)\b/;
+  // They SET padding. Anything that also sets the same side wins or loses
+  // by stylesheet order, which is not a thing to leave to chance.
+  const CLASHES = {
+    'pt-safe': /\b(p-\d|py-\d|pt-\d)/,
+    'pb-safe': /\b(p-\d|py-\d|pb-\d)/,
+    'pl-safe': /\b(p-\d|px-\d|pl-\d)/,
+    'pr-safe': /\b(p-\d|px-\d|pr-\d)/,
+    'px-safe': /\b(p-\d|px-\d|pl-\d|pr-\d)/,
+  };
+
+  it('never sits on an element that also sets that padding', () => {
+    const offenders = [];
+    for (const [name, src] of FILES) {
+      for (const list of classLists(src)) {
+        const safe = list.match(SAFE)?.[1];
+        if (!safe) continue;
+        // Responsive overrides are fine: they are a different breakpoint.
+        const bare = list.replace(/\b\w+:[^\s]+/g, ' ');
+        if (CLASHES[safe]?.test(bare)) offenders.push(`${name}: ${list.trim()}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('is defined for every side the source uses', () => {
+    const used = new Set(FILES.flatMap(([, src]) =>
+      [...src.matchAll(/\b(p[btlrxy]?-safe|mb-safe)\b/g)].map((m) => m[1])));
+    for (const name of used) expect(css).toContain(`.${name} {`);
+  });
+});
+
+describe('touch', () => {
+  it('hides nothing behind hover alone', () => {
+    // There is no hover on a touchscreen: such a control is invisible, or
+    // needs a first tap that does nothing but reveal it. The delete button
+    // on a money row was one of eight.
+    const offenders = FILES
+      .filter(([, src]) => /(?<!can-hover:)opacity-0 group-hover:opacity-100/.test(src))
+      .map(([name]) => name);
+    expect(offenders).toEqual([]);
+  });
+
+  it('pins inputs at 16px, because Safari zooms below that and stays zoomed', () => {
+    expect(css).toMatch(/input,\s*\n?\s*select,\s*\n?\s*textarea\s*\{[^}]*font-size:\s*16px/);
+  });
+
+  it('kills the grey tap flash', () => {
+    expect(css).toMatch(/-webkit-tap-highlight-color:\s*transparent/);
+  });
+
+  it('stops the page rubber-banding behind a sheet', () => {
+    expect(css).toMatch(/overscroll-behavior-y:\s*none/);
+  });
+});
+
+describe('dialogs', () => {
+  it('are bottom sheets on a phone and centred above it', () => {
+    // A centred card on a 375px screen is a desktop dialog that happens to
+    // fit. A sheet is what the thumb expects and where the thumb already is.
+    const offenders = [];
+    for (const [name, src] of FILES) {
+      for (const list of classLists(src)) {
+        if (!/\bfixed\b/.test(list) || !/\binset-0\b/.test(list)) continue;
+        if (!/\bitems-center\b/.test(list)) continue;
+        if (!/items-end/.test(list)) offenders.push(`${name}: ${list.trim()}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});

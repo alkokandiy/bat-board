@@ -79,14 +79,14 @@ export default function CategoryManager({ categories, kind: initialKind = 'expen
   const open = openId ? mine.find((c) => String(c.id) === String(openId)) : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-md"
          onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Categories"
         data-testid="category-manager"
-        className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-card
+        className="w-full max-w-xl max-h-[88dvh] overflow-y-auto pb-safe rounded-t-2xl sm:rounded-card
           bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line-strong
           shadow-lift animate-rise-in"
         onClick={(e) => e.stopPropagation()}

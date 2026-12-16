@@ -45,7 +45,7 @@ function LoginScreen({ onLogin }) {
   };
 
   return (
-    <div className="min-h-screen bg-bat-bg text-ink flex flex-col items-center justify-center font-sans px-4">
+    <div className="min-h-[100dvh] bg-bat-bg text-ink flex flex-col items-center justify-center font-sans px-4">
       <div className="max-w-sm w-full space-y-8">
         <div className="text-center space-y-2">
           <div className="text-signal-self text-5xl font-bold tracking-widest">BAT-BOARD</div>
@@ -697,7 +697,7 @@ export default function App() {
 
   if (loading && localStorage.getItem('bat_access_token')) {
     return (
-      <div className="min-h-screen bg-bat-bg text-ink flex flex-col items-center justify-center font-sans">
+      <div className="min-h-[100dvh] bg-bat-bg text-ink flex flex-col items-center justify-center font-sans">
         <div className="text-center space-y-4">
           <div className="text-signal-self text-4xl animate-pulse font-bold tracking-widest">BAT-BOARD</div>
           <div className="text-xs text-ink-faint font-mono tracking-widest">DECRYPTING SECURITY LEDGER...</div>
@@ -712,7 +712,7 @@ export default function App() {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-bat-bg text-ink flex flex-col items-center justify-center font-sans px-4">
+      <div className="min-h-[100dvh] bg-bat-bg text-ink flex flex-col items-center justify-center font-sans px-4">
         <div className="max-w-md w-full bg-bat-surface p-6 rounded-lg border border-signal-late/30 text-center space-y-4">
           <div className="text-signal-late text-3xl font-bold">BOOT CRITICAL ERROR</div>
           <p className="text-sm text-ink-muted">{error}</p>
