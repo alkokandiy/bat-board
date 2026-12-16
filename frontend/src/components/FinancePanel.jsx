@@ -8,7 +8,7 @@ import LedgerImport from './LedgerImport';
 import CategoryDonut, { sliceUp } from './CategoryDonut';
 import CategoryManager from './CategoryManager';
 import ReceiptsDialog from './ReceiptsDialog';
-import { formatMinor, monthWindow, toDateString } from '../utils/money';
+import { formatCompact, formatMinor, monthWindow, toDateString } from '../utils/money';
 
 /**
  * The ledger screen: one month, four ways of looking at it.
@@ -404,6 +404,26 @@ function DayDialog({ date, rows, currency, accounts, categories,
   );
 }
 
+/**
+ * True on a phone-width screen. Not a Tailwind `sm:` pair, because the two
+ * spellings of an amount are TEXT: rendering both and hiding one with CSS
+ * leaves the hidden one in the accessibility tree, and a screen reader
+ * reads the month's spending out twice, in two different ways.
+ */
+function useNarrow() {
+  const query = '(max-width: 639px)';
+  const supported = typeof window !== 'undefined' && typeof window.matchMedia === 'function';
+  const [narrow, setNarrow] = useState(() => (supported ? window.matchMedia(query).matches : false));
+  useEffect(() => {
+    if (!supported) return undefined;
+    const mq = window.matchMedia(query);
+    const onChange = (e) => setNarrow(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [supported]);
+  return narrow;
+}
+
 function Figure({ label, value, currency, tone }) {
   // The net is NEVER coloured by its sign. Blue means money in and red means
   // money out, so a red total would be saying "this is spending", which it is
@@ -412,12 +432,21 @@ function Figure({ label, value, currency, tone }) {
   const colour = tone === 'in' ? 'text-sky-400'
     : tone === 'out' ? 'text-signal-late'
     : 'text-ink';
+  const narrow = useNarrow();
+  const full = formatMinor(value, currency);
   return (
     <div className="px-1.5 sm:px-3 py-3 text-center min-w-0">
       <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.1em] sm:tracking-[0.14em] text-ink-faint">{label}</div>
-      <div className={`mt-1 font-mono text-[11px] sm:text-sm tabular-nums whitespace-nowrap
-        overflow-hidden text-ellipsis ${colour}`}>
-        {formatMinor(value, currency)}
+      {/* These three are the headline. Spelled out in full, a month in som
+          runs to eleven characters, and three of those across 375px forced
+          them down to 11px — smaller than the row amounts underneath, so
+          the summary read as a footnote to its own ledger. Shortened on a
+          phone, they can be the size they deserve; the full figure stays on
+          the element, and the exact arithmetic is in the rows below. */}
+      <div className={`mt-1 font-mono tabular-nums whitespace-nowrap
+        ${narrow ? 'text-base' : 'text-sm'} ${colour}`}
+           title={full}>
+        {narrow ? formatCompact(value, currency) : full}
       </div>
     </div>
   );

@@ -275,3 +275,32 @@ function parseDecimal(text) {
   const [major = '', minor = ''] = raw.split('.');
   return { mantissa: Number(`${major || '0'}${minor}`), scale: minor.length };
 }
+
+/**
+ * "2,87M" — the same amount, short enough to be read at a glance.
+ *
+ * The three figures at the top of the Money screen are the headline, and a
+ * headline has to be bigger than the detail under it. In som, a month's
+ * spending runs to eleven characters, which at a third of a 375px screen
+ * forced them down to 11px — SMALLER than the row amounts beneath, so the
+ * summary read as a footnote to the ledger.
+ *
+ * Only ever used where the exact figure is also on the screen: this rounds,
+ * and a rounded number must never be the only answer a ledger gives. Below
+ * the threshold nothing is abbreviated, because "9 400" is already short
+ * and "9,4K" is a worse way to say it.
+ */
+export function formatCompact(minor, currency) {
+  const exp = exponent(currency);
+  const n = Number(minor || 0);
+  const major = Math.abs(n) / 10 ** exp;
+  if (major < 1e6) return formatMinor(minor, currency);
+
+  const prefix = n < 0 ? '-' : '';
+  const [value, suffix] = major >= 1e9 ? [major / 1e9, 'B'] : [major / 1e6, 'M'];
+  // One decimal up to 100, none above it: "847M" is no less useful than
+  // "847,3M" and is four characters shorter.
+  const text = value >= 100 ? String(Math.round(value))
+    : String(Math.round(value * 10) / 10).replace('.', ',');
+  return `${prefix}${text}${suffix}`;
+}

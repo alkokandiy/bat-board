@@ -1,0 +1,33 @@
+<!-- The app's mark, and the source every other size is made from.
+     Built from primitives and MIRRORED rather than hand-plotted: one half
+     is drawn and reflected, so the two wings cannot drift out of symmetry.
+     Two earlier attempts did, and read as a crown and then a sawtooth. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">
+  <defs>
+    <mask id="wingMask" maskUnits="userSpaceOnUse" x="0" y="0" width="1000" height="1000">
+      <g fill="#fff">
+        <ellipse cx="500" cy="570" rx="440" ry="270"/>   <!-- the span -->
+        <ellipse cx="500" cy="500" rx="100" ry="200"/>   <!-- the body -->
+        <polygon points="408,420 434,205 470,395"/>      <!-- the ear -->
+      </g>
+      <g fill="#000">
+        <ellipse cx="-20" cy="40" rx="420" ry="360"/>    <!-- swept leading edge -->
+        <!-- Scallops along the trailing edge. Circles, so the curve stays
+             smooth at 16px instead of breaking into teeth. -->
+        <circle cx="105" cy="650" r="115"/>
+        <circle cx="290" cy="720" r="125"/>
+        <circle cx="470" cy="775" r="125"/>
+        <!-- Everything below the scallops goes, or the span leaves slivers
+             in the corners that read as debris at tile size. -->
+        <rect x="0" y="735" width="1000" height="265"/>
+      </g>
+    </mask>
+    <clipPath id="leftHalf"><rect x="0" y="0" width="500" height="1000"/></clipPath>
+    <g id="wing" clip-path="url(#leftHalf)">
+      <rect width="1000" height="1000" fill="#FFD700" mask="url(#wingMask)"/>
+    </g>
+  </defs>
+  <rect width="1000" height="1000" rx="220" fill="#0b0b0f"/>
+  <use href="#wing"/>
+  <use href="#wing" transform="translate(1000,0) scale(-1,1)"/>
+</svg>

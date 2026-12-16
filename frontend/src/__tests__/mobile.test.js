@@ -129,6 +129,27 @@ describe('touch', () => {
   });
 });
 
+describe('the face', () => {
+  const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
+
+  it('keeps an editable source for the mark', () => {
+    // The icon shipped as four PNGs made by a script in a temp folder, so
+    // nobody could change it — which is the one thing the phase that asked
+    // for it said not to do. The SVG is the source AND the favicon.
+    const svg = read('public/icons/bat.svg');
+    expect(svg).toContain('<svg');
+    expect(html).toContain('type="image/svg+xml" href="/icons/bat.svg"');
+  });
+
+  it('draws the PNGs from that source and not from a second copy', () => {
+    // Two copies of a drawing drift the first time one is edited. The
+    // script parses the SVG rather than holding the numbers again.
+    const script = read('scripts/make_icons.py');
+    expect(script).toMatch(/bat\.svg/);
+    expect(script).toMatch(/ET\.parse/);
+  });
+});
+
 describe('the bottom edge', () => {
   it('leaves the tab bar alone', () => {
     // The soundtrack bar sat at `bottom-0` over `z-[999]`, which on a phone
