@@ -663,14 +663,16 @@ export default function CalendarPanel({ onFocusOn }) {
 
       {showForm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center
+            p-0 sm:p-4 bg-black/70 backdrop-blur-md"
           onClick={() => { if (form.title.trim() && !confirm('Discard unsaved changes?')) return; closeForm(); }}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label={editEvent ? 'Edit event' : 'New event'}
-            className="w-full max-w-md rounded-card bg-gradient-to-b from-bat-surface to-bat-bg
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto pb-safe
+              rounded-t-2xl sm:rounded-card bg-gradient-to-b from-bat-surface to-bat-bg
               ring-1 ring-bat-line-strong shadow-lift animate-rise-in"
             onClick={e => e.stopPropagation()}
           >

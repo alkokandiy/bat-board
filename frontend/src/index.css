@@ -23,7 +23,51 @@
     background-color: #1a1a1a; /* matte obsidian baseline */
     color: #f1f5f9;
     font-family: 'Inter', sans-serif;
+    /* Stops the whole page rubber-banding behind a sheet or a dialog, which
+       on iOS looks like the app has come loose from the screen. */
+    overscroll-behavior-y: none;
   }
+
+  /* Safari zooms the page when an input with a font-size under 16px takes
+     focus, and does NOT zoom back out afterwards — so one tap on a form
+     leaves the person scrolled sideways through a magnified app with no way
+     back but a pinch. The rule is the browser's, not a design choice, which
+     is why it lives in base rather than in each field. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* The grey flash iOS paints over anything tapped. It fires on divs and
+     labels too, so the app blinks in places nothing is happening. */
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer utilities {
+  /* Reported as zero unless index.html carries viewport-fit=cover.
+     These SET padding, they do not add to it — putting one on an element
+     that already has a `p-*` class silently wins and zeroes that side.
+     `main` lost all its horizontal padding that way. Use them on elements
+     with no padding of their own; `src/__tests__/mobile.test.js` fails the
+     build if the two ever meet again. */
+  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+  .pt-safe { padding-top: env(safe-area-inset-top); }
+  .pl-safe { padding-left: env(safe-area-inset-left); }
+  .pr-safe { padding-right: env(safe-area-inset-right); }
+  .px-safe {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  /* A fixed element cannot use the padding ones without changing its own
+     box, so it gets the inset as a margin instead. */
+  .mb-safe { margin-bottom: env(safe-area-inset-bottom); }
+
+  /* Apple's minimum, and the reason a phone user misses a 24px icon three
+     times before hitting it. The target grows; the glyph inside does not. */
+  .touch-target { min-width: 44px; min-height: 44px; }
 }
 
 /* Custom premium scrollbar styling */

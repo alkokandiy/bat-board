@@ -18,7 +18,8 @@ export default function Segmented({ label, options, value, onChange }) {
             type="button"
             onClick={() => onChange(opt.value)}
             aria-pressed={on}
-            className={`px-3 py-1 rounded-[6px] text-[10px] font-mono uppercase tracking-widest
+            className={`px-3 py-1 min-h-[36px] sm:min-h-0 rounded-[6px]
+              text-[10px] font-mono uppercase tracking-widest
               transition-all duration-200 ease-soft
               focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60
               ${on ? 'bg-bat-raised text-ink shadow-tile' : 'text-ink-faint hover:text-ink-muted'}`}

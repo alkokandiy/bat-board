@@ -152,7 +152,7 @@ const TrendChart = ({ points }) => {
           const pct = Math.max(2, Math.round((p.minutes / maxVal) * 100));
           return (
             <div key={i} className="flex-1 flex flex-col items-center justify-end h-full group relative" title={`${p.label} · ${fmtDuration(p.minutes)}`}>
-              <span className="text-[9px] font-mono text-signal-self mb-1 opacity-0 group-hover:opacity-100 transition">
+              <span className="text-[9px] font-mono text-signal-self mb-1 can-hover:opacity-0 can-hover:group-hover:opacity-100 transition">
                 {p.minutes > 0 ? fmtDuration(p.minutes) : ''}
               </span>
               <div

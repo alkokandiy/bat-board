@@ -2,14 +2,39 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- viewport-fit=cover is what makes env(safe-area-inset-*) report
+         anything at all. Without it they are zero on every iPhone, and the
+         bottom bar sits under the home indicator looking like a bug. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Bat-Board</title>
+
+    <!-- Safari tints the status bar from whatever is near the top of the
+         page, so this has to match bat-bg exactly or a bright strip appears
+         above the header. -->
+    <meta name="theme-color" content="#0b0b0f" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Missions, habits, focus and money, with Alfred." />
+
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <!-- black-translucent lets the page run under the status bar, which is
+         only safe because the layout pads itself with env() below. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Bat-Board" />
+
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+
+    <!-- One request instead of four, and three families instead of four.
+         Share Tech Mono was downloaded on every page load and never
+         applied: there is no `mono` key in the Tailwind config, so all 282
+         `font-mono` usages render in the system stack. Inter asked for six
+         weights and the app uses three. Nothing here changes how the app
+         looks; it changes how long a phone waits to see it. -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@500;600;700&family=Rajdhani:wght@500;600;700&display=swap">
   </head>
   <body class="bg-bat-bg text-ink font-sans antialiased m-0 p-0">
     <div id="root"></div>

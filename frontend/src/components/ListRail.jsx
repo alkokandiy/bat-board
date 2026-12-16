@@ -70,7 +70,8 @@ export default function ListRail({
       type="button"
       onClick={() => onSelect(value)}
       aria-pressed={selected === value}
-      className={`group w-full flex items-center justify-between gap-2 rounded-chip px-2.5 py-1.5
+      className={`group w-full flex items-center justify-between gap-2 rounded-chip
+        px-2.5 py-1.5 min-h-[40px] sm:min-h-0
         text-left font-mono text-xs transition-all duration-200 ease-soft
         focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60
         ${selected === value
@@ -168,7 +169,7 @@ export default function ListRail({
                 )}
               </div>
               {/* Row actions stay out of the way until the row is approached. */}
-              <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+              <div className="flex items-center gap-0.5 shrink-0 can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
                 <IconButton
                   label={`Rename "${list.name}"`}
                   onClick={() => { setRenamingId(list.id); setRenameDraft(list.name); }}
@@ -213,7 +214,8 @@ export default function ListRail({
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="w-full flex items-center gap-1.5 rounded-chip px-2.5 py-1.5
+          className="w-full flex items-center gap-1.5 rounded-chip
+            px-2.5 py-1.5 min-h-[40px] sm:min-h-0
             font-mono text-xs text-ink-faint hover:text-ink hover:bg-bat-raised
             transition-all duration-200 ease-soft
             focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60"

@@ -84,5 +84,14 @@ module.exports = {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // `can-hover:` — only where a mouse actually exists. A control hidden
+    // behind `opacity-0 group-hover:opacity-100` is, on a touchscreen,
+    // either invisible or waiting for a tap that does nothing but reveal
+    // it. Eight controls were in that state, the delete button on a money
+    // row among them.
+    function ({ addVariant }) {
+      addVariant('can-hover', '@media (hover: hover) and (pointer: fine)');
+    },
+  ],
 }

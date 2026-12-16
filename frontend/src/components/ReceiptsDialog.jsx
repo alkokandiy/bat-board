@@ -71,14 +71,14 @@ export default function ReceiptsDialog({ transaction, currency, onClose, onChang
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
+    <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-md"
          onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Receipts"
         data-testid="receipts-dialog"
-        className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-card
+        className="w-full max-w-md max-h-[88dvh] overflow-y-auto pb-safe rounded-t-2xl sm:rounded-card
           bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line-strong
           shadow-lift animate-rise-in"
         onClick={(e) => e.stopPropagation()}
@@ -213,7 +213,7 @@ function Thumb({ attachment, onOpen, onRemove, busy }) {
       <button type="button" onClick={onRemove} disabled={busy}
               aria-label={`Remove receipt ${attachment.id}`}
               className="absolute top-1 right-1 rounded-chip bg-black/70 p-1
-                text-ink-faint opacity-0 group-hover:opacity-100 focus:opacity-100
+                text-ink-faint can-hover:opacity-0 can-hover:group-hover:opacity-100 focus:opacity-100
                 hover:text-signal-late transition-all">
         <Trash2 size={11} />
       </button>
@@ -224,7 +224,7 @@ function Thumb({ attachment, onOpen, onRemove, busy }) {
 function FullView({ attachment, onClose }) {
   const { url } = useBlobUrl(attachment.id);
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/90"
+    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/90"
          onClick={onClose} data-testid="receipt-full">
       {url && (attachment.content_type === 'application/pdf' ? (
         <iframe src={url} title="Receipt" className="h-full w-full rounded-card bg-white" />

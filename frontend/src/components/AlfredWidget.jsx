@@ -227,7 +227,7 @@ export default function AlfredWidget({ account }) {
       <button
         onClick={() => { setOpen(true); setMinimized(false); }}
         title="Summon Alfred"
-        className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full bg-signal-self text-bat-bg flex items-center justify-center shadow-lg hover:brightness-110 transition"
+        className="fixed bottom-20 mb-safe sm:bottom-6 sm:mb-0 right-4 sm:right-6 z-40 w-14 h-14 rounded-full bg-signal-self text-bat-bg flex items-center justify-center shadow-lg hover:brightness-110 transition"
       >
         <Bot size={26} />
       </button>
@@ -238,7 +238,7 @@ export default function AlfredWidget({ account }) {
     return (
       <button
         onClick={() => setMinimized(false)}
-        className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-full bg-bat-surface border border-signal-self/40 text-signal-self text-xs font-mono tracking-widest hover:border-signal-self transition flex items-center gap-2"
+        className="fixed bottom-20 mb-safe sm:bottom-6 sm:mb-0 right-4 sm:right-6 z-40 px-4 py-2.5 rounded-full bg-bat-surface border border-signal-self/40 text-signal-self text-xs font-mono tracking-widest hover:border-signal-self transition flex items-center gap-2"
       >
         <Bot size={16} /> ALFRED
       </button>
@@ -248,7 +248,14 @@ export default function AlfredWidget({ account }) {
   const activeSession = sessions.find(s => s.id === activeSessionId);
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 w-[22rem] max-w-[calc(100vw-3rem)] h-[28rem] max-h-[calc(100vh-6rem)] bg-bat-surface border border-bat-line rounded-xl shadow-2xl flex flex-col overflow-hidden">
+    // On a phone this used to be a 22rem card floating over a 24rem screen
+    // with its bottom edge under the home indicator. It now fills the width,
+    // sits above the tab bar, and pays back the safe-area inset.
+    <div className="fixed z-40 flex flex-col overflow-hidden
+      bg-bat-surface border border-bat-line shadow-2xl
+      inset-x-2 bottom-20 mb-safe rounded-2xl max-h-[70dvh]
+      sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[22rem] sm:h-[28rem]
+      sm:max-h-[calc(100dvh-6rem)] sm:rounded-xl">
       {/* Header */}
       <div className="shrink-0 flex items-center justify-between px-4 py-2.5 border-b border-bat-line bg-bat-raised">
         <div className="flex items-center gap-2 text-signal-self">

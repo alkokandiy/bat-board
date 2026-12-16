@@ -185,7 +185,9 @@ export default function FinancePanel({ onRefreshAccount }) {
           <Figure label="Total" value={totals.net_minor} currency={currency} tone="net" />
         </div>
 
-        <div className="flex gap-1 px-2 pt-2 overflow-x-auto">
+        {/* Five tabs, all five reachable. It scrolled before, with nothing
+            to say so: "Summary" simply ended at the edge of the screen. */}
+        <div className="grid grid-cols-5 sm:flex sm:gap-1 px-1 sm:px-2 pt-2 sm:overflow-x-auto">
           {VIEWS.map((v) => (
             <button
               key={v.id}
@@ -193,7 +195,8 @@ export default function FinancePanel({ onRefreshAccount }) {
               onClick={() => setView(v.id)}
               aria-pressed={view === v.id}
               data-testid={`finance-view-${v.id}`}
-              className={`px-3 py-2 text-[11px] font-mono uppercase tracking-widest whitespace-nowrap
+              className={`px-1 sm:px-3 py-2.5 text-[10px] sm:text-[11px] font-mono uppercase
+                tracking-tight sm:tracking-widest whitespace-nowrap
                 border-b-2 transition-colors ${view === v.id
                   ? 'border-signal-late text-ink'
                   : 'border-transparent text-ink-faint hover:text-ink-muted'}`}
@@ -246,21 +249,26 @@ export default function FinancePanel({ onRefreshAccount }) {
       )}
 
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4
              bg-black/70 backdrop-blur-md" onClick={() => setEditing(null)}>
           <div role="dialog" aria-modal="true" aria-label="Correct this record"
                data-testid="finance-edit-dialog"
-               className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-card
+               className="w-full max-w-lg max-h-[88dvh] overflow-y-auto pb-safe
+                 rounded-t-2xl sm:rounded-card
                  bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line-strong
-                 shadow-lift animate-rise-in p-4"
+                 shadow-lift animate-rise-in"
                onClick={(e) => e.stopPropagation()}>
-            <TransactionForm
-              accounts={accounts}
-              categories={categories}
-              existing={editing}
-              onSaved={() => { setEditing(null); handleSaved(); }}
-              onCancel={() => setEditing(null)}
-            />
+            {/* The padding sits on an inner wrapper: `pb-safe` on the sheet
+                sets padding-bottom, so a `p-4` out here was being eaten. */}
+            <div className="p-4">
+              <TransactionForm
+                accounts={accounts}
+                categories={categories}
+                existing={editing}
+                onSaved={() => { setEditing(null); handleSaved(); }}
+                onCancel={() => setEditing(null)}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -330,7 +338,7 @@ function DayDialog({ date, rows, currency, accounts, categories,
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-md"
       onClick={onClose}
     >
       <div
@@ -338,7 +346,8 @@ function DayDialog({ date, rows, currency, accounts, categories,
         aria-modal="true"
         aria-label={`Records for ${date}`}
         data-testid="finance-day-dialog"
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-card
+        className="w-full max-w-lg max-h-[88dvh] overflow-y-auto pb-safe
+          rounded-t-2xl sm:rounded-card
           bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line-strong
           shadow-lift animate-rise-in"
         onClick={(e) => e.stopPropagation()}
@@ -466,13 +475,24 @@ function Row({ row, currency, onDelete, onEdit, onReceipts }) {
   const amountColour = transfer ? 'text-ink-muted'
     : row.kind === 'income' ? 'text-sky-400' : 'text-signal-late';
 
+  const category = transfer ? 'Transfer'
+    : `${row.category_icon || ''} ${row.parent_category_name || row.category_name || 'Other'}`.trim();
+  const account = transfer ? '' : (row.from_account_name || row.to_account_name || '');
+  // On a phone the category gives up its own column and joins the account
+  // on the second line. Held side by side it took a quarter of the width
+  // and squeezed the note — the one part of the row only you wrote — down
+  // to "Gro…", which is not a record of anything.
+  const subtitle = [category, account].filter(Boolean).join(' · ');
+
+  // Three 44pt targets plus the amount do not fit across 375px. The height
+  // is the full 44; the width is what a row this dense can give.
+  const action = 'shrink-0 flex items-center justify-center min-h-[44px] min-w-[36px]';
+
   return (
-    <div className="group flex items-center gap-3 px-1 py-2.5 border-b border-white/[0.03]"
+    <div className="group flex items-center gap-2 sm:gap-3 px-1 py-1 sm:py-2.5 border-b border-white/[0.03]"
          data-testid={`finance-row-${row.id}`} data-kind={row.kind}>
-      <div className="w-24 shrink-0 min-w-0">
-        <div className="truncate text-[11px] text-ink-muted">
-          {transfer ? 'Transfer' : `${row.category_icon || ''} ${row.parent_category_name || row.category_name || 'Other'}`.trim()}
-        </div>
+      <div className="hidden sm:block w-24 shrink-0 min-w-0">
+        <div className="truncate text-[11px] text-ink-muted">{category}</div>
         {!transfer && row.parent_category_name && (
           <div className="truncate text-[10px] text-ink-faint">{row.category_name}</div>
         )}
@@ -485,7 +505,8 @@ function Row({ row, currency, onDelete, onEdit, onReceipts }) {
             : (row.note || row.category_name || '—')}
         </div>
         <div className="truncate text-[11px] text-ink-faint">
-          {transfer ? '' : (row.from_account_name || row.to_account_name || '')}
+          <span className="sm:hidden">{subtitle}</span>
+          <span className="hidden sm:inline">{account}</span>
         </div>
       </div>
 
@@ -501,10 +522,10 @@ function Row({ row, currency, onDelete, onEdit, onReceipts }) {
         onClick={() => onEdit?.(row)}
         aria-label={`Correct ${row.note || 'this record'}`}
         data-testid={`finance-edit-${row.id}`}
-        className="shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100
-          text-ink-faint hover:text-ink transition-opacity"
+        className={`${action} can-hover:opacity-0 can-hover:group-hover:opacity-100
+          focus:opacity-100 text-ink-faint hover:text-ink transition-opacity`}
       >
-        <Pencil size={13} />
+        <Pencil size={15} />
       </button>
 
       <button
@@ -515,11 +536,11 @@ function Row({ row, currency, onDelete, onEdit, onReceipts }) {
           : `Add a receipt to ${row.note || 'this record'}`}
         data-testid={`finance-receipts-${row.id}`}
         data-count={count || undefined}
-        className={`shrink-0 flex items-center gap-0.5 transition-opacity
+        className={`${action} gap-0.5 transition-opacity
           ${count ? 'text-ink-muted hover:text-ink'
-                  : 'opacity-0 group-hover:opacity-100 focus:opacity-100 text-ink-faint hover:text-ink'}`}
+                  : 'can-hover:opacity-0 can-hover:group-hover:opacity-100 focus:opacity-100 text-ink-faint hover:text-ink'}`}
       >
-        {count ? <Paperclip size={13} /> : <Camera size={13} />}
+        {count ? <Paperclip size={15} /> : <Camera size={15} />}
         {count > 1 && <span className="font-mono text-[9px]">{count}</span>}
       </button>
 
@@ -527,10 +548,10 @@ function Row({ row, currency, onDelete, onEdit, onReceipts }) {
         type="button"
         onClick={() => onDelete(row.id)}
         aria-label={`Delete ${row.note || 'this record'}`}
-        className="shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100
-          text-ink-faint hover:text-signal-late transition-opacity"
+        className={`${action} can-hover:opacity-0 can-hover:group-hover:opacity-100
+          focus:opacity-100 text-ink-faint hover:text-signal-late transition-opacity`}
       >
-        <Trash2 size={14} />
+        <Trash2 size={15} />
       </button>
     </div>
   );

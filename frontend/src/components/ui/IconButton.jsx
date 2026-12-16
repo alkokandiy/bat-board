@@ -20,7 +20,10 @@ export default function IconButton({ label, icon: Icon, tone = 'plain', size = 1
       type="button"
       aria-label={label}
       title={label}
-      className={`w-7 h-7 inline-flex items-center justify-center rounded-chip
+      /* 28px is a mouse target. Every row control in this app is one of
+         these, so the thumb size is set here rather than in forty places;
+         the glyph does not grow, only the area that accepts the tap. */
+      className={`w-10 h-10 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-chip
         text-ink-faint ring-1 ring-transparent bg-transparent
         transition-all duration-200 ease-soft active:scale-[0.94]
         focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60

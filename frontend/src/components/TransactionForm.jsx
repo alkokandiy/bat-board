@@ -160,7 +160,8 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
             onClick={() => setKind(k.value)}
             aria-pressed={kind === k.value}
             data-testid={`kind-${k.value}`}
-            className={`rounded-chip px-3 py-2 text-[11px] font-mono font-bold uppercase tracking-widest
+            className={`rounded-chip px-3 py-2 min-h-[44px] sm:min-h-0
+              text-[11px] font-mono font-bold uppercase tracking-widest
               transition-all ring-1 ${kind === k.value
                 ? 'bg-signal-self/15 text-signal-self ring-signal-self'
                 : 'bg-bat-surface text-ink-muted ring-bat-line hover:text-ink'}`}
@@ -189,7 +190,11 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
                 key={op} type="button" aria-label={`Add ${op}`}
                 data-testid={`amount-op-${op}`}
                 onClick={() => setAmount((v) => groupAmount(`${v}${op}`))}
-                className="w-8 rounded-chip bg-bat-raised py-0.5 font-mono text-xs
+                /* These were the smallest controls in the app at 32x20,
+                   on the one feature built for a phone: a number pad has
+                   no plus sign, so these ARE how you add on a phone. */
+                className="min-w-[44px] min-h-[40px] sm:min-h-0 sm:w-8 rounded-chip
+                  bg-bat-raised py-0.5 font-mono text-sm sm:text-xs
                   text-ink-muted ring-1 ring-bat-line hover:text-ink
                   hover:ring-bat-line-strong transition-colors"
               >

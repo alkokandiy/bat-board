@@ -20,9 +20,11 @@ const TONES = {
   danger: 'bg-transparent text-signal-late ring-1 ring-signal-late/40 hover:bg-signal-late/10 hover:ring-signal-late/70',
 };
 
+// A 33px button is a comfortable mouse target and a poor thumb one. The
+// height grows on a touchscreen only, so the desktop keeps its density.
 const SIZES = {
-  sm: 'px-2.5 py-1 text-[10px]',
-  md: 'px-4 py-2 text-[11px]',
+  sm: 'px-2.5 py-1 min-h-[40px] sm:min-h-0 text-[10px]',
+  md: 'px-4 py-2 min-h-[44px] sm:min-h-0 text-[11px]',
 };
 
 export default function Button({

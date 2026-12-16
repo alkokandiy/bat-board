@@ -64,7 +64,7 @@ function CountdownTile({ label, target, tone = 'self', now, onDelete, onDismiss 
     <div className="group relative rounded-tile bg-bat-raised ring-1 ring-bat-line p-4
       transition-all duration-200 ease-soft hover:ring-bat-line-strong">
       {onDelete && !diff.expired && (
-        <div className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+        <div className="absolute top-1.5 right-1.5 can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
           <IconButton label={`Delete "${label}"`} icon={Trash2} tone="danger" size={12} onClick={onDelete} />
         </div>
       )}

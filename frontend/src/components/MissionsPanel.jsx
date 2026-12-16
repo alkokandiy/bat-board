@@ -236,14 +236,19 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
               ? 'ring-signal-late/25'
               : 'ring-bat-line hover:ring-bat-line-strong'}`}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1 sm:gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <button
             type="button"
             onClick={() => onToggleStatus(mission)}
             aria-label={isCompleted ? `Reopen "${mission.title}"` : `Complete "${mission.title}"`}
             title={isCompleted ? 'Reopen' : 'Complete'}
+            /* The most-tapped control in the app, and a 20px square. The
+               box stays 20px because that is what a checkbox looks like;
+               an invisible pseudo-element takes the tap out to 44, so the
+               hit area grows without the layout moving a pixel. */
             className={`w-5 h-5 mt-0.5 shrink-0 rounded-[6px] ring-1 inline-flex items-center justify-center
+              relative before:absolute before:-inset-3 before:content-[''] sm:before:hidden
               transition-all duration-200 ease-soft active:scale-[0.9]
               focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60
               ${isCompleted
@@ -310,7 +315,8 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
 
         {/* Dim until the row is approached, then a legible set — rather than
             four controls permanently at the edge of visibility. */}
-        <div className="flex items-center gap-0.5 shrink-0 opacity-60 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+        <div className="flex items-center gap-0.5 shrink-0 self-end sm:self-auto
+          opacity-60 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
           {/* Deciding what to work on and starting to work on it were two
               screens apart. The gap is where the intention went. */}
           {!isCompleted && onFocusOn && (
@@ -333,7 +339,7 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
           work. That is a record which is empty precisely on the busiest
           days. An hour is still an hour if nothing was running. */}
       {!isCompleted && onLogTime && (
-        <div className="mt-2 ml-8 flex items-center gap-1.5">
+        <div className="mt-2 ml-0 sm:ml-8 flex items-center flex-wrap gap-1.5">
           <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
             Did some
           </span>
@@ -343,7 +349,8 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
               type="button"
               onClick={() => onLogTime(mission, mins)}
               aria-label={`Log ${mins} minutes on "${mission.title}"`}
-              className="px-2 py-0.5 rounded-chip text-[10px] font-mono text-ink-faint
+              className="px-3 sm:px-2 py-2 sm:py-0.5 min-h-[36px] sm:min-h-0
+                rounded-chip text-[11px] sm:text-[10px] font-mono text-ink-faint
                 ring-1 ring-bat-line hover:text-ink hover:ring-bat-line-strong
                 transition-all duration-200 ease-soft active:scale-[0.94]
                 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60"
@@ -507,7 +514,7 @@ function SectionManager({ listId, sections, onRefreshSections, onRefreshMissions
                 </span>
               )}
               {/* Row actions stay out of the way until the row is approached. */}
-              <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+              <div className="flex items-center gap-0.5 shrink-0 can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
                 <IconButton
                   label={`Rename "${s.name}"`}
                   onClick={() => { setRenamingId(s.id); setRenameDraft(s.name); }}
@@ -872,14 +879,16 @@ export default function MissionsPanel({
 
   const renderForm = () => (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center
+        p-0 sm:p-4 bg-black/70 backdrop-blur-md"
       onClick={() => { if (form.title.trim() && !confirm('Discard unsaved changes?')) return; closeForm(); }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={editMission ? 'Edit mission' : 'New mission'}
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-card
+        className="w-full max-w-lg max-h-[88dvh] overflow-y-auto pb-safe
+          rounded-t-2xl sm:rounded-card
           bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line-strong shadow-lift
           animate-rise-in"
         onClick={e => e.stopPropagation()}
