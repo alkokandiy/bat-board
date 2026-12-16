@@ -129,6 +129,66 @@ describe('touch', () => {
   });
 });
 
+describe('the bottom edge', () => {
+  it('leaves the tab bar alone', () => {
+    // The soundtrack bar sat at `bottom-0` over `z-[999]`, which on a phone
+    // is exactly where the tab bar is. Playing a track hid every way out of
+    // the screen, and the only escape was a full reload.
+    const offenders = [];
+    for (const [name, src] of FILES) {
+      if (name.endsWith('DashboardLayout.jsx')) continue;   // it IS the bar
+      for (const list of classLists(src)) {
+        if (!/\bfixed\b/.test(list)) continue;
+        if (!/(^|\s)bottom-0(\s|$)/.test(list)) continue;
+        // Fine if it only sits there once there is no tab bar to cover.
+        if (!/sm:bottom-0/.test(list)) offenders.push(`${name}: ${list.trim()}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('keeps a permanent bar below the overlays', () => {
+    // A modal backdrop and the Picker's portal are MEANT to outrank
+    // everything — that is what an overlay is for. The rule is about bars
+    // that are on screen the whole time: one of those at z-999 covers the
+    // dialog you just opened, and the tab bar underneath it.
+    const offenders = [];
+    for (const [name, src] of FILES) {
+      for (const list of classLists(src)) {
+        if (!/\bfixed\b/.test(list) || /\binset-0\b/.test(list)) continue;
+        const z = list.match(/z-\[(\d+)\]/);
+        if (z && Number(z[1]) >= 100) offenders.push(`${name}: z-[${z[1]}]`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('what a phone sees first', () => {
+  it('shows the habits before the form for adding one', () => {
+    // Stacked, the form came first, so opening Habits meant looking at an
+    // empty form and scrolling past all of it to reach your own habits.
+    const src = FILES.find(([n]) => n.endsWith('HabitsPanel.jsx'))[1];
+    expect(src).toMatch(/order-2 lg:order-1/);
+    expect(src).toMatch(/order-1 lg:order-2/);
+  });
+
+  it('shows one pane at a time in Notes', () => {
+    // Two panes side by side need two panes' worth of width. The 320px
+    // list ate the screen and the editor was off the right edge, so
+    // tapping a note highlighted it and nothing else happened.
+    const src = FILES.find(([n]) => n.endsWith('NotesPanel.jsx'))[1];
+    // The LIST pane specifically. A looser check passed on the editor
+    // pane's own `hidden sm:flex` and missed the list going back to
+    // permanently visible.
+    const list = classLists(src).find((c) => /sm:w-80/.test(c));
+    expect(list).toBeDefined();
+    expect(list).toMatch(/hidden sm:flex/);
+    // And a way back out of a note once you are in one.
+    expect(src).toMatch(/All notes/);
+  });
+});
+
 describe('dialogs', () => {
   it('are bottom sheets on a phone and centred above it', () => {
     // A centred card on a 375px screen is a desktop dialog that happens to

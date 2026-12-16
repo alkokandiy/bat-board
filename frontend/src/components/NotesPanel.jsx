@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Pin, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Pin, Plus, Trash2 } from 'lucide-react';
 import { api } from '../utils/api.js';
 import { migrateOnce } from '../utils/migrateLocalStorage.js';
 import { PageHeader, Button, EmptyState, IconButton, Segmented, fieldClass } from './ui';
@@ -231,7 +231,7 @@ export default function NotesPanel() {
 
   return (
     <div className="h-full flex flex-col bg-bat-bg">
-      <div className="shrink-0 px-6 pt-5 pb-3 border-b border-white/[0.04]">
+      <div className="shrink-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-white/[0.04]">
         <PageHeader
           title="NOTES"
           stats={noteStats}
@@ -239,8 +239,10 @@ export default function NotesPanel() {
         />
       </div>
 
-      <div className="flex-1 min-h-0 flex gap-gutter p-4">
-        <aside className="w-80 shrink-0 flex flex-col rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile overflow-hidden">
+      <div className="flex-1 min-h-0 flex gap-gutter p-3 sm:p-4">
+        <aside className={`w-full sm:w-80 sm:shrink-0 flex-col rounded-card
+          bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile
+          overflow-hidden ${selectedNote ? 'hidden sm:flex' : 'flex'}`}>
           <div className="shrink-0 p-3 border-b border-white/[0.04] space-y-2">
             <Segmented
               label="Whose notes"
@@ -326,7 +328,20 @@ export default function NotesPanel() {
           </div>
         </aside>
 
-        <main className="flex-1 min-w-0 flex flex-col rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile overflow-hidden">
+        <main className={`flex-1 min-w-0 flex-col rounded-card
+          bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile
+          overflow-hidden ${selectedNote ? 'flex' : 'hidden sm:flex'}`}>
+          {selectedNote && (
+            <button
+              type="button"
+              onClick={() => handleSelect(null)}
+              className="sm:hidden shrink-0 flex items-center gap-1.5 px-3 py-3
+                border-b border-white/[0.04] text-[11px] font-mono uppercase
+                tracking-[0.14em] text-ink-faint hover:text-ink"
+            >
+              <ArrowLeft size={13} /> All notes
+            </button>
+          )}
           {!selectedNote ? (
             <div className="flex-1 flex items-center justify-center p-6">
               <EmptyState action={<Button tone="self" onClick={handleNew}><Plus size={13} /> New note</Button>}>

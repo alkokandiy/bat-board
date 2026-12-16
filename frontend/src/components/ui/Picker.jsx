@@ -84,9 +84,16 @@ export default function Picker({
     const below = window.innerHeight - r.bottom - GAP;
     const above = r.top - GAP;
     const downwards = below >= 240 || below >= above;
+    // Clamped to the viewport. The panel used to take the trigger's own
+    // width and position, which is only safe while the trigger is inside
+    // the screen — in the immersive focus layout it is not, and the list
+    // ran off the right edge with the titles cut mid-word.
+    const MARGIN = 8;
+    const width = Math.min(r.width, window.innerWidth - MARGIN * 2);
+    const left = Math.max(MARGIN, Math.min(r.left, window.innerWidth - width - MARGIN));
     setBox({
-      left: r.left,
-      width: r.width,
+      left,
+      width,
       top: downwards ? r.bottom + GAP : undefined,
       bottom: downwards ? undefined : window.innerHeight - r.top + GAP,
       maxHeight: Math.max(160, Math.min(MAX_PANEL, downwards ? below : above)),

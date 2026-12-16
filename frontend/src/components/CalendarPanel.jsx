@@ -94,7 +94,13 @@ export default function CalendarPanel({ onFocusOn }) {
   // One anchor date for every view. Month used to own `year`/`month` while
   // the others would have needed a date of their own, which is two sources
   // of truth for "where am I looking" and two ways to disagree.
-  const [view, setView] = useState('month');
+  const [view, setView] = useState(() => (
+    typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(max-width: 639px)').matches
+      ? 'agenda'
+      : 'month'
+  ));
   const [anchorDay, setAnchorDay] = useState(today.getDate());
   const [yearActivity, setYearActivity] = useState([]);
 
@@ -437,7 +443,8 @@ export default function CalendarPanel({ onFocusOn }) {
               <Button size="sm" onClick={goToToday}>Today</Button>
             )}
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 max-w-full
+            overflow-x-auto sm:overflow-visible">
             {/* Same days, different question. The grid asks what the month
                 is shaped like, the timeline whether Thursday afternoon is
                 free, the agenda what is actually coming up. */}

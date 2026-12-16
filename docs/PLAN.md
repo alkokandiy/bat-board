@@ -1316,6 +1316,56 @@ written. Sixteen deliberate mutations, sixteen caught.
 
 The manifest and icons are built, so **39** inherits them.
 
+### What came back from the phone, 2026-12-16
+
+Shipped, then used on a real iPhone, which found what an emulated 375px
+viewport had not: **the screens I changed were verified and the rest of
+the app was not.** Seven faults, two of them mine from this phase.
+
+- **Playing a track hid every way out.** The soundtrack bar was `fixed
+  bottom-0` at `z-[999]` — exactly where the tab bar is. It now stacks
+  above the bar at `z-30`, under the dialogs. This was also what made
+  Profile look like it would not scroll.
+- **Notes could not be opened.** Two panes side by side need two panes'
+  worth of width; the 320px list took the screen and the editor sat off
+  the right edge, so tapping a note highlighted it and nothing happened.
+  One pane at a time below `sm`, with a way back.
+- **Habits opened on an empty form.** Stacked, the "New ritual" panel came
+  before the habits, so the screen for keeping habits showed a form and
+  made you scroll past all of it. Reversed below `lg`.
+- **The habit card collapsed.** Its text column had `min-w-0` and no
+  `flex-1`, so the buttons took what they liked and the text wrapped one
+  word per line, with CHECK IN landing on the title.
+- **Mission cards became slabs — mine.** Moving the actions to their own
+  row stopped the title wrapping and cost a row; with the time chips on a
+  third row, every card was four rows of chrome around one line. Chips and
+  actions now share a row, rendered ONCE and lifted to the card's
+  top-right on a desktop. Two copies had broken eleven tests and would
+  have had a screen reader announce every action twice.
+- **The Lists rail cost 240px** before the first mission, on the screen
+  whose job is showing missions. It folds to one row saying where you are.
+- **The calendar was unreadable.** Seven columns on 375px gives each day
+  45px, so every title rendered as "n…". Eight view options ran off the
+  strip, and the three past "3 weeks" — Month, Year, **Agenda** — could
+  not be reached. A phone now starts on the agenda, which answers the
+  question a phone is asking; every other view is one tap away.
+- Money's figures no longer collide: real seven-figure amounts wrapped
+  mid-number, which is the one thing a number must never do.
+
+The Picker is clamped to the viewport as well. It took its width and
+position from its trigger, which is only safe while the trigger is inside
+the screen.
+
+`mobile.test.js` grew the rules these imply: nothing permanent may sit at
+the bottom edge or outrank the overlays, habits come before the form, and
+Notes shows one pane at a time. **Twenty mutations, twenty caught** — one
+survived first time because the Notes check matched the editor pane
+instead of the list.
+
+**Still open, and not a bug:** the Money and Stats screens work on a phone
+now but still look like a desktop app shrunk down. That is **39**, and it
+is the next thing worth doing.
+
 ---
 
 ### Order worth building it in

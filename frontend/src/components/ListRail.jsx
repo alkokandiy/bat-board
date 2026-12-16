@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Archive, ArchiveRestore, Check, Inbox, Pencil, Plus, Trash2, X,
+  Archive, ArchiveRestore, Check, ChevronDown, Inbox, Pencil, Plus, Trash2, X,
 } from 'lucide-react';
 import { Panel, IconButton, fieldClass } from './ui';
 
@@ -35,6 +35,18 @@ export default function ListRail({
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmingId, setConfirmingId] = useState(null);
   const [error, setError] = useState(null);
+  // Stacked full-width on a phone, the rail cost about 240px before the
+  // first mission appeared — on the screen whose job is showing missions.
+  // It is a filter, not content, so it folds down to a single row saying
+  // where you are standing. `sm:block` below wins over `hidden`, so a
+  // desktop never sees the toggle and never sees it closed.
+  const [openOnPhone, setOpenOnPhone] = useState(false);
+
+  const whereLabel = selected === null
+    ? 'All'
+    : selected === 'inbox'
+      ? 'Inbox'
+      : (lists.find((l) => l.id === selected)?.name || 'All');
 
   const run = async (fn) => {
     setError(null);
@@ -100,6 +112,22 @@ export default function ListRail({
       meta="where things are filed"
       bodyClassName="p-2.5 space-y-0.5"
     >
+      <button
+        type="button"
+        onClick={() => setOpenOnPhone((v) => !v)}
+        aria-expanded={openOnPhone}
+        className="sm:hidden w-full flex items-center justify-between gap-2
+          rounded-chip px-2.5 py-1.5 min-h-[40px] font-mono text-xs text-ink-muted
+          ring-1 ring-bat-line hover:text-ink"
+      >
+        <span className="truncate">Filed under: <span className="text-ink">{whereLabel}</span></span>
+        <ChevronDown
+          size={13}
+          className={`shrink-0 transition-transform duration-200 ${openOnPhone ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      <div className={`${openOnPhone ? 'block' : 'hidden'} sm:block space-y-0.5`}>
       {rowButton('All', null, null)}
       {rowButton('Inbox', 'inbox', inboxCount)}
 
@@ -245,6 +273,7 @@ export default function ListRail({
       {error && (
         <p role="alert" className="px-2.5 pt-1 text-[10px] text-signal-late">{error}</p>
       )}
+      </div>
     </Panel>
   );
 }
