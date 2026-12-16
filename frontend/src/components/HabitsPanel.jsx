@@ -93,8 +93,8 @@ function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, o
         ${open ? 'cursor-pointer' : ''}
         ${kept ? 'ring-bat-line opacity-55' : 'ring-bat-line hover:ring-bat-line-strong hover:shadow-lift'}`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3">
+        <div className="flex-1 min-w-0">
           <div className="flex items-center flex-wrap gap-1.5">
             <h3 className={`text-sm font-semibold tracking-wide ${kept ? 'text-ink-muted' : 'text-ink'}`}>
               {habit.name}
@@ -159,7 +159,7 @@ function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, o
             the record behind it — and a delete that opens a dialog over the
             thing it just removed is the worst of the four. */}
         <div
-          className="flex items-center gap-1.5 shrink-0"
+          className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto"
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
         >
@@ -384,7 +384,7 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
       <PageHeader title="RECURRING RITUALS" stats={habitStats} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter items-start">
-        <Panel title="New ritual" className="lg:sticky lg:top-4">
+        <Panel title="New ritual" className="order-2 lg:order-1 lg:sticky lg:top-4">
           {error && (
             <div className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30 px-3 py-2 text-[11px] text-signal-late mb-3">
               {error}
@@ -537,7 +537,7 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
           </form>
         </Panel>
 
-        <div className="lg:col-span-2 space-y-gutter">
+        <div className="order-1 lg:order-2 lg:col-span-2 space-y-gutter">
           {actionError && (
             <div className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30 px-3 py-2 text-[11px] text-signal-late">
               {actionError}

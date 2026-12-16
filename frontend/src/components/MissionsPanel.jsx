@@ -226,7 +226,7 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
 
   return (
     <div
-      className={`group rounded-tile bg-bat-raised ring-1 p-3.5
+      className={`group relative rounded-tile bg-bat-raised ring-1 p-3.5
         transition-all duration-200 ease-soft hover:shadow-lift
         ${isCompleted
           ? 'ring-bat-line opacity-50'
@@ -236,7 +236,7 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
               ? 'ring-signal-late/25'
               : 'ring-bat-line hover:ring-bat-line-strong'}`}
     >
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1 sm:gap-3">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <button
             type="button"
@@ -313,34 +313,21 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
           </div>
         </div>
 
-        {/* Dim until the row is approached, then a legible set — rather than
-            four controls permanently at the edge of visibility. */}
-        <div className="flex items-center gap-0.5 shrink-0 self-end sm:self-auto
-          opacity-60 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
-          {/* Deciding what to work on and starting to work on it were two
-              screens apart. The gap is where the intention went. */}
-          {!isCompleted && onFocusOn && (
-            <IconButton
-              label={`Focus on "${mission.title}"`}
-              onClick={() => onFocusOn(mission.id)}
-              icon={Timer}
-            />
-          )}
-          <IconButton label={`Edit "${mission.title}"`} onClick={() => onEdit(mission)} icon={Pencil} />
-          <IconButton label={`Duplicate "${mission.title}"`} onClick={() => onDuplicate(mission)} icon={Copy} />
-          {!mission.is_dismissed && (
-            <IconButton label={`Won't do "${mission.title}"`} onClick={() => onWontDo(mission)} icon={Ban} tone="warn" />
-          )}
-          <IconButton label={`Delete "${mission.title}"`} onClick={() => onDelete(mission.id)} icon={Trash2} tone="danger" />
-        </div>
       </div>
 
-      {/* Recording time used to mean remembering to start a clock BEFORE the
-          work. That is a record which is empty precisely on the busiest
-          days. An hour is still an hour if nothing was running. */}
-      {!isCompleted && onLogTime && (
-        <div className="mt-2 ml-0 sm:ml-8 flex items-center flex-wrap gap-1.5">
-          <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
+      {/* ONE row on a phone: the time chips on the left, the same controls
+          on the right. Separately they were two rows of chrome around one
+          line of text, which is what made every card a slab. Always
+          rendered, because a completed mission still needs its controls
+          even though it is offered no more time chips.
+
+          Recording time used to mean remembering to start a clock BEFORE
+          the work. That is a record which is empty precisely on the
+          busiest days. An hour is still an hour if nothing was running. */}
+      <div className="mt-1 sm:mt-2 ml-0 sm:ml-8 flex items-center flex-wrap gap-1.5">
+        {!isCompleted && onLogTime && (
+          <>
+          <span className="hidden sm:inline text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
             Did some
           </span>
           {[15, 30, 60].map((mins) => (
@@ -358,8 +345,30 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
               +{mins < 60 ? `${mins}m` : '1h'}
             </button>
           ))}
+          </>
+        )}
+
+        <div className="flex items-center gap-0.5 ml-auto
+          sm:absolute sm:top-4 sm:right-4 sm:ml-0
+          sm:opacity-60 sm:group-hover:opacity-100 sm:focus-within:opacity-100
+          transition-opacity duration-200">
+          {/* Deciding what to work on and starting to work on it were two
+              screens apart. The gap is where the intention went. */}
+          {!isCompleted && onFocusOn && (
+            <IconButton
+              label={`Focus on "${mission.title}"`}
+              onClick={() => onFocusOn(mission.id)}
+              icon={Timer}
+            />
+          )}
+          <IconButton label={`Edit "${mission.title}"`} onClick={() => onEdit(mission)} icon={Pencil} />
+          <IconButton label={`Duplicate "${mission.title}"`} onClick={() => onDuplicate(mission)} icon={Copy} />
+          {!mission.is_dismissed && (
+            <IconButton label={`Won't do "${mission.title}"`} onClick={() => onWontDo(mission)} icon={Ban} tone="warn" />
+          )}
+          <IconButton label={`Delete "${mission.title}"`} onClick={() => onDelete(mission.id)} icon={Trash2} tone="danger" />
         </div>
-      )}
+      </div>
 
       {subtasks.length > 0 && (
         <div className="mt-3 ml-8 space-y-1.5">

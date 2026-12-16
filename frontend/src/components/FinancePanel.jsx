@@ -413,9 +413,10 @@ function Figure({ label, value, currency, tone }) {
     : tone === 'out' ? 'text-signal-late'
     : 'text-ink';
   return (
-    <div className="px-3 py-3 text-center">
-      <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">{label}</div>
-      <div className={`mt-1 font-mono text-sm tabular-nums ${colour}`}>
+    <div className="px-1.5 sm:px-3 py-3 text-center min-w-0">
+      <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.1em] sm:tracking-[0.14em] text-ink-faint">{label}</div>
+      <div className={`mt-1 font-mono text-[11px] sm:text-sm tabular-nums whitespace-nowrap
+        overflow-hidden text-ellipsis ${colour}`}>
         {formatMinor(value, currency)}
       </div>
     </div>
@@ -452,11 +453,17 @@ function DailyView({ rows, currency, onDelete, onEdit, onReceipts }) {
                 uppercase tracking-widest text-ink-muted">
                 {SHORT_DAY[d.getDay()]}
               </span>
-              <span className="ml-auto font-mono text-[11px] tabular-nums text-sky-400">
-                {formatMinor(Math.round(income), currency)}
-              </span>
-              <span className="font-mono text-[11px] tabular-nums text-signal-late">
-                {formatMinor(Math.round(expense), currency)}
+              <span className="ml-auto flex items-center gap-2 min-w-0">
+                {income > 0 && (
+                  <span className="font-mono text-[11px] tabular-nums text-sky-400 whitespace-nowrap">
+                    {formatMinor(Math.round(income), currency)}
+                  </span>
+                )}
+                {expense > 0 && (
+                  <span className="font-mono text-[11px] tabular-nums text-signal-late whitespace-nowrap">
+                    {formatMinor(Math.round(expense), currency)}
+                  </span>
+                )}
               </span>
             </div>
 
