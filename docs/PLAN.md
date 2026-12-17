@@ -43,10 +43,10 @@ document you had open. Its content is at the end of this file under
 | 29 | Budgets, and the month that starts on payday | **parked by the owner, 2026-12-16** |
 | 30 | The predictable half, posted for you | **parked by the owner, 2026-12-16** |
 | 31 | Where the money went | done (2026-12-03) |
-| 32 | What the next months look like | open |
+| 32 | What the next months look like | **parked by the owner, 2026-12-17** |
 | 33 | Things you are saving for | open |
 | 34 | Cards, loans, and what you actually owe | open |
-| 35 | Before you commit to it | open |
+| 35 | Before you commit to it | **parked by the owner, 2026-12-17** |
 | 36 | Alfred's financial register | open |
 | 37 | Alfred reads a receipt | done (2026-12-16) |
 | 38 | What Alfred cannot operate yet | open |
@@ -57,7 +57,7 @@ document you had open. Its content is at the end of this file under
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**27 done, 7 open, 2 parked, 9 dropped.**
+**27 done, 5 open, 4 parked, 9 dropped.**
 
 ---
 
@@ -841,7 +841,14 @@ The rest follows from that:
 Verified by 19 backend tests (9/9 mutations caught) and 13 frontend ones
 (8 mutations), on top of the existing suites: 1022 backend, 466 frontend.
 
-## 32 — What the next months look like
+## 32 — What the next months look like — PARKED
+
+**Parked, not dropped, on 2026-12-17.** Wanted — it is the projection the
+rest of the money track leans on — but it needs history worth projecting
+from. A median over periods that are known to be atypical is wrong in a way
+that is hard to see from the figure itself, and a projection nobody can
+check is worse than none. Unpark it once there are complete, ordinary
+periods to take medians of. Nothing else should assume it exists meanwhile.
 
 Projection, and the first phase where the honesty rules bite. **Medians of
 complete periods, never means** — one hospital bill or one bonus destroys a mean
@@ -877,7 +884,11 @@ one.
 
 **Done when** a card's payable figure matches a real statement.
 
-## 35 — Before you commit to it
+## 35 — Before you commit to it — PARKED
+
+**Parked, not dropped, on 2026-12-17.** It is a what-if layered on phase 32,
+so it cannot say anything truer than the projection underneath it. Parked
+with 32 and unparks with it.
 
 "What can we do with what we have." A what-if over the projection: add a
 commitment, a one-off purchase or a change in income, and see the shape it makes
