@@ -50,14 +50,14 @@ document you had open. Its content is at the end of this file under
 | 36 | Alfred's financial register | open |
 | 37 | Alfred reads a receipt | done (2026-12-16) |
 | 38 | What Alfred cannot operate yet | open |
-| 39 | The app has a face | open |
+| 39 | The app has a face | ✅ done 2026-12-16 |
 | 40a | Categories you can shape | done (2026-12-04) |
 | 40 | Everything recorded can be corrected | ✅ done 2026-12-12 |
 | 41 | It feels like an app on the phone | done (2026-12-16) |
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**26 done, 9 open, 2 parked, 8 dropped.**
+**27 done, 8 open, 2 parked, 8 dropped.**
 
 ---
 
@@ -1029,27 +1029,88 @@ the naive-today bug, inside the tests written to prevent it.
 
 ---
 
-## 39 — The app has a face
+## 39 — The app has a face ✅ done 2026-12-16
 
-`frontend/index.html` declares **no icon at all** — no favicon, no manifest,
-no theme colour, no apple-touch-icon. Pinned beside real applications,
-bat-board is a grey letter in a circle drawn by the browser, which is what
-the owner saw and why this exists.
+**Rewritten on 2026-12-16.** As first written this phase was the icon and the
+manifest — and both shipped inside **41**, which needed them to be installable
+and built them early. Rather than tick off work already done, the owner asked
+for what he had actually been describing: the app looking like itself rather
+than like a desktop app shrunk down.
 
-There is no source to work from: the four PNGs in `frontend/src/` are
-1920×1080 screenshots used in the README, not icons.
+The first job was finding out what was still true. Several of the complaints
+behind this phase had already been fixed and the screenshots predated the
+fixes: the Money → Stats screen already had the donut, the ranked list with
+its colour swatches and bars, and the twelve-month strip already sat folded
+away at the bottom; Summary already read **Accounts**, under Assets,
+Liabilities and Net. Rebuilding any of that would have been motion, not work.
+**Three things were genuinely wrong.**
 
-- An icon drawn as **SVG** and rasterised to the sizes that are actually
-  asked for: 16, 32, 180 (apple-touch), 192 and 512 (manifest). SVG first so
-  it stays sharp and stays editable, rather than a PNG nobody can change.
-- A **web app manifest** with name, short name, theme and background colour,
-  and `display: standalone`, so installing it gives a window rather than a
-  browser tab wearing a disguise.
-- The theme colour matched to the app's own background, so the phone chrome
-  stops fighting it.
+### The companion got out of the way
 
-**Done when** it is pinned, installed and bookmarked and looks like itself in
-all three, and the manifest validates.
+A 56px circle pinned to the bottom-right corner covers whatever is in that
+corner, and every screen puts something different there: an amount in the
+stats list, the bin on a ledger row, the third soundtrack. It cannot be moved
+somewhere harmless, so it moves with you — tucked away while you scroll down
+a list, back as soon as you scroll up. Going down is reading; coming back up
+is looking for a control. It listens to `main`, which is what actually
+scrolls, and only past a threshold, or the small bounce from a tap near the
+edge of a list makes it flicker.
+
+### The headline became a headline
+
+The three figures at the top of Money were **11px** — smaller than the row
+amounts beneath them, so the summary read as a footnote to its own ledger.
+They were that small because a month in som spells out to eleven characters
+and three of those do not fit across 375px. `formatCompact` shortens them on
+a phone only — 2,9M · 5,1M · −2,2M — so they can be the size they deserve,
+with the exact figure on the element and the arithmetic in the rows below.
+
+It rounds, so it is only ever used where the exact figure is also on screen:
+**a rounded number must never be the only answer a ledger gives.** It counts
+in minor units rather than whole ones, or a million minor units of a
+two-decimal currency — ten thousand — would print as "1M". And below a
+million nothing is shortened, because "9 400" is already short and "9,4K" is
+a worse way to say it.
+
+The two spellings are not a Tailwind `sm:` pair. They are *text*: rendering
+both and hiding one with CSS leaves the hidden one in the accessibility tree,
+and a screen reader reads the month's spending out twice, in two different
+ways. One is rendered, chosen by a media query.
+
+### The mark got a source it is possible to edit
+
+The debt from 41, and the one thing the original phase said not to do:
+*"SVG first so it stays sharp and stays editable, rather than a PNG nobody
+can change."* It shipped as four PNGs drawn by a script in a temp folder.
+
+The mark itself was redrawn on 2026-12-17 to the oval emblem, from a
+reference the owner supplied, and **traced rather than drawn by eye**: the
+outline is the reference's own contour, intersected with its mirror so the
+wings are identical, simplified to 93 points. Its construction is the
+opposite way round to what it looks like — a *filled* yellow ellipse with a
+*black* bat over it. The yellow "ring" is the ellipse showing past the
+wings, which is why it thins towards the top and bottom; drawing it as a
+stroked ring with a yellow bat inside cannot produce that. The ellipse keeps
+the emblem's 1.806 ratio, so a square tile has a band of plate above and
+below. The mark is DC's, which is fine for the owner's own use and is not
+something to put on anything published commercially.
+
+`public/icons/bat.svg` is now the source **and** the favicon — one file that
+is sharp in a tab at 16px and at any size a browser asks for, instead of a 16
+and a 32 that go stale separately. `scripts/make_icons.py` rasterises the
+sizes iOS and Android still need as PNG, and it **parses the SVG** rather
+than holding the numbers a second time: two copies of a drawing drift the
+first time one of them is edited, and this drawing already drifted twice
+while it was being made. Three of the four regenerated files came out
+pixel-identical to what shipped; the 180px one differs on 0.57% of its
+pixels along one curve, where the old script truncated its ellipse bounds to
+integers and the SVG keeps them exact.
+
+**Done when** the companion never covers what you are reading, the summary is
+the biggest thing in the summary, and the mark can be changed by editing one
+file. `mobile.test.js` holds all three: **22 mutations, 22 caught.**
+
+**Not done, and deliberately:** Liquid Glass, per the withdrawal under 41.
 
 ## 40a — Categories you can shape ✅ done 2026-12-04
 

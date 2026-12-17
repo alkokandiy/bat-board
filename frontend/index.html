@@ -23,6 +23,11 @@
     <meta name="apple-mobile-web-app-title" content="Bat-Board" />
 
     <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- The SVG is the source every other size is drawn from, and it is
+         also the favicon: one file that is sharp at 16px in a tab and at
+         any size a browser asks for, instead of a 16 and a 32 that go
+         stale separately. The PNG stays for anything that cannot read it. -->
+    <link rel="icon" type="image/svg+xml" href="/icons/bat.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 

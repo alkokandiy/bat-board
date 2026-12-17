@@ -1,0 +1,37 @@
+<!-- The app's mark, and the source every other size is drawn from.
+
+     Traced from the emblem itself rather than drawn by eye: the outline is
+     the reference's own contour, intersected with its mirror image so the
+     two wings are identical, then simplified to 93 points. Two
+     earlier attempts at drawing one freehand drifted out of symmetry and
+     read as a crown and then a sawtooth.
+
+     The construction is the emblem's own, and it is the opposite way round
+     to what it looks like: a FILLED yellow ellipse with a BLACK bat over
+     it. The yellow "ring" is simply the ellipse showing past the wings,
+     which is why it thins towards the top and bottom instead of being an
+     even stroke. Drawing it as a ring and a yellow bat cannot produce that.
+
+     The ellipse keeps the emblem's own 1.806 width-to-height ratio, so the
+     square tile has a band of plate above and below it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">
+  <rect width="1000" height="1000" rx="220" fill="#0b0b0f"/>
+  <ellipse cx="500" cy="500" rx="450" ry="249.2" fill="#FFD700"/>
+  <polygon fill="#0b0b0f" points="
+        451.6,286.6 457.9,292.9 476.9,330.7 523.1,330.7 533.7,307.6 548.4,286.6
+        558.9,372.8 569.4,414.8 577.8,423.3 607.2,431.7 640.9,431.7 655.6,427.5
+        668.2,421.1 689.3,400.1 695.6,389.6 704.0,366.5 704.0,343.3 695.6,322.3
+        678.7,303.4 750.2,328.6 815.4,362.3 861.7,395.9 895.3,433.8 910.0,463.2
+        914.3,482.1 914.3,513.7 910.0,534.7 897.4,566.2 878.5,593.6 853.2,618.8
+        823.8,639.8 783.9,660.9 754.4,671.4 775.4,633.5 779.7,618.8 779.7,606.2
+        773.4,591.5 760.7,578.9 741.8,570.4 718.7,570.4 699.8,576.7 668.2,597.8
+        651.4,614.6 643.0,597.8 624.1,581.0 611.5,576.7 586.2,578.9 567.3,589.4
+        540.0,616.7 512.6,656.7 500.0,684.0 487.4,656.7 460.0,616.7 432.7,589.4
+        413.8,578.9 388.5,576.7 375.9,581.0 357.0,597.8 348.6,614.6 331.8,597.8
+        300.2,576.7 281.3,570.4 258.2,570.4 239.3,578.9 226.6,591.5 220.3,606.2
+        220.3,618.8 224.6,633.5 245.6,671.4 216.1,660.9 176.2,639.8 146.8,618.8
+        113.1,583.0 98.4,557.8 87.8,526.3 85.7,482.1 90.0,463.2 104.7,433.8
+        138.3,395.9 184.6,362.3 249.8,328.6 319.1,303.4 304.4,322.3 296.0,343.3
+        298.1,374.9 310.7,400.1 331.8,421.1 359.1,431.7 392.8,431.7 422.2,423.3
+        430.6,414.8 436.9,393.8 451.6,288.7"/>
+</svg>

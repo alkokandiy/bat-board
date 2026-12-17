@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { GROUP_SEPARATOR, evaluateAmount, formatMinor, formatMoney, groupAmount, hasArithmetic,
+import { GROUP_SEPARATOR, evaluateAmount, formatCompact, formatMinor, formatMoney, groupAmount, hasArithmetic,
   parseToMinor, exponent, monthWindow, toDateString } from '../utils/money';
 
 describe('formatting minor units', () => {
@@ -233,5 +233,41 @@ describe('arithmetic in the amount field', () => {
     expect(hasArithmetic('-5')).toBe(false);
     expect(hasArithmetic('5-5')).toBe(true);
     expect(hasArithmetic('47000')).toBe(false);
+  });
+});
+
+describe('formatCompact', () => {
+  it('leaves anything under a million alone', () => {
+    // "9,4K" is a worse way to say a number that was already short.
+    expect(formatCompact(94000000, 'UZS')).toBe(formatMinor(94000000, 'UZS'));
+    expect(formatCompact(99999999, 'UZS')).toBe(formatMinor(99999999, 'UZS'));
+  });
+
+  it('shortens the big ones', () => {
+    expect(formatCompact(287400000, 'UZS')).toBe('2,9M');
+    // Past a thousand million it says B, rather than counting M forever.
+    expect(formatCompact(500000000000, 'UZS')).toBe('5B');
+  });
+
+  it('drops the decimal above a hundred', () => {
+    // "847M" is no less useful than "847,3M" and four characters shorter.
+    expect(formatCompact(84730000000, 'UZS')).toBe('847M');
+  });
+
+  it('keeps the minus sign', () => {
+    // A month that ended behind must not read as one that ended ahead.
+    expect(formatCompact(-222590000, 'UZS')).toBe('-2,2M');
+  });
+
+  it('counts in minor units, not whole ones', () => {
+    // 1 000 000 minor units of a two-decimal currency is ten thousand, which
+    // is not a million of anything and must not be abbreviated.
+    expect(formatCompact(1000000, 'USD')).toBe(formatMinor(1000000, 'USD'));
+    // The same integer in a zero-decimal currency IS a million.
+    expect(formatCompact(1000000, 'JPY')).toBe('1M');
+  });
+
+  it('says nothing for nothing', () => {
+    expect(formatCompact(0, 'UZS')).toBe(formatMinor(0, 'UZS'));
   });
 });
