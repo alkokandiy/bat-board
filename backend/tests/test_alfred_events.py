@@ -257,8 +257,12 @@ class TestTheOtherInstants:
         db = SessionLocal()
         try:
             user = db.get(models.BatAccount, uid)
+            # Relative, not a fixed date. Backfill only reaches 60 days
+            # back, so a hard-coded day silently ages out of the window and
+            # the test then fails for the calendar rather than the clock.
+            day = (datetime.now(timezone.utc) - timedelta(days=3)).date()
             _run(db, user, "log_past_focus",
-                 {"minutes": 60, "when": "2026-10-17T14:00:00"})
+                 {"minutes": 60, "when": f"{day}T14:00:00"})
             [f] = db.query(models.BatFocus).filter_by(owner_id=uid).all()
             started = f.start_time.replace(tzinfo=timezone.utc) \
                 if f.start_time.tzinfo is None else f.start_time
