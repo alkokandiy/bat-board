@@ -32,7 +32,7 @@ document you had open. Its content is at the end of this file under
 | 16–18 | Completion rate headline, focus presets, habit archiving | **dropped by the owner, 2026-11-15** |
 | 19 | Per-mission activity | **dropped by the owner, 2026-11-20** |
 | 20 | Attachments, starting with receipts | done (2026-12-05) |
-| 21 | Themes — John Wick and Winter Soldier | open |
+| 21 | Themes — John Wick and Winter Soldier | **dropped by the owner, 2026-12-17** |
 | 22 | Overtime — the clock does not stop at zero | done (2026-11-13) |
 | 23 | The focus timeline strip | done (2026-11-20) |
 | 24 | Quantified habit goals | open |
@@ -57,7 +57,7 @@ document you had open. Its content is at the end of this file under
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**27 done, 8 open, 2 parked, 8 dropped.**
+**27 done, 7 open, 2 parked, 9 dropped.**
 
 ---
 
@@ -391,70 +391,24 @@ Verified by 53 backend tests (15/15 mutations caught) and 16 frontend
 Alfred already handles images over Telegram; missions cannot hold one.
 
 ### Phase 21 · Themes — John Wick and Winter Soldier
-Specified by the owner on 2026-11-21. The palette was unified on 2026-11-04,
-so the colour half is a swap of `:root` values rather than a hunt. The rest
-of it is not, and the scope line is what makes this buildable:
+**Dropped by the owner, 2026-12-17** — "i can be batman all day."
 
-**A theme changes the app's own voice and surface. It changes nothing the
-user made, and it does not touch Alfred.**
+Kept here for the reasoning, because the scope line was right and may be
+worth something if the question ever returns. The colour half was always
+cheap: the palette was unified on 2026-11-04, so three atmospheres are a
+swap of `:root` values. The expensive half was the app's own **vocabulary**
+— "Missions", "Bat Points", "The Recruit", every empty state and heading
+moved behind a lookup keyed by theme. That is a string-indirection refactor
+across nearly every component, it adds nothing the user can *do*, and it
+taxes every phase after it, because each new feature then needs three
+spellings of every word it introduces.
 
-In scope — colour, type, texture, motion, and **the app's own vocabulary**:
-the words bat-board uses for its own furniture. "Missions", "Bat Points",
-"The Recruit", the empty states, the section headings. Three complete
-atmospheres:
-
-- **Batman** — the present one. Near-black, signal yellow, utilitarian.
-- **John Wick** — noir. Wet black, neon bleed, gold and crimson, Continental
-  formality. Its vocabulary is contracts, markers, coins.
-- **Winter Soldier** — cold. Desaturated steel and blue-grey, a single red
-  accent, stencilled military type. Its vocabulary is objectives, directives,
-  protocols.
-
-Out of scope, and the reason this is safe to build:
-
-- **Nothing the user wrote.** Habit names, mission titles, notes, list names,
-  categories, transaction notes. A theme that rewrites somebody's own words is
-  not a theme, it is data loss with a colour scheme.
-- **Alfred.** He stays the butler in every theme. His persona is derived from
-  `reports/Human behaviour science for Alfred.md` and constrained by rule 4 and
-  by the dependence findings — re-skinning him as an assassin's concierge or a
-  handler would detach the voice from the evidence it came from, and the
-  overtrust research is specifically unkind to personas that perform. The
-  owner drew this line himself and it is the right one.
-- **Stored values.** `points` and `bat_level` keep their column names and
-  their numbers. A theme renames the *label* at the point of display and
-  nothing else, so switching themes can never alter a score or a level.
-
-Per-user, like every other preference. The vocabulary lives in one map keyed
-by theme, defaulting to the Batman words, so a missing term falls back rather
-than rendering blank.
-
----
-
-## Part 5 — The focus window and the habit dialog
-
-From the owner's fourth batch (2026-11-13): TickTick's Pomodoro screen,
-its focus records, and the whole Create Habit dialog.
-
-### The one that matters: the clock does not stop at zero
-
-TickTick's timer **keeps counting past the bell**, upward, showing
-`+09:49`, with "Click to add to focus duration". bat-board ends the
-session the instant the countdown reaches zero:
-
-```js
-if (focusRunning && focusTimeLeft === 0) { setFocusRunning(false); endFocusSession(); }
-```
-
-So every minute worked after the ding is **lost entirely** — and those
-are exactly the minutes of the owner's original problem (a), "I was just
-working and forgot to log it". A timer that stops recording while the
-work continues is the capture problem wearing a friendlier face.
-
-**Phase 22 · Overtime — done (2026-11-13).** At zero the session stays open and the clock
-counts up. Finishing credits the planned time; one tap credits planned +
-overtime. Never silently: the extra time is offered, not assumed, because
-a timer left running on a closed laptop would otherwise invent hours.
+If the look is ever wanted again, build **colours only** and leave the
+words alone: roughly a day, and it carries no ongoing cost. The scope line
+that made the original safe still holds — a theme changes the app's own
+surface, never anything the user wrote, and never Alfred, whose voice is
+derived from `reports/Human behaviour science for Alfred.md` and must not
+be re-skinned into a performance.
 
 ### Phase 23 · The focus timeline strip — **done** (2026-11-20)
 The right-hand panel draws the day as blocks against a 24-hour scale, with
