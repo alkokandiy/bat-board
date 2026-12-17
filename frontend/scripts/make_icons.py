@@ -1,107 +1,100 @@
 """Rasterise public/icons/bat.svg to the PNG sizes iOS and Android ask for.
 
-Run from the repo root with the backend's interpreter, which already has
-Pillow:
+Run from anywhere with the backend's interpreter, which already has Pillow:
 
     backend/.venv/bin/python frontend/scripts/make_icons.py
 
 The SVG is the ONLY source. This script reads the shapes out of it rather
 than holding a second copy of the geometry, because two copies of a drawing
-drift the first time one of them is edited — and the drawing already drifted
-twice while it was being made.
+drift the first time one of them is edited.
 
-Why not an SVG renderer: ImageMagick's built-in one ignores `mask` and
-`clipPath` and fills the whole tile yellow, and nothing else on the machine
-rasterises SVG. These shapes are circles, ellipses and a triangle, so Pillow
-draws them directly.
+Why not an SVG renderer: ImageMagick's built-in one ignores half of SVG and
+fills the whole tile with the first colour it finds, and nothing else on the
+machine rasterises SVG. The mark is a rounded rectangle, an ellipse and a
+polygon, which Pillow draws directly.
 """
 import pathlib
 import sys
 import xml.etree.ElementTree as ET
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageDraw
 
 SVG = pathlib.Path(__file__).resolve().parents[1] / 'public' / 'icons' / 'bat.svg'
 OUT = SVG.parent
 NS = '{http://www.w3.org/2000/svg}'
 
 
-def shapes(group, scale):
-    """Every shape in one <g>, as a function that paints it onto a mask."""
-    for el in group:
-        tag = el.tag.replace(NS, '')
-        f = lambda v: float(v) * scale                      # noqa: E731
-        if tag == 'ellipse':
-            cx, cy = f(el.get('cx')), f(el.get('cy'))
-            rx, ry = f(el.get('rx')), f(el.get('ry'))
-            yield lambda d, b=(cx - rx, cy - ry, cx + rx, cy + ry): d.ellipse(b, fill=255)
-        elif tag == 'circle':
-            cx, cy, r = f(el.get('cx')), f(el.get('cy')), f(el.get('r'))
-            yield lambda d, b=(cx - r, cy - r, cx + r, cy + r): d.ellipse(b, fill=255)
-        elif tag == 'polygon':
-            pts = [tuple(f(n) for n in p.split(',')) for p in el.get('points').split()]
-            yield lambda d, p=pts: d.polygon(p, fill=255)
-        elif tag == 'rect':
-            x, y = f(el.get('x', 0)), f(el.get('y', 0))
-            w, h = f(el.get('width')), f(el.get('height'))
-            yield lambda d, b=(x, y, x + w, y + h): d.rectangle(b, fill=255)
+def paint(draw, el, k):
+    """One SVG shape onto a canvas, scaled by k. Returns False if unknown."""
+    tag = el.tag.replace(NS, '')
+    fill = el.get('fill')
+    f = lambda name, default=0: float(el.get(name, default)) * k   # noqa: E731
+    if tag == 'rect':
+        x, y, w, h = f('x'), f('y'), f('width'), f('height')
+        r = f('rx')
+        box = [x, y, x + w - 1, y + h - 1]
+        if r:
+            draw.rounded_rectangle(box, radius=r, fill=fill)
+        else:
+            draw.rectangle(box, fill=fill)
+    elif tag == 'ellipse':
+        cx, cy, rx, ry = f('cx'), f('cy'), f('rx'), f('ry')
+        draw.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=fill)
+    elif tag == 'polygon':
+        pts = [tuple(float(n) * k for n in p.split(','))
+               for p in el.get('points').split()]
+        draw.polygon(pts, fill=fill)
+    else:
+        return False
+    return True
 
 
-def half_mask(S, root, view):
-    """The left wing: the additive shapes, less the subtractive ones."""
-    groups = root.find(f'{NS}defs/{NS}mask').findall(f'{NS}g')
-    add, cut = (Image.new('L', (S, S), 0) for _ in range(2))
-    for group, canvas in zip(groups, (add, cut)):
-        d = ImageDraw.Draw(canvas)
-        for paint in shapes(group, S / view):
-            paint(d)
-    m = ImageChops.subtract(add, cut)
-    # Mirrored, never drawn twice: one half reflected cannot be asymmetric.
-    left = m.crop((0, 0, S // 2, S))
-    out = Image.new('L', (S, S), 0)
-    out.paste(left, (0, 0))
-    out.paste(left.transpose(Image.FLIP_LEFT_RIGHT), (S // 2, 0))
-    return out
-
-
-def mark(root, view, bg, ink, radius, size, pad=0.0):
+def mark(size, pad=0.0, plate_radius=None):
     # Drawn at 4x and shrunk: Pillow does not antialias its primitives, so
-    # the scallops come out as stairs at 180px unless they are supersampled.
+    # the wing scallops come out as stairs at 180px unless supersampled.
+    root = ET.parse(SVG).getroot()
+    view = float(root.get('viewBox').split()[2])
     S = size * 4
+    k = S / view
+
+    shapes = [el for el in root if el.tag.replace(NS, '') in
+              ('rect', 'ellipse', 'polygon', 'circle')]
+    plate, rest = shapes[0], shapes[1:]
+
     im = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-    ImageDraw.Draw(im).rounded_rectangle([0, 0, S - 1, S - 1],
-                                         radius=int(S * radius), fill=bg)
-    glyph = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-    glyph.paste(Image.new('RGBA', (S, S), ink), (0, 0), half_mask(S, root, view))
+    if plate_radius is not None:
+        plate = ET.fromstring(ET.tostring(plate))
+        plate.set('rx', str(plate_radius * view))
+    paint(ImageDraw.Draw(im), plate, k)
+
+    emblem = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(emblem)
+    for el in rest:
+        if not paint(d, el, k):
+            raise SystemExit(f"{SVG.name} uses <{el.tag.replace(NS, '')}>, "
+                             "which this script cannot draw. Add it here, or "
+                             "keep the mark to rectangles, ellipses and "
+                             "polygons — do NOT let the PNGs drift from it.")
     if pad:
-        # A maskable icon is cropped to whatever shape the launcher likes,
-        # so the mark has to sit inside the circle that survives every crop.
+        # A maskable icon is cropped to whatever shape a launcher likes, so
+        # the mark has to survive the worst of those crops.
         inner = int(S * (1 - 2 * pad))
-        small = glyph.resize((inner, inner), Image.LANCZOS)
-        glyph = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-        glyph.paste(small, ((S - inner) // 2, (S - inner) // 2), small)
-    im.alpha_composite(glyph)
+        small = emblem.resize((inner, inner), Image.LANCZOS)
+        emblem = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+        emblem.paste(small, ((S - inner) // 2, (S - inner) // 2), small)
+    im.alpha_composite(emblem)
     return im.resize((size, size), Image.LANCZOS)
 
 
 def main():
-    root = ET.parse(SVG).getroot()
-    view = float(root.get('viewBox').split()[2])
-    plate = root.find(f'{NS}rect')
-    bg = plate.get('fill')
-    radius = float(plate.get('rx')) / view
-    ink = root.find(f'{NS}defs/{NS}g/{NS}rect').get('fill')
-
-    def draw(name, size, **kw):
-        mark(root, view, bg, ink, radius, size, **kw).save(OUT / name)
-        print(f'  {name}')
-
     print(f'from {SVG.name}:')
-    draw('apple-touch-icon.png', 180)
-    draw('icon-192.png', 192)
-    draw('icon-512.png', 512)
+    for name, size in (('apple-touch-icon.png', 180),
+                       ('icon-192.png', 192),
+                       ('icon-512.png', 512)):
+        mark(size).save(OUT / name)
+        print(f'  {name}')
     # Rounder plate as well: a maskable icon is never shown square.
-    mark(root, view, bg, ink, 0.5, 512, pad=0.16).save(OUT / 'maskable-512.png')
+    mark(512, pad=0.16, plate_radius=0.5).save(OUT / 'maskable-512.png')
     print('  maskable-512.png')
 
 

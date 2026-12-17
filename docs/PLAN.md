@@ -1083,6 +1083,18 @@ The debt from 41, and the one thing the original phase said not to do:
 *"SVG first so it stays sharp and stays editable, rather than a PNG nobody
 can change."* It shipped as four PNGs drawn by a script in a temp folder.
 
+The mark itself was redrawn on 2026-12-17 to the oval emblem, from a
+reference the owner supplied, and **traced rather than drawn by eye**: the
+outline is the reference's own contour, intersected with its mirror so the
+wings are identical, simplified to 93 points. Its construction is the
+opposite way round to what it looks like — a *filled* yellow ellipse with a
+*black* bat over it. The yellow "ring" is the ellipse showing past the
+wings, which is why it thins towards the top and bottom; drawing it as a
+stroked ring with a yellow bat inside cannot produce that. The ellipse keeps
+the emblem's 1.806 ratio, so a square tile has a band of plate above and
+below. The mark is DC's, which is fine for the owner's own use and is not
+something to put on anything published commercially.
+
 `public/icons/bat.svg` is now the source **and** the favicon — one file that
 is sharp in a tab at 16px and at any size a browser asks for, instead of a 16
 and a 32 that go stale separately. `scripts/make_icons.py` rasterises the
