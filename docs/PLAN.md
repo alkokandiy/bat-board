@@ -45,7 +45,7 @@ document you had open. Its content is at the end of this file under
 | 31 | Where the money went | done (2026-12-03) |
 | 32 | What the next months look like | **parked by the owner, 2026-12-17** |
 | 33 | Things you are saving for | open |
-| 34 | Cards, loans, and what you actually owe | open |
+| 34 | Accounts you can name, and what a card is billing | done (2026-12-17) |
 | 35 | Before you commit to it | **parked by the owner, 2026-12-17** |
 | 36 | Alfred's financial register | open |
 | 37 | Alfred reads a receipt | done (2026-12-16) |
@@ -57,7 +57,7 @@ document you had open. Its content is at the end of this file under
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**27 done, 5 open, 4 parked, 9 dropped.**
+**28 done, 4 open, 4 parked, 9 dropped.**
 
 ---
 
@@ -875,14 +875,56 @@ will make someone save. Build it for the arithmetic, claim nothing more.
 
 **Done when** a goal in a different currency from the main one is right.
 
-## 34 — Cards, loans, and what you actually owe
+## 34 — Accounts you can name, and what a card is billing ✅ done 2026-12-17
 
-Credit cards with a settlement date, which is what produces payable versus
-outstanding; card payment as a transfer, not an expense; loans and overdrafts as
-negative-balance accounts so net worth is a real number rather than a cheerful
-one.
+Renamed on the way in. The phase was written as "cards, loans, and what you
+actually owe"; the owner asked for the cards and said plainly that loans
+machinery would be noise for someone who does not borrow, and that it would
+distract from what is actually in hand. That is the right call and it is
+rule 1 in miniature — the `loan` group stays, because other people have
+loans, but nothing in the UI pushes anybody toward one, and with no loan
+accounts the liabilities figure is simply the cards.
 
-**Done when** a card's payable figure matches a real statement.
+What the audit found, which changed the shape of the work: **accounts could
+only be created through the API.** There was no UI at all — no create, no
+rename, no archive — so the names the app shipped with were permanent.
+`settlement_day` had been stored since migration 035 and read by nothing.
+
+- **`update_account` / `remove_account`.** Rename, re-file, correct the
+  opening balance, set or clear the settlement day, put away. A rename
+  sweeps nothing: records point at the account by id, so every past row
+  reads the new name the moment it changes.
+- **The currency is frozen once anything is recorded on it.** A transaction
+  has no currency of its own — it is read from the account the money lands
+  in — so changing it would relabel every past amount in silence: the same
+  figures, a different currency, with nothing in the record to show it.
+  Editable while the account is still empty.
+- **Removal says which of the two things it did**, the same pattern as
+  categories: an account with records is archived, never deleted, because
+  its rows would otherwise vanish from totals that already include them.
+  The count is on screen before the button is pressed, and the button says
+  "Put away" rather than "Delete" when that is what it will do.
+- **`card_statement`.** Payable is the billed figure less what has been paid
+  off since, not the raw statement total — a screen still demanding the full
+  bill after you have paid it is wrong in the direction that makes people
+  pay twice. Spending since the cut is counted separately: netting the two
+  lets this month's groceries cancel last month's bill and reports both as
+  settled. The day is capped at 28, so no statement silently skips February.
+- **"On hand".** Cash and bank only. Net worth answers "how am I doing";
+  this answers "what can I spend", and the two stop being the same number
+  the moment a card or a deposit exists. Savings are yours, but counting
+  them as spendable is how a month's budget eats next year's deposit.
+- **The opening balance is typed as money**, through the same parser as the
+  amount field, with a leading minus for a card that begins owing. The first
+  draft asked for minor units, which is how somebody books a hundredth of
+  what they meant.
+
+Not done here: Alfred cannot create or rename an account. That belongs with
+36 and 38, which are about his coverage.
+
+**Done when** a card's payable figure matches a real statement. — met;
+proved by tests that place spending either side of the cut, pay part of the
+bill, and check the two figures stay apart.
 
 ## 35 — Before you commit to it — PARKED
 

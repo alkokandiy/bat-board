@@ -19,11 +19,16 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 import models
+from services import timezones
 
 KINDS = ("income", "expense", "transfer")
 GROUPS = ("cash", "bank", "card", "savings", "investment", "loan", "insurance", "other")
 # Groups whose balance is money you owe rather than money you have.
 LIABILITY_GROUPS = ("card", "loan")
+# Groups you could spend from today without moving anything first. Savings and
+# investments are yours, but calling them spendable is how a month's budget
+# quietly eats next year's deposit.
+ON_HAND_GROUPS = ("cash", "bank")
 
 MAX_NAME = 60
 MAX_NOTE = 200
@@ -276,6 +281,165 @@ def create_account(db: Session, user: models.BatAccount, name: str, group: str,
     return account
 
 
+def update_account(db: Session, user: models.BatAccount, account_id: int, *,
+                   name=None, group=None, currency=None,
+                   opening_balance_minor=None, settlement_day=...,
+                   sort_order=None, archived=None) -> models.FinanceAccount:
+    """Rename an account, re-file it, correct what it started with, put it away.
+
+    A rename sweeps nothing: a transaction points at the account by id, so
+    every past record already reads the new name the moment it changes. That
+    is why the name is not copied onto the row.
+
+    `settlement_day` defaults to a sentinel because None is a meaningful
+    value for it — clearing the day on a card you settle by hand.
+
+    The one field that is not freely editable is the currency, and the reason
+    is that a transaction has no currency of its own: it is read from the
+    account the money lands in. Changing it on an account with records would
+    silently relabel every past amount — the same figures, a different
+    currency — which is a lie no later correction can find. So it may only
+    change while the account is still empty.
+    """
+    account = get_account(db, user, account_id)
+    if account is None:
+        raise ValueError("No such account")
+
+    if name is not None:
+        account.name = _clean_name(name, "account")
+
+    if group is not None:
+        if group not in GROUPS:
+            raise ValueError(f"'{group}' is not an account group")
+        account.group = group
+
+    if currency is not None:
+        currency = (currency or "").strip().upper()
+        if len(currency) != 3:
+            raise ValueError("A currency is a three-letter code, like UZS or USD")
+        if currency != account.currency and account_usage(db, user, account_id):
+            raise ValueError(
+                "An account with records keeps its currency — every amount on "
+                "it was recorded in that currency")
+        account.currency = currency
+
+    if opening_balance_minor is not None:
+        account.opening_balance_minor = int(opening_balance_minor)
+
+    if settlement_day is not ...:
+        if settlement_day in (None, ""):
+            account.settlement_day = None
+        else:
+            day = int(settlement_day)
+            if not (1 <= day <= 28):
+                raise ValueError("A settlement day is between 1 and 28")
+            account.settlement_day = day
+
+    # A settlement day on something that is not a card describes nothing, and
+    # would keep producing a statement for an account that has none.
+    if account.group != "card":
+        account.settlement_day = None
+
+    if sort_order is not None:
+        account.sort_order = int(sort_order)
+    if archived is not None:
+        account.archived = bool(archived)
+
+    db.commit()
+    db.refresh(account)
+    return account
+
+
+def account_usage(db: Session, user: models.BatAccount, account_id: int) -> int:
+    """How many records touch it, from either side."""
+    return (db.query(models.FinanceTransaction)
+            .filter(models.FinanceTransaction.owner_id == user.id,
+                    or_(models.FinanceTransaction.from_account_id == account_id,
+                        models.FinanceTransaction.to_account_id == account_id))
+            .count())
+
+
+def remove_account(db: Session, user: models.BatAccount, account_id: int) -> dict:
+    """Delete it if nothing used it; put it away if something did.
+
+    An account with records can never be deleted. Its rows would either vanish
+    with it — taking real spending out of every total that came after — or be
+    left pointing at nothing. Archiving keeps the history readable and takes
+    the account out of the pickers, which is what "I don't use this any more"
+    actually means. The caller is told which of the two happened, because one
+    word that means two things is how people lose data.
+    """
+    account = get_account(db, user, account_id)
+    if account is None:
+        raise ValueError("No such account")
+
+    used = account_usage(db, user, account_id)
+    if used:
+        update_account(db, user, account_id, archived=True)
+        return {"outcome": "archived", "transactions": used, "name": account.name}
+
+    name = account.name
+    db.delete(account)
+    db.commit()
+    return {"outcome": "deleted", "transactions": 0, "name": name}
+
+
+def last_settlement_date(day: int, today: date) -> date:
+    """The most recent settlement that has already happened.
+
+    Capped at 28 on the way in, so there is no month where the day does not
+    exist and the statement silently skips February.
+    """
+    if today.day > day:
+        return date(today.year, today.month, day)
+    first = date(today.year, today.month, 1) - timedelta(days=1)
+    return date(first.year, first.month, day)
+
+
+def card_statement(db: Session, user: models.BatAccount, account_id: int) -> Optional[dict]:
+    """What a card is billing you for, and what has piled up since.
+
+    None unless it is a card with a settlement day — the figures mean nothing
+    without one, and an invented day would produce a confident wrong number.
+
+    `payable` is the billed figure less what has been paid off since, not the
+    raw statement total: once you have paid, a screen still demanding the old
+    amount is wrong in the direction that makes people pay twice. `since` is
+    what has been spent after the statement closed, which is real money owed
+    but not yet billed — the two must stay apart or a card looks overdue the
+    day after you clear it.
+    """
+    account = get_account(db, user, account_id)
+    if account is None:
+        raise ValueError("No such account")
+    if account.group != "card" or account.settlement_day is None:
+        return None
+
+    cut = last_settlement_date(int(account.settlement_day), timezones.local_today(user))
+    billed = max(0, -account_balance_minor(db, user, account_id, as_of=cut))
+
+    paid = spent = 0
+    rows = (db.query(models.FinanceTransaction)
+            .filter(models.FinanceTransaction.owner_id == user.id,
+                    models.FinanceTransaction.occurred_on > cut,
+                    or_(models.FinanceTransaction.from_account_id == account_id,
+                        models.FinanceTransaction.to_account_id == account_id)).all())
+    for txn in rows:
+        # Money INTO the card pays the card down; money OUT of it is new
+        # spending. Netting the two would let this month's groceries cancel
+        # last month's bill and report both as settled.
+        if txn.to_account_id == account_id:
+            paid += int(txn.amount_minor)
+        if txn.from_account_id == account_id:
+            spent += int(txn.amount_minor) + int(txn.fee_minor or 0)
+
+    return {
+        "statement_on": cut,
+        "payable_minor": max(0, billed - paid),
+        "since_minor": spent,
+    }
+
+
 def create_category(db: Session, user: models.BatAccount, name: str, kind: str,
                     icon: Optional[str] = None, parent_id=None) -> models.FinanceCategory:
     name = _clean_name(name, "category")
@@ -497,21 +661,28 @@ def delete_transaction(db: Session, user: models.BatAccount, txn_id: int) -> boo
 
 # --- reading ---------------------------------------------------------------
 
-def account_balance_minor(db: Session, user: models.BatAccount, account_id: int) -> int:
+def account_balance_minor(db: Session, user: models.BatAccount, account_id: int,
+                          as_of: Optional[date] = None) -> int:
     """What is in this account, derived from the rows that put it there.
 
     Never stored. A stored balance is a second source of truth that drifts
     away from the transactions and cannot be argued with afterwards.
+
+    `as_of` stops at the close of that day, which is what a card statement
+    needs: the figure the statement was cut from, not the figure now.
     """
     account = get_account(db, user, account_id)
     if account is None:
         raise ValueError("No such account")
 
     total = int(account.opening_balance_minor or 0)
-    rows = (db.query(models.FinanceTransaction)
-            .filter(models.FinanceTransaction.owner_id == user.id,
-                    or_(models.FinanceTransaction.from_account_id == account_id,
-                        models.FinanceTransaction.to_account_id == account_id)).all())
+    q = (db.query(models.FinanceTransaction)
+         .filter(models.FinanceTransaction.owner_id == user.id,
+                 or_(models.FinanceTransaction.from_account_id == account_id,
+                     models.FinanceTransaction.to_account_id == account_id)))
+    if as_of is not None:
+        q = q.filter(models.FinanceTransaction.occurred_on <= as_of)
+    rows = q.all()
     for txn in rows:
         if txn.to_account_id == account_id:
             total += int(txn.amount_minor)

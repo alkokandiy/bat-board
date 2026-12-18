@@ -7,6 +7,7 @@ import TransactionForm from './TransactionForm';
 import LedgerImport from './LedgerImport';
 import CategoryDonut, { sliceUp } from './CategoryDonut';
 import CategoryManager from './CategoryManager';
+import AccountManager from './AccountManager';
 import ReceiptsDialog from './ReceiptsDialog';
 import { formatCompact, formatMinor, monthWindow, toDateString } from '../utils/money';
 
@@ -42,6 +43,10 @@ const GROUP_LABELS = {
 };
 // What a positive balance means you owe rather than hold.
 const LIABILITY_GROUPS = ['card', 'loan'];
+// What you could spend today without moving anything first. Savings and
+// investments are yours, but counting them as spendable is how a month's
+// budget quietly eats next year's deposit.
+const ON_HAND_GROUPS = ['cash', 'bank'];
 
 const monthLabel = (y, m) =>
   new Date(y, m, 1).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
@@ -61,6 +66,7 @@ export default function FinancePanel({ onRefreshAccount }) {
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [managing, setManaging] = useState(false);
+  const [managingAccounts, setManagingAccounts] = useState(false);
   const [pickedDay, setPickedDay] = useState(null);
   const [receiptsFor, setReceiptsFor] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -92,8 +98,13 @@ export default function FinancePanel({ onRefreshAccount }) {
       setAccounts(a);
       setCategories(c);
       setLedger(l);
+      return true;
     } catch (err) {
       setError(err.message || 'The ledger would not load.');
+      // Reported, not thrown: the screen shows its own banner. The flag is
+      // for callers that said something happened and need to know whether
+      // what is now on screen reflects it.
+      return false;
     } finally {
       setLoading(false);
     }
@@ -236,7 +247,8 @@ export default function FinancePanel({ onRefreshAccount }) {
             <StatsView window={window} currency={currency} />
           )}
           {view === 'summary' && (
-            <SummaryView accounts={accounts} currency={currency} />
+            <SummaryView accounts={accounts} currency={currency}
+                         onManage={() => setManagingAccounts(true)} />
           )}
         </div>
       </Panel>
@@ -287,6 +299,23 @@ export default function FinancePanel({ onRefreshAccount }) {
           categories={categories}
           onChanged={load}
           onClose={() => setManaging(false)}
+        />
+      )}
+
+      {managingAccounts && (
+        <AccountManager
+          accounts={accounts}
+          currency={currency}
+          /* Awaited, and a failed reload is raised: without this the manager
+             announces "deleted" over a list that still shows the account,
+             which reads as the delete not having worked. */
+          onChanged={async () => {
+            onRefreshAccount?.();
+            if (!(await load())) {
+              throw new Error('That worked, but the list would not reload. Reopen the screen.');
+            }
+          }}
+          onClose={() => setManagingAccounts(false)}
         />
       )}
 
@@ -435,9 +464,10 @@ function Figure({ label, value, currency, tone }) {
   const narrow = useNarrow();
   const full = formatMinor(value, currency);
   return (
-    <div className="px-1.5 sm:px-3 py-3 text-center min-w-0">
+    <div className="px-1.5 sm:px-3 py-3 text-center min-w-0"
+         data-testid={`finance-figure-${label.toLowerCase().replace(/ /g, '-')}`}>
       <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.1em] sm:tracking-[0.14em] text-ink-faint">{label}</div>
-      {/* These three are the headline. Spelled out in full, a month in som
+      {/* These are the headline. Spelled out in full, a month in som
           runs to eleven characters, and three of those across 375px forced
           them down to 11px — smaller than the row amounts underneath, so
           the summary read as a footnote to its own ledger. Shortened on a
@@ -742,7 +772,7 @@ function MonthlyView({ rows, window, currency }) {
 }
 
 /** Where the money sits, and what it is doing. */
-function SummaryView({ accounts, currency }) {
+function SummaryView({ accounts, currency, onManage }) {
   const groups = useMemo(() => {
     const map = new Map();
     for (const a of accounts) {
@@ -760,10 +790,17 @@ function SummaryView({ accounts, currency }) {
   const liabilities = accounts
     .filter((a) => LIABILITY_GROUPS.includes(a.group))
     .reduce((t, a) => t + Math.max(0, -a.balance_minor), 0);
+  // The figure most people actually came for. Net worth answers "how am I
+  // doing"; this answers "what can I spend", and the two are not the same
+  // number the moment a card or a deposit is involved.
+  const onHand = accounts
+    .filter((a) => ON_HAND_GROUPS.includes(a.group))
+    .reduce((t, a) => t + a.balance_minor, 0);
 
   return (
     <div className="space-y-5" data-testid="finance-summary">
-      <div className="grid grid-cols-3 gap-2" data-testid="finance-networth">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" data-testid="finance-networth">
+        <Figure label="On hand" value={onHand} currency={currency} tone="net" />
         <Figure label="Assets" value={assets} currency={currency} tone="in" />
         <Figure label="Liabilities" value={liabilities} currency={currency} tone="out" />
         <Figure label="Net" value={assets - liabilities} currency={currency} tone="net" />
@@ -772,8 +809,14 @@ function SummaryView({ accounts, currency }) {
       {/* Named. The three figures above are balances; the list below is the
           accounts they came from, and until it said so the screen offered
           two unlabelled stacks of numbers and left you to tell them apart. */}
-      <div className="px-1 pt-1 text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted">
-        Accounts
+      <div className="flex items-center gap-2 px-1 pt-1">
+        <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted">
+          Accounts
+        </span>
+        <Button tone="ghost" size="sm" className="ml-auto" onClick={onManage}
+                data-testid="finance-manage-accounts">
+          <Pencil size={11} /> Manage
+        </Button>
       </div>
 
       {groups.map(([group, list]) => (
@@ -783,11 +826,34 @@ function SummaryView({ accounts, currency }) {
           </div>
           {list.map((a) => (
             <div key={a.id} data-testid={`finance-account-${a.id}`}
-                 className="flex items-center gap-3 px-1 py-2 border-b border-white/[0.03]">
-              <span className="truncate text-sm text-ink">{a.name}</span>
-              <span className="ml-auto font-mono text-sm tabular-nums text-ink">
-                {a.currency} {formatMinor(a.balance_minor, a.currency)}
-              </span>
+                 className="px-1 py-2 border-b border-white/[0.03]">
+              <div className="flex items-center gap-3">
+                <span className="truncate text-sm text-ink">{a.name}</span>
+                <span className="ml-auto font-mono text-sm tabular-nums text-ink">
+                  {a.currency} {formatMinor(a.balance_minor, a.currency)}
+                </span>
+              </div>
+              {a.statement && (
+                /* Two figures, never one. The bill you owe now and what has
+                   piled up since it was cut are different obligations with
+                   different dates, and adding them makes a card look overdue
+                   the day after you clear it. */
+                <div data-testid={`finance-statement-${a.id}`}
+                     className="mt-1 flex flex-wrap gap-x-3 text-[10px] text-ink-faint">
+                  <span>
+                    Payable{' '}
+                    <span className="font-mono tabular-nums text-ink-muted">
+                      {formatMinor(a.statement.payable_minor, a.currency)}
+                    </span>
+                  </span>
+                  <span>
+                    Since {a.statement.statement_on}{' '}
+                    <span className="font-mono tabular-nums text-ink-muted">
+                      {formatMinor(a.statement.since_minor, a.currency)}
+                    </span>
+                  </span>
+                </div>
+              )}
             </div>
           ))}
         </div>

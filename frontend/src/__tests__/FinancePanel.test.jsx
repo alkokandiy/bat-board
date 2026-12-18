@@ -20,6 +20,9 @@ vi.mock('../utils/api', () => ({
     uploadAttachment: vi.fn(),
     deleteAttachment: vi.fn(),
     fetchAttachmentBlob: vi.fn(),
+    createFinanceAccount: vi.fn(),
+    updateFinanceAccount: vi.fn(),
+    deleteFinanceAccount: vi.fn(),
   },
 }));
 
@@ -282,10 +285,17 @@ describe('the summary', () => {
     await screen.findByTestId('finance-view-summary');
     fireEvent.click(screen.getByTestId('finance-view-summary'));
     const networth = await screen.findByTestId('finance-networth');
-    // Cash 30 000,00 asset; card owes 2 000,00 → net 28 000,00.
-    expect(within(networth).getByText('30 000,00')).toBeTruthy();
-    expect(within(networth).getByText('2 000,00')).toBeTruthy();
-    expect(within(networth).getByText('28 000,00')).toBeTruthy();
+    // Cash 30 000,00 asset; card owes 2 000,00 → net 28 000,00. Asked per
+    // figure, not by text: two of them legitimately hold the same number
+    // when the only asset is cash, and a bare text match then fails for a
+    // reason that has nothing to do with the arithmetic.
+    const at = (name) => within(within(networth).getByTestId(`finance-figure-${name}`));
+    expect(at('assets').getByText('30 000,00')).toBeTruthy();
+    expect(at('liabilities').getByText('2 000,00')).toBeTruthy();
+    expect(at('net').getByText('28 000,00')).toBeTruthy();
+    // Spendable cash is not net worth: the card debt is not deducted from it,
+    // and a deposit would not be added to it.
+    expect(at('on-hand').getByText('30 000,00')).toBeTruthy();
   });
 
   it('says that the list under the figures is the accounts', async () => {
@@ -665,5 +675,211 @@ describe('correcting a record that is already there', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('finance-edit-dialog')).toBeNull());
     expect(api.updateTransaction).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('accounts you can correct', () => {
+  const openManager = async () => {
+    render(<FinancePanel />);
+    fireEvent.click(await screen.findByTestId('finance-view-summary'));
+    fireEvent.click(await screen.findByTestId('finance-manage-accounts'));
+    return screen.findByTestId('account-manager');
+  };
+
+  it('renames an account without touching anything else', async () => {
+    api.updateFinanceAccount.mockResolvedValue({ ...CARD, name: 'Humo' });
+    await openManager();
+
+    fireEvent.click(screen.getByTestId('account-edit-2'));
+    fireEvent.change(screen.getByTestId('account-name'), { target: { value: 'Humo' } });
+    fireEvent.click(screen.getByTestId('account-save'));
+
+    await waitFor(() => expect(api.updateFinanceAccount).toHaveBeenCalled());
+    const [id, body] = api.updateFinanceAccount.mock.calls[0];
+    expect(id).toBe(2);
+    expect(body.name).toBe('Humo');
+  });
+
+  it('creates a second card', async () => {
+    api.createFinanceAccount.mockResolvedValue({ ...CARD, id: 3, name: 'Uzum' });
+    await openManager();
+
+    fireEvent.click(screen.getByTestId('account-new'));
+    fireEvent.change(screen.getByTestId('account-name'), { target: { value: 'Uzum' } });
+    fireEvent.change(screen.getByTestId('account-group'), { target: { value: 'card' } });
+    fireEvent.click(screen.getByTestId('account-save'));
+
+    await waitFor(() => expect(api.createFinanceAccount).toHaveBeenCalled());
+    const body = api.createFinanceAccount.mock.calls[0][0];
+    expect(body).toMatchObject({ name: 'Uzum', group: 'card', currency: 'UZS' });
+  });
+
+  it('takes the opening balance in money, not in minor units', async () => {
+    api.createFinanceAccount.mockResolvedValue({ ...CASH, id: 4 });
+    await openManager();
+    fireEvent.click(screen.getByTestId('account-new'));
+    fireEvent.change(screen.getByTestId('account-name'), { target: { value: 'Wallet' } });
+    // Typed as it is spoken. Asking for 5000000 and calling it "minor units"
+    // is how somebody books a hundredth of what they meant.
+    fireEvent.change(screen.getByTestId('account-opening'), { target: { value: '50 000' } });
+    fireEvent.click(screen.getByTestId('account-save'));
+
+    await waitFor(() => expect(api.createFinanceAccount).toHaveBeenCalled());
+    expect(api.createFinanceAccount.mock.calls[0][0].opening_balance_minor).toBe(5000000);
+  });
+
+  it('lets a card start out owing', async () => {
+    api.createFinanceAccount.mockResolvedValue({ ...CARD, id: 4 });
+    await openManager();
+    fireEvent.click(screen.getByTestId('account-new'));
+    fireEvent.change(screen.getByTestId('account-name'), { target: { value: 'Uzum' } });
+    fireEvent.change(screen.getByTestId('account-group'), { target: { value: 'card' } });
+    fireEvent.change(screen.getByTestId('account-opening'), { target: { value: '-2 000' } });
+    fireEvent.click(screen.getByTestId('account-save'));
+
+    await waitFor(() => expect(api.createFinanceAccount).toHaveBeenCalled());
+    expect(api.createFinanceAccount.mock.calls[0][0].opening_balance_minor).toBe(-200000);
+  });
+
+  it('refuses an opening balance that is not a number', async () => {
+    await openManager();
+    fireEvent.click(screen.getByTestId('account-new'));
+    fireEvent.change(screen.getByTestId('account-name'), { target: { value: 'Wallet' } });
+    fireEvent.change(screen.getByTestId('account-opening'), { target: { value: 'about 50k' } });
+    fireEvent.click(screen.getByTestId('account-save'));
+
+    // Coercing it to zero would set an opening balance nobody typed and move
+    // every total that follows from it.
+    await screen.findByRole('alert');
+    expect(api.createFinanceAccount).not.toHaveBeenCalled();
+  });
+
+  it('shows an existing opening balance as money, ready to correct', async () => {
+    api.getFinanceAccounts.mockResolvedValue([
+      { ...CASH, opening_balance_minor: 5000000, transaction_count: 0 },
+    ]);
+    await openManager();
+    fireEvent.click(screen.getByTestId('account-edit-1'));
+    // The thin separator this app formats with, not a plain space: the value
+    // sits in an input, which testing-library does not normalise.
+    expect(screen.getByTestId('account-opening').value).toBe('50\u202f000,00');
+  });
+
+  it('says what removing did, once the list has caught up', async () => {
+    api.getFinanceAccounts.mockResolvedValue([{ ...CASH, transaction_count: 4 }]);
+    api.deleteFinanceAccount.mockResolvedValue(
+      { outcome: 'archived', transactions: 4, name: 'Cash' });
+    await openManager();
+    fireEvent.click(screen.getByTestId('account-edit-1'));
+    fireEvent.click(screen.getByTestId('account-remove'));
+
+    const said = await screen.findByTestId('account-outcome');
+    // In the words of the thing it actually did, with the count that made it
+    // do that rather than the other one.
+    expect(said.textContent).toMatch(/put away/i);
+    expect(said.textContent).toMatch(/4 records/);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not claim success when the list would not reload', async () => {
+    api.deleteFinanceAccount.mockResolvedValue(
+      { outcome: 'deleted', transactions: 0, name: 'Cash' });
+    await openManager();
+    fireEvent.click(screen.getByTestId('account-edit-1'));
+    // The delete worked; the refetch did not. Saying "deleted" over a list
+    // that still shows the account reads as the delete not having worked.
+    api.getFinanceAccounts.mockRejectedValue(new Error('offline'));
+    fireEvent.click(screen.getByTestId('account-remove'));
+
+    await screen.findByRole('alert');
+    expect(screen.queryByTestId('account-outcome')).toBeNull();
+  });
+
+  it('asks for a settlement day only on a card', async () => {
+    await openManager();
+    // Cash: the question does not apply, so it is not asked.
+    fireEvent.click(screen.getByTestId('account-edit-1'));
+    expect(screen.queryByTestId('account-settlement')).toBeNull();
+    fireEvent.change(screen.getByTestId('account-group'), { target: { value: 'card' } });
+    expect(screen.getByTestId('account-settlement')).toBeTruthy();
+  });
+
+  it('freezes the currency once records sit on the account', async () => {
+    api.getFinanceAccounts.mockResolvedValue([
+      { ...CASH, transaction_count: 12 }, { ...CARD, transaction_count: 0 },
+    ]);
+    await openManager();
+
+    // Changing it would relabel every past amount on the account: the same
+    // figures, a different currency, with nothing in the record to show it.
+    fireEvent.click(screen.getByTestId('account-edit-1'));
+    expect(screen.getByTestId('account-currency').disabled).toBe(true);
+    fireEvent.click(screen.getByText('Back'));
+    fireEvent.click(screen.getByTestId('account-edit-2'));
+    expect(screen.getByTestId('account-currency').disabled).toBe(false);
+  });
+
+  it('says it will put away, not delete, an account that holds records', async () => {
+    api.getFinanceAccounts.mockResolvedValue([{ ...CASH, transaction_count: 12 }]);
+    await openManager();
+    fireEvent.click(screen.getByTestId('account-edit-1'));
+    // The word on the button matches what the button does, before it is
+    // pressed. "Delete" that silently archives is how people lose track of
+    // what their own data did.
+    expect(screen.getByTestId('account-remove').textContent).toMatch(/Put away/);
+  });
+
+  it('offers a real delete for an account nothing was recorded on', async () => {
+    api.getFinanceAccounts.mockResolvedValue([{ ...CASH, transaction_count: 0 }]);
+    await openManager();
+    fireEvent.click(screen.getByTestId('account-edit-1'));
+    expect(screen.getByTestId('account-remove').textContent).toMatch(/Delete/);
+  });
+});
+
+describe("a card's statement", () => {
+  const summary = async () => {
+    render(<FinancePanel />);
+    fireEvent.click(await screen.findByTestId('finance-view-summary'));
+    return screen.findByTestId('finance-summary');
+  };
+
+  it('shows what is payable apart from what has piled up since', async () => {
+    api.getFinanceAccounts.mockResolvedValue([CASH, {
+      ...CARD,
+      settlement_day: 25,
+      statement: { statement_on: '2026-10-25', payable_minor: 150000, since_minor: 50000 },
+    }]);
+    await summary();
+    const line = screen.getByTestId('finance-statement-2');
+    // Two obligations with two dates. Adding them makes a card look overdue
+    // the day after you clear it.
+    expect(within(line).getByText('1 500,00')).toBeTruthy();
+    expect(within(line).getByText('500,00')).toBeTruthy();
+    expect(line.textContent).toMatch(/2026-10-25/);
+  });
+
+  it('shows nothing for a card with no settlement day', async () => {
+    await summary();
+    expect(screen.queryByTestId('finance-statement-2')).toBeNull();
+  });
+});
+
+describe('what you can actually spend', () => {
+  it('leaves savings out of the on-hand figure', async () => {
+    api.getFinanceAccounts.mockResolvedValue([
+      CASH,
+      { id: 5, name: 'Deposit', group: 'savings', currency: 'UZS',
+        balance_minor: 5000000, archived: false },
+    ]);
+    render(<FinancePanel />);
+    fireEvent.click(await screen.findByTestId('finance-view-summary'));
+    const networth = await screen.findByTestId('finance-networth');
+    const at = (name) => within(within(networth).getByTestId(`finance-figure-${name}`));
+    // Savings are yours, but calling them spendable is how a month's budget
+    // quietly eats next year's deposit.
+    expect(at('on-hand').getByText('30 000,00')).toBeTruthy();
+    expect(at('assets').getByText('80 000,00')).toBeTruthy();
   });
 });

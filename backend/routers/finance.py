@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 import models
 from dependencies import get_current_active_user, get_db, limiter
-from schemas.finance import (AccountCreate, AccountResponse, CategoryCreate,
+from schemas.finance import (AccountCreate, AccountResponse, AccountUpdate, CategoryCreate,
                              CategoryMerge, CategoryRemoved, CategoryReport,
                              CategoryResponse, CategoryUpdate,
                              FinanceReport,
@@ -39,6 +39,8 @@ def _account_response(db: Session, user: models.BatAccount,
         opening_balance_minor=account.opening_balance_minor,
         settlement_day=account.settlement_day, archived=account.archived,
         balance_minor=finance_service.account_balance_minor(db, user, account.id),
+        statement=finance_service.card_statement(db, user, account.id),
+        transaction_count=finance_service.account_usage(db, user, account.id),
     )
 
 
@@ -130,6 +132,44 @@ def create_account(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return _account_response(db, current_user, account)
+
+
+@router.patch("/accounts/{account_id}", response_model=AccountResponse)
+@limiter.limit("60/minute")
+def update_account(
+    request: Request,
+    account_id: int,
+    payload: AccountUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    fields = payload.model_dump(exclude_unset=True)
+    kwargs = {k: v for k, v in fields.items()
+              if k not in ("settlement_day", "clear_settlement_day")}
+    # The sentinel is what keeps "leave the day alone" apart from "clear it".
+    if payload.clear_settlement_day:
+        kwargs["settlement_day"] = None
+    elif "settlement_day" in fields:
+        kwargs["settlement_day"] = payload.settlement_day
+    try:
+        account = finance_service.update_account(db, current_user, account_id, **kwargs)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return _account_response(db, current_user, account)
+
+
+@router.delete("/accounts/{account_id}")
+@limiter.limit("30/minute")
+def remove_account(
+    request: Request,
+    account_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    try:
+        return finance_service.remove_account(db, current_user, account_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 # --- categories ------------------------------------------------------------

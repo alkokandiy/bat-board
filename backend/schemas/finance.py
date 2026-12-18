@@ -19,6 +19,32 @@ class AccountCreate(BaseModel):
     settlement_day: Optional[int] = None
 
 
+class AccountUpdate(BaseModel):
+    """Every field optional: a PATCH that omits one leaves it alone.
+
+    `settlement_day` carries its own flag because None is a real value for it
+    — clearing the day on a card — and JSON cannot tell "set this to null"
+    apart from "I did not mention it".
+    """
+
+    name: Optional[str] = None
+    group: Optional[str] = None
+    currency: Optional[str] = None
+    opening_balance_minor: Optional[int] = None
+    settlement_day: Optional[int] = None
+    clear_settlement_day: bool = False
+    sort_order: Optional[int] = None
+    archived: Optional[bool] = None
+
+
+class CardStatement(BaseModel):
+    statement_on: date
+    # What the statement billed, less anything paid off since.
+    payable_minor: int
+    # Spent after the statement closed: owed, but not yet billed.
+    since_minor: int
+
+
 class AccountResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -31,6 +57,11 @@ class AccountResponse(BaseModel):
     archived: bool
     # Derived from the transactions every time, never stored.
     balance_minor: int
+    # Cards with a settlement day only; None for everything else.
+    statement: Optional[CardStatement] = None
+    # How many records touch it. What makes the difference between a delete
+    # and an archive legible BEFORE the button is pressed.
+    transaction_count: int = 0
 
 
 class CategoryCreate(BaseModel):

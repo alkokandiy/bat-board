@@ -377,6 +377,10 @@ export const api = {
   updateFinanceSettings: (data) => request('/finance/settings', { method: 'PUT', body: data }),
   getFinanceAccounts: () => request('/finance/accounts'),
   createFinanceAccount: (data) => request('/finance/accounts', { method: 'POST', body: data }),
+  updateFinanceAccount: (id, data) =>
+    request(`/finance/accounts/${id}`, { method: 'PATCH', body: data }),
+  deleteFinanceAccount: (id) =>
+    request(`/finance/accounts/${id}`, { method: 'DELETE' }),
   getFinanceCategories: (kind) =>
     request(`/finance/categories${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`),
   createFinanceCategory: (data) => request('/finance/categories', { method: 'POST', body: data }),
