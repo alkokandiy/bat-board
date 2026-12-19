@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Flag, Moon, Sunrise, Timer, Trash2 } from 'lucide-react';
+import { Check, Flag, Moon, Pencil, Sunrise, Timer, Trash2 } from 'lucide-react';
 import { api } from '../utils/api';
 import { PageHeader, Panel, Button, EmptyState, Field, IconButton, Segmented, fieldClass } from './ui';
 import HabitDetailPanel from './HabitDetailPanel';
@@ -68,8 +68,111 @@ function Adherence({ habit }) {
   );
 }
 
-function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, onFocusOn, onOpenDetail }) {
+function AmountDialog({ habit, onClose, onSubmit }) {
+  // Pre-filled with what is already logged, in `set` mode: the commonest
+  // reason to open this box is that the number in it is wrong, and
+  // starting from blank would make correcting a day an exercise in mental
+  // arithmetic. Adding is one toggle away.
+  const [mode, setMode] = useState('set');
+  const [value, setValue] = useState(String(habit.amount_this_period ?? 0));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const raw = String(value).trim();
+    const amount = Number(raw);
+    // Empty is rejected separately from zero. A number input hands back ""
+    // for anything it will not accept — a minus sign among them — and
+    // Number("") is 0, so treating the two the same would silently log a
+    // zero for a refusal. Zero itself is a real answer in `set` mode: it
+    // is how a day is cleared.
+    if (raw === '' || !Number.isFinite(amount) || amount < 0) {
+      setError('That is not an amount.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await onSubmit(habit.id, amount, mode);
+      onClose();
+    } catch (err) {
+      setError(err.message || 'That did not save.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 px-0 sm:px-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Log an amount on "${habit.name}"`}
+      onClick={onClose}
+    >
+      <form
+        onSubmit={submit}
+        onClick={(e) => e.stopPropagation()}
+        data-testid="habit-amount-dialog"
+        className="w-full sm:max-w-sm bg-bat-raised ring-1 ring-bat-line
+                   rounded-t-2xl sm:rounded-card pb-safe"
+      >
+        <div className="p-4 space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold text-ink">{habit.name}</h3>
+          <p className="text-[11px] text-ink-faint font-mono mt-0.5">
+            {habit.amount_this_period ?? 0} of {habit.goal}{habit.unit ? ` ${habit.unit}` : ''} so far
+          </p>
+        </div>
+
+        <Segmented
+          label="Add to it, or replace it"
+          value={mode}
+          onChange={(m) => { setMode(m); setValue(m === 'set' ? String(habit.amount_this_period ?? 0) : ''); }}
+          options={[
+            { value: 'set', label: 'Total is' },
+            { value: 'add', label: 'Add' },
+          ]}
+        />
+
+        <Field label={habit.unit ? `How many ${habit.unit}` : 'How many'}>
+          {/* No `min` on purpose. The browser's own constraint check
+              silently refuses to submit an out-of-range number, which left
+              the guard in `submit` unreachable and the person staring at a
+              Save button that did nothing. Saying why, in words, beats a
+              native bubble that cannot be worded. */}
+          <input
+            type="number"
+            step="any"
+            autoFocus
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            data-testid="habit-amount-input"
+            className={fieldClass}
+          />
+        </Field>
+
+        {error && (
+          <p className="text-[11px] text-signal-late" data-testid="habit-amount-error">{error}</p>
+        )}
+
+        <div className="flex gap-2 justify-end pt-1">
+          <Button type="button" tone="ghost" size="sm" onClick={onClose}>Cancel</Button>
+          <Button type="submit" tone="self" size="sm" disabled={busy}
+                  data-testid="habit-amount-save">
+            {busy ? 'Saving…' : 'Save'}
+          </Button>
+        </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, onFocusOn, onOpenDetail, onLogAmount }) {
   const want = target(habit);
+  const quantified = habit.goal > 0;
   const resting = habit.resting_today === true;
   // The card itself opens the record. It used to be a small calendar glyph
   // among four other glyphs, which nobody read as "the whole history is in
@@ -134,6 +237,27 @@ function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, o
             <p className="text-xs text-ink-muted mt-1 leading-snug">{habit.description}</p>
           )}
 
+          {/* How far into today's goal, for a habit that counts. Shown
+              SHORT of the goal too — two of five pages is a true thing
+              about the day, and hiding it until the goal is reached would
+              throw away the only number that makes a partial day visible.
+              The bar never says "kept": that word belongs to the chip
+              above, which only appears when the goal is actually met. */}
+          {habit.goal > 0 && (
+            <div className="mt-1.5 flex items-center gap-2" data-testid={`habit-amount-${habit.id}`}>
+              <div className="h-1 w-full max-w-[90px] shrink rounded-full bg-bat-surface overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ease-soft ${
+                    (habit.amount_this_period || 0) >= habit.goal ? 'bg-signal-good' : 'bg-signal-self'}`}
+                  style={{ width: `${Math.min(100, Math.round(((habit.amount_this_period || 0) / habit.goal) * 100))}%` }}
+                />
+              </div>
+              <span className="text-[10px] font-mono text-ink-muted tabular-nums whitespace-nowrap">
+                {habit.amount_this_period || 0} of {habit.goal}{habit.unit ? ` ${habit.unit}` : ''}
+              </span>
+            </div>
+          )}
+
           <Adherence habit={habit} />
 
           <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-[10px] font-mono text-ink-faint mt-1.5">
@@ -171,13 +295,34 @@ function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, o
             // Still offered while resting, and deliberately so: somebody may
             // change their mind and do it anyway, and refusing the check-in
             // would make the rest a decision they could not take back.
-            <Button
-              tone={resting ? 'ghost' : 'self'}
-              size="sm"
-              onClick={() => onCheckIn(habit.id)}
-            >
-              Check in
-            </Button>
+            <>
+              {/* On a counting habit the button says what the tap ADDS, so
+                  nobody presses "Check in" expecting the day to be done and
+                  finds one page logged. `manual` has no honest short label
+                  for a tap, so it opens the box instead. */}
+              <Button
+                tone={resting ? 'ghost' : 'self'}
+                size="sm"
+                onClick={() => (quantified && habit.entry_mode === 'manual'
+                  ? onLogAmount?.(habit)
+                  : onCheckIn(habit.id))}
+                data-testid={`habit-checkin-${habit.id}`}
+              >
+                {!quantified ? 'Check in'
+                  : habit.entry_mode === 'manual' ? 'Log…'
+                  : habit.entry_mode === 'all' ? `+${habit.goal}`
+                  : `+${habit.step ?? habit.goal}`}
+              </Button>
+              {/* A second way in for the other two modes: a tap is a step,
+                  and this is for the day you did four at once. */}
+              {quantified && habit.entry_mode !== 'manual' && (
+                <IconButton
+                  label={`Log an amount on "${habit.name}"`}
+                  icon={Pencil}
+                  onClick={() => onLogAmount?.(habit)}
+                />
+              )}
+            </>
           )}
           <div className="opacity-60 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200 flex items-center gap-1.5">
             {/* ADDED beside the others, never replacing one. The calendar
@@ -245,6 +390,14 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
   // and the server refuses both at once, so the form has to make you choose.
   const [weeklyMode, setWeeklyMode] = useState('days');
   const [timesPerWeek, setTimesPerWeek] = useState('3');
+  // A goal turns the habit from a tick into a count. Off by default and
+  // deliberately so: `minimum_viable` is the better half of the same idea,
+  // and the evidence says shrinking a goal beats tracking fractions of it.
+  const [counts, setCounts] = useState(false);
+  const [goal, setGoal] = useState('');
+  const [unit, setUnit] = useState('');
+  const [step, setStep] = useState('');
+  const [entryMode, setEntryMode] = useState('auto');
   const [dayOfMonth, setDayOfMonth] = useState('');
   const [intervalDays, setIntervalDays] = useState('');
   const [loading, setLoading] = useState(false);
@@ -255,6 +408,8 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
   // so the panel has a title before its first fetch returns.
   const [detail, setDetail] = useState(null);
   const openDetail = (id, name) => setDetail({ id, name });
+  // Which habit is having an amount typed into it, if any.
+  const [logging, setLogging] = useState(null);
 
   useEffect(() => {
     if (!flash) return;
@@ -284,7 +439,16 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
           ? Number(timesPerWeek)
           : null,
         day_of_month: frequency === 'monthly' && dayOfMonth ? Number(dayOfMonth) : null,
-        interval_days: frequency === 'interval' && intervalDays ? Number(intervalDays) : null
+        interval_days: frequency === 'interval' && intervalDays ? Number(intervalDays) : null,
+        // All four or none. A unit with nothing to count, or a step with no
+        // goal, are fields that would reappear attached to a different
+        // number later.
+        ...(counts && Number(goal) > 0 ? {
+          goal: Number(goal),
+          unit: unit.trim() || null,
+          step: entryMode === 'auto' && Number(step) > 0 ? Number(step) : null,
+          entry_mode: entryMode,
+        } : {}),
       });
       setFlash(`Tracking "${name.trim()}"`);
       setName('');
@@ -296,6 +460,11 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
       setTimesPerWeek('3');
       setDayOfMonth('');
       setIntervalDays('');
+      setCounts(false);
+      setGoal('');
+      setUnit('');
+      setStep('');
+      setEntryMode('auto');
       setFrequency('daily');
       await onRefreshHabits();
       await onRefreshAccount();
@@ -307,11 +476,38 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
     }
   };
 
+  // What to SAY about a habit that just came back from the server. One
+  // function, because both the tap and the typed box must obey the same
+  // rule: never the word "kept" before the goal is actually reached. The
+  // tap went through `checkInHabit`, which the server routes to the same
+  // amount path — so the reply looks identical and the message was the
+  // only thing still congratulating somebody at three of four pages.
+  const describeKept = (updated) => {
+    const goal = updated?.goal || 0;
+    if (goal > 0) {
+      const done = updated?.amount_this_period || 0;
+      const left = Math.max(0, goal - done);
+      if (left > 0) {
+        return `${done} of ${goal}${updated?.unit ? ` ${updated.unit}` : ''} — ${left} to go`;
+      }
+    }
+    return updated?.name ? `Kept "${updated.name}"` : 'Kept';
+  };
+
+  const handleLogAmount = async (habitId, amount, mode = 'add') => {
+    setActionError(null);
+    const updated = await api.logHabitAmount(habitId, { amount, mode });
+    setFlash(describeKept(updated));
+    await onRefreshHabits();
+    await onRefreshAccount();
+    return updated;
+  };
+
   const handleCheckIn = async (habitId) => {
     try {
       setActionError(null);
       const updated = await api.checkInHabit(habitId);
-      setFlash(updated?.name ? `Kept "${updated.name}"` : 'Kept');
+      setFlash(describeKept(updated));
       await onRefreshHabits();
       await onRefreshAccount();
     } catch (err) {
@@ -424,6 +620,79 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
                 className={fieldClass}
               />
             </Field>
+
+            {/* Off unless asked for. Most habits are better as a tick, and
+                the field above is the stronger version of the same idea —
+                so this reads as an option, never as the next question. */}
+            <div className="pt-0.5">
+              <label className="inline-flex items-center gap-2 cursor-pointer text-[11px] text-ink-muted">
+                <input
+                  type="checkbox"
+                  checked={counts}
+                  onChange={(e) => setCounts(e.target.checked)}
+                  data-testid="habit-counts"
+                  className="accent-signal-self w-3.5 h-3.5"
+                />
+                Count an amount, not just a tick
+              </label>
+            </div>
+
+            {counts && (
+              <div className="space-y-3.5 rounded-tile bg-bat-surface/60 ring-1 ring-bat-line p-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="How much">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={goal}
+                      onChange={(e) => setGoal(e.target.value)}
+                      placeholder="5"
+                      data-testid="habit-goal"
+                      className={fieldClass}
+                    />
+                  </Field>
+                  <Field label="Of what">
+                    <input
+                      type="text"
+                      value={unit}
+                      onChange={(e) => setUnit(e.target.value)}
+                      placeholder="pages"
+                      maxLength={20}
+                      data-testid="habit-unit"
+                      className={fieldClass}
+                    />
+                  </Field>
+                </div>
+
+                <Field label="Adding it up" hint="Partial progress is kept either way — but it earns nothing and keeps nothing until it reaches the goal.">
+                  <Segmented
+                    value={entryMode}
+                    onChange={setEntryMode}
+                    options={[
+                      { value: 'auto', label: 'A tap at a time' },
+                      { value: 'manual', label: 'Type it' },
+                      { value: 'all', label: 'All at once' },
+                    ]}
+                  />
+                </Field>
+
+                {entryMode === 'auto' && (
+                  <Field label="One tap adds" hint="Leave it empty and a tap logs the whole goal.">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={step}
+                      onChange={(e) => setStep(e.target.value)}
+                      placeholder="1"
+                      data-testid="habit-step"
+                      className={fieldClass}
+                    />
+                  </Field>
+                )}
+              </div>
+            )}
 
             <Field label="How often">
               <select value={frequency} onChange={(e) => setFrequency(e.target.value)} className={fieldClass}>
@@ -555,7 +824,7 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
                   key={habit.id}
                   habit={habit}
                   kept={false}
-                  onCheckIn={handleCheckIn}
+                  onCheckIn={handleCheckIn} onLogAmount={setLogging}
                   onDelete={handleDelete}
                   onSetTargetDate={handleSetTargetDate}
                   onRest={handleRest} onFocusOn={onFocusOn}
@@ -573,7 +842,7 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
               <div className="space-y-2 mt-2">
                 {notDueToday.map((habit) => (
                   <HabitRow key={habit.id} habit={habit} kept
-                    onCheckIn={handleCheckIn} onDelete={handleDelete}
+                    onCheckIn={handleCheckIn} onLogAmount={setLogging} onDelete={handleDelete}
                     onSetTargetDate={handleSetTargetDate} onRest={handleRest} onFocusOn={onFocusOn}
                     onOpenDetail={openDetail} />
                 ))}
@@ -594,7 +863,7 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
                     key={habit.id}
                     habit={habit}
                     kept
-                    onCheckIn={handleCheckIn}
+                    onCheckIn={handleCheckIn} onLogAmount={setLogging}
                     onDelete={handleDelete}
                     onSetTargetDate={handleSetTargetDate}
                     onRest={handleRest} onFocusOn={onFocusOn}
@@ -606,6 +875,20 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
           )}
         </div>
       </div>
+
+      {logging && (
+
+        <AmountDialog
+
+          habit={habits.find((h) => h.id === logging.id) || logging}
+
+          onClose={() => setLogging(null)}
+
+          onSubmit={handleLogAmount}
+
+        />
+
+      )}
 
       {detail && (
         <HabitDetailPanel

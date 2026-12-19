@@ -59,10 +59,40 @@ export default function FocusPanel({
     );
   }
 
-  const handleSessionChange = (e) => {
-    const value = Math.max(5, Math.min(180, parseInt(e.target.value) || 5));
-    onFocusSessionChange(value);
+  // What is in the box WHILE it is being typed in, which is not the same
+  // thing as the session length. Clamping every keystroke made the field
+  // almost unusable: going from 25 to 40 means the box passing through "2"
+  // and "4", and each of those was snapped to the 5-minute floor before the
+  // second digit could land — so the only way to raise it was the spinner.
+  // The rule is right and stays; it just belongs at the end of typing, not
+  // in the middle of it.
+  const [draftLength, setDraftLength] = React.useState(null);
+
+  const commitSessionLength = () => {
+    if (draftLength === null) return;
+    const typed = parseInt(draftLength, 10);
+    // An empty or nonsense box reverts to what it was rather than to the
+    // floor: deleting the digits is how you start typing a new number, and
+    // answering that with "5" throws away a value they never replaced.
+    const next = Number.isFinite(typed)
+      ? Math.max(5, Math.min(180, typed))
+      : focusSessionLength;
+    setDraftLength(null);
+    if (next !== focusSessionLength) onFocusSessionChange(next);
   };
+
+  const handleSessionChange = (e) => setDraftLength(e.target.value);
+
+  const handleSessionKeyDown = (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+    if (e.key === 'Escape') { setDraftLength(null); e.target.blur(); }
+  };
+
+  // Out of range only while they are mid-number, so the box can say so
+  // instead of silently correcting them a moment later.
+  const draftOutOfRange = draftLength !== null && draftLength !== ''
+    && Number.isFinite(parseInt(draftLength, 10))
+    && (parseInt(draftLength, 10) < 5 || parseInt(draftLength, 10) > 180);
 
   // One target only: a mission OR a habit, never both. Encode the choice as
   // "m:<id>" / "h:<id>" and clear the other side on change.
@@ -201,12 +231,20 @@ export default function FocusPanel({
                 min="5"
                 max="180"
                 step="5"
-                value={focusSessionLength}
+                value={draftLength !== null ? draftLength : focusSessionLength}
                 onChange={handleSessionChange}
+                onBlur={commitSessionLength}
+                onKeyDown={handleSessionKeyDown}
                 disabled={focusRunning}
+                data-testid="focus-session-length"
                 className="w-full bg-bat-raised border border-bat-line rounded px-3 py-2 text-ink font-mono focus:outline-none focus:border-signal-self disabled:opacity-50"
               />
-              {lengthHint && (
+              {draftOutOfRange ? (
+                <p className="mt-1 text-[10px] text-signal-warn leading-relaxed font-mono"
+                   data-testid="focus-length-range">
+                  Between 5 and 180 minutes.
+                </p>
+              ) : lengthHint && (
                 <p className="mt-1 text-[10px] text-ink-faint leading-relaxed">{lengthHint}</p>
               )}
             </div>

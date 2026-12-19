@@ -105,6 +105,7 @@ def test_the_resolver_knows_every_targeted_tool():
             # get_mission rather than the open-board list the others use.
             "reopen_mission": ({"mission_id": m.id}, "A mission"),
             "check_in_habit": ({"habit_id": h.id}, "A habit"),
+            "log_habit_amount": ({"habit_id": h.id}, "A habit"),
             "update_habit": ({"habit_id": h.id}, "A habit"),
             "rest_habit": ({"habit_id": h.id}, "A habit"),
             "unrest_habit": ({"habit_id": h.id}, "A habit"),

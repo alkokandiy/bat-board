@@ -218,6 +218,15 @@ def _habit_dict(h):
         "adherence": (
             f"{h.adherence_done} of the last {h.adherence_window}"
             if getattr(h, "adherence_window", None) else None),
+        # A quantified habit, if it is one. All null on a plain tick habit,
+        # which is most of them. `amount_this_period` against `goal` is the
+        # sentence worth saying — "three of your five pages" — and it must
+        # never be reported as kept until it reaches the goal.
+        "goal": getattr(h, "goal", None),
+        "step": getattr(h, "step", None),
+        "unit": getattr(h, "unit", None),
+        "entry_mode": getattr(h, "entry_mode", None),
+        "amount_this_period": getattr(h, "amount_this_period", None),
         "last_completed": _iso(h.last_completed),
     }
 
@@ -596,6 +605,10 @@ WRITE_TOOLS = [
          "frequency": {"type": "string", "enum": ["daily", "weekly", "monthly", "interval"]},
          "cue": {"type": "string", "description": "When and where this will actually happen, in their own words — 'after I put the kettle on', 'at the desk before email'. Naming a specific trigger is the single most effective thing you can attach to a habit, so ask for one when creating it. Keep the trigger fixed but never enforce a narrow clock window."},
          "minimum_viable": {"type": "string", "description": "The two-minute version, in THEIR words: 'put the shoes on', 'one page', 'five press-ups'. On a day the full thing is out of reach, doing this still starts the cue and closes the reward, and that loop is the thing being built. Ask for it; do not invent one."},
+         "goal": {"type": "number", "description": "Turn this into a habit that counts rather than one that is ticked: 5 pages, 2.5 km, 8 glasses. Only when they said an amount — most habits should stay a tick, and `minimum_viable` is the better tool for one that keeps failing. 0 turns a counting habit back into a tick."},
+         "step": {"type": "number", "description": "What one tap adds, if they want to log it in parts: 1 page at a time toward 5. Leave it out and a tap logs the whole goal. Cannot be bigger than the goal."},
+         "unit": {"type": "string", "description": "What is being counted, in their own word: pages, km, glasses, minutes. Short, lower case, no number in it."},
+         "entry_mode": {"type": "string", "enum": ["auto", "manual", "all"], "description": "How they add to it: auto (a tap adds one step), manual (they type the amount), all (a tap logs the whole goal at once). Defaults to auto."},
               "weekdays": {"type": "string", "description": "weekly only: which days, e.g. 'Mon,Thu' or '0,3' (Mon=0). ASK which days rather than leaving it out — 'every week' with no day means the habit shows as outstanding all seven days until it is ticked once, which is almost never what someone means."},
          "day_of_month": {"type": "integer", "description": "monthly only: 1-31. The 31st is clamped to the month's last day, so it still happens in February."},
          "interval_days": {"type": "integer", "description": "interval only: every N days, counted from the day the habit was created."},
@@ -604,6 +617,13 @@ WRITE_TOOLS = [
     {"name": "check_in_habit", "description": "Check in to a habit (streak + points).",
      "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the record you believe this id refers to, copied from a list you have JUST read. The system compares it with the real record and refuses if they differ."}, 
          "habit_id": {"type": "integer"},
+     }, "required": ["habit_id"]}},
+    {"name": "log_habit_amount", "description": "Log an amount against a habit that counts rather than ticks — three pages, 2 km, two glasses. Use this instead of check_in_habit whenever the habit has a `goal`. Partial progress is real and is recorded, but it earns nothing and keeps nothing until the amount REACHES the goal: say what the total now stands at against the goal, never that the day is done when it is not. To correct a mistyped amount use mode `set`, which replaces that day's total — never a negative amount.",
+     "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the record you believe this id refers to, copied from a list you have JUST read. The system compares it with the real record and refuses if they differ."},
+         "habit_id": {"type": "integer"},
+         "amount": {"type": "number", "description": "How much, in the habit's own unit. Leave it out to log one step, which is what a tap does."},
+         "on": {"type": "string", "description": "Their local day as YYYY-MM-DD, for something they did and did not log. Omit for today. Never a day that has not happened."},
+         "mode": {"type": "string", "enum": ["add", "set"], "description": "add (default) puts this on top of what is already logged that day. set replaces that day's total — the way to fix a number typed wrong."},
      }, "required": ["habit_id"]}},
     {"name": "rest_habit", "description": "Mark a habit as deliberately rested for a day. A planned rest is NOT a failure: the occasion leaves the adherence denominator instead of counting against them, and the run steps over it rather than breaking. Offer this when somebody is ill, travelling or has decided to take a day — it is the honest alternative to either a broken streak or a dishonest check-in. Never use it to paper over a day they simply missed: that is their record, and quietly rewriting it would make every other number meaningless.",
      "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the record you believe this id refers to, copied from a list you have JUST read. The system compares it with the real record and refuses if they differ."},
@@ -623,6 +643,10 @@ WRITE_TOOLS = [
          "frequency": {"type": "string", "enum": ["daily", "weekly", "monthly", "interval"]},
          "cue": {"type": "string", "description": "When and where this will actually happen, in their own words — 'after I put the kettle on', 'at the desk before email'. Naming a specific trigger is the single most effective thing you can attach to a habit, so ask for one when creating it. Keep the trigger fixed but never enforce a narrow clock window. Pass an empty string to clear it."},
          "minimum_viable": {"type": "string", "description": "The two-minute version, in THEIR words: 'put the shoes on', 'one page', 'five press-ups'. On a day the full thing is out of reach, doing this still starts the cue and closes the reward, and that loop is the thing being built. Ask for it; do not invent one."},
+         "goal": {"type": "number", "description": "Turn this into a habit that counts rather than one that is ticked: 5 pages, 2.5 km, 8 glasses. Only when they said an amount — most habits should stay a tick, and `minimum_viable` is the better tool for one that keeps failing. 0 turns a counting habit back into a tick."},
+         "step": {"type": "number", "description": "What one tap adds, if they want to log it in parts: 1 page at a time toward 5. Leave it out and a tap logs the whole goal. Cannot be bigger than the goal."},
+         "unit": {"type": "string", "description": "What is being counted, in their own word: pages, km, glasses, minutes. Short, lower case, no number in it."},
+         "entry_mode": {"type": "string", "enum": ["auto", "manual", "all"], "description": "How they add to it: auto (a tap adds one step), manual (they type the amount), all (a tap logs the whole goal at once). Defaults to auto."},
          "target_date": {"type": "string", "description": "ISO datetime."},
               "weekdays": {"type": "string", "description": "weekly only: which days, e.g. 'Mon,Thu' or '0,3' (Mon=0). ASK which days rather than leaving it out — 'every week' with no day means the habit shows as outstanding all seven days until it is ticked once, which is almost never what someone means."},
          "day_of_month": {"type": "integer", "description": "monthly only: 1-31. The 31st is clamped to the month's last day, so it still happens in February."},
@@ -801,7 +825,7 @@ CAPABILITY_GROUPS = [
     ("Habits", [
         "list_habits", "get_habit_history", "get_habit_rest_days",
         "create_habit", "update_habit", "check_in_habit",
-        "rest_habit", "unrest_habit", "delete_habit"]),
+        "log_habit_amount", "rest_habit", "unrest_habit", "delete_habit"]),
     ("Focus sessions", [
         "start_focus_session", "stop_focus_session", "end_focus_session",
         "get_active_focus_session", "log_past_focus", "suggest_focus_length",
@@ -1209,7 +1233,8 @@ def _describe_tool_target(
         m = mission_service.list_missions(db, current_user)
         match = next((x for x in m if x.id == int(args.get("mission_id"))), None)
         return match.title if match else None
-    if name in ("check_in_habit", "update_habit", "rest_habit", "unrest_habit"):
+    if name in ("check_in_habit", "log_habit_amount", "update_habit",
+                "rest_habit", "unrest_habit"):
         h = habit_service.list_habits(db, current_user)
         match = next((x for x in h if x.id == int(args.get("habit_id"))), None)
         return match.name if match else None
@@ -1257,7 +1282,8 @@ def _describe_tool_target(
 TARGETED_TOOL_NAMES = {
     "complete_mission", "update_mission", "reopen_mission",
     "update_list", "rename_section",
-    "check_in_habit", "update_habit", "rest_habit", "unrest_habit",
+    "check_in_habit", "log_habit_amount", "update_habit",
+    "rest_habit", "unrest_habit",
     "update_note", "update_transaction",
 }
 
@@ -1674,7 +1700,20 @@ def execute_tool(
             cue=args.get("cue"), minimum_viable=args.get("minimum_viable"),
             weekdays=args.get("weekdays"), day_of_month=args.get("day_of_month"),
             interval_days=args.get("interval_days"),
-            times_per_period=args.get("times_per_period"))
+            times_per_period=args.get("times_per_period"),
+            goal=args.get("goal"), step=args.get("step"),
+            unit=args.get("unit"), entry_mode=args.get("entry_mode"))
+        return {"habit": _habit_dict(h)}
+    if name == "log_habit_amount":
+        try:
+            h = habit_service.log_amount(
+                db, current_user, int(args["habit_id"]),
+                amount=args.get("amount"), on=args.get("on"),
+                mode=args.get("mode") or "add")
+        except ValueError as exc:
+            return {"error": str(exc)}
+        if h is None:
+            return {"error": "Habit not found"}
         return {"habit": _habit_dict(h)}
     if name == "check_in_habit":
         h = habit_service.check_in_habit(db, current_user, int(args["habit_id"]))
@@ -1690,6 +1729,11 @@ def execute_tool(
             weekdays=args.get("weekdays"), day_of_month=args.get("day_of_month"),
             interval_days=args.get("interval_days"),
             times_per_period=args.get("times_per_period"),
+            # Only what he actually sent: _NOT_SET means "leave it", and
+            # passing None for every unmentioned field would clear the goal
+            # off a habit he was merely renaming.
+            **{f: args[f] for f in ("goal", "step", "unit", "entry_mode")
+               if f in args},
             target_date=_parse_dt(args.get("target_date"), "target_date") if args.get("target_date") else None)
         if h is None:
             return {"error": "Habit not found"}

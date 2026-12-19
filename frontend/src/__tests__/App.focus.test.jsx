@@ -487,7 +487,10 @@ describe('Picking the clock back up after a reload or a re-login', () => {
     await act(async () => {});
     await goToFocusView();
     expect(screen.queryByText(/session was left running/i)).toBeNull();
-    expect(screen.getAllByText(/25:00/).length).toBeGreaterThan(0);
+    // The default session length, not a second literal of its own: the
+    // clock and the length are one number, and this test asserted the bug
+    // that let them be two.
+    expect(screen.getAllByText(/30:00/).length).toBeGreaterThan(0);
   });
 
   it('restores the length too, so the progress bar is not frozen', async () => {
@@ -655,6 +658,11 @@ describe('Working past the bell', () => {
     document.body.innerHTML = '';
   });
 
+  // What the clock starts at before their own median lands. The bell is
+  // at this, not at 25: those were separate numbers until the screen was
+  // caught showing a length of 21 beside a clock reading 25:00.
+  const DEFAULT_MINUTES = 30;
+
   const run = async (minutes) => {
     render(<App />);
     await act(async () => {});
@@ -671,26 +679,26 @@ describe('Working past the bell', () => {
   });
 
   it('counts the overtime, and says so', async () => {
-    await run(25 + 9);
+    await run(DEFAULT_MINUTES + 9);
     expect(screen.getByText(/\+09:0\d OVER/)).toBeTruthy();
   });
 
   it('finishing normally credits the planned time only', async () => {
     // Never assumed: a timer left running on a closed laptop would
     // otherwise invent hours.
-    await run(25 + 40);
+    await run(DEFAULT_MINUTES + 40);
     await clickFinish();
-    expect(api.endFocusSession).toHaveBeenCalledWith(101, { duration_minutes: 25 });
+    expect(api.endFocusSession).toHaveBeenCalledWith(101, { duration_minutes: DEFAULT_MINUTES });
   });
 
   it('one tap credits the overtime as well', async () => {
-    await run(25 + 10);
+    await run(DEFAULT_MINUTES + 10);
     await clickFinishWithOvertime();
-    expect(api.endFocusSession).toHaveBeenCalledWith(101, { duration_minutes: 35 });
+    expect(api.endFocusSession).toHaveBeenCalledWith(101, { duration_minutes: DEFAULT_MINUTES + 10 });
   });
 
   it('the overtime button names the minutes it would add', async () => {
-    await run(25 + 12);
+    await run(DEFAULT_MINUTES + 12);
     expect(screen.getByText(/FINISH \+12M/)).toBeTruthy();
   });
 
@@ -784,5 +792,115 @@ describe('the day strip under the timer', () => {
     expect(api.getFocusDay).toHaveBeenCalled();
     expect(screen.getByTestId('focus-track')).toBeTruthy();
     expect(screen.getByTestId('focus-block-3')).toBeTruthy();
+  });
+});
+
+// --- The length and the clock are one number --------------------------
+//
+// The Focus screen showed "21" in Session Length beside a clock reading
+// 25:00. Both were right about different things: the length started at 30
+// and was overwritten by the user's own median, while the countdown was
+// initialised from a separate literal 25 and never heard about either.
+//
+// And the field clamped on every keystroke, so going from 25 to 40 was
+// impossible by typing: the box had to pass through "4", which was snapped
+// to the 5-minute floor before the second digit could land.
+
+describe('the session length and the clock agree', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.getAccount.mockResolvedValue({ id: 1, username: 'u', points: 0, bat_level: 1 });
+    api.getMissions.mockResolvedValue([]);
+    api.getHabits.mockResolvedValue([]);
+    api.getLogs.mockResolvedValue([]);
+    api.refreshToken.mockResolvedValue({});
+    api.startFocusSession.mockResolvedValue({ id: 101 });
+    api.endFocusSession.mockResolvedValue({});
+    api.getActiveFocusSession.mockResolvedValue({ active: false });
+    api.getFinanceSettings.mockResolvedValue({
+      finance_enabled: false, main_currency: null, period_start_day: 1,
+    });
+    api.getFocusDay.mockResolvedValue({
+      date: '2026-11-20', now_minute: null, total_minutes: 0, sessions: [],
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = '';
+  });
+
+  const open = async (suggestion) => {
+    api.getSuggestedFocusMinutes.mockResolvedValue(suggestion);
+    render(<App />);
+    await act(async () => {});
+    await goToFocusView();
+  };
+
+  it('their own median sets the clock, not just the box', async () => {
+    await open({ minutes: 21, basis: 'history', sessions: 30 });
+    expect(screen.getByTestId('focus-session-length').value).toBe('21');
+    expect(screen.getAllByText(/21:00/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/25:00/)).toBeNull();
+  });
+
+  it('with no history, both show the same default', async () => {
+    await open({ minutes: 30, basis: 'default', sessions: 0 });
+    expect(screen.getByTestId('focus-session-length').value).toBe('30');
+    expect(screen.getAllByText(/30:00/).length).toBeGreaterThan(0);
+  });
+
+  it('a number can be typed in full before anything is clamped', async () => {
+    await open({ minutes: 25, basis: 'history', sessions: 9 });
+    const box = screen.getByTestId('focus-session-length');
+    // The old version turned this into "5" the instant the first digit
+    // landed, and then into "5" again on the second.
+    fireEvent.change(box, { target: { value: '' } });
+    fireEvent.change(box, { target: { value: '4' } });
+    expect(box.value).toBe('4');
+    fireEvent.change(box, { target: { value: '40' } });
+    fireEvent.blur(box);
+    expect(screen.getByTestId('focus-session-length').value).toBe('40');
+    expect(screen.getAllByText(/40:00/).length).toBeGreaterThan(0);
+  });
+
+  it('and the floor still holds once typing stops', async () => {
+    await open({ minutes: 25, basis: 'history', sessions: 9 });
+    const box = screen.getByTestId('focus-session-length');
+    fireEvent.change(box, { target: { value: '2' } });
+    expect(screen.getByTestId('focus-length-range')).toBeTruthy();
+    fireEvent.blur(box);
+    expect(screen.getByTestId('focus-session-length').value).toBe('5');
+  });
+
+  it('an emptied box goes back to what it was, not to the floor', async () => {
+    await open({ minutes: 25, basis: 'history', sessions: 9 });
+    const box = screen.getByTestId('focus-session-length');
+    fireEvent.change(box, { target: { value: '' } });
+    fireEvent.blur(box);
+    expect(screen.getByTestId('focus-session-length').value).toBe('25');
+  });
+
+  it('escape abandons a half-typed number', async () => {
+    await open({ minutes: 25, basis: 'history', sessions: 9 });
+    const box = screen.getByTestId('focus-session-length');
+    fireEvent.change(box, { target: { value: '4' } });
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.getByTestId('focus-session-length').value).toBe('25');
+  });
+
+  it('a median arriving late never resets a clock already running', async () => {
+    let settle;
+    api.getSuggestedFocusMinutes.mockReturnValue(
+      new Promise((res) => { settle = res; }));
+    render(<App />);
+    await act(async () => {});
+    await goToFocusView();
+    await clickEnterFocus();
+    await act(async () => { vi.advanceTimersByTime(60 * 1000); });
+    await act(async () => { settle({ minutes: 21, basis: 'history', sessions: 30 }); });
+    // 29:00 left, not 21:00: their median must not reach in and restart a
+    // session they are sitting in.
+    expect(screen.getAllByText(/29:00/).length).toBeGreaterThan(0);
   });
 });

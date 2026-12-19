@@ -216,6 +216,23 @@ class BatHabit(Base):
     # on the last check-in, so last_completed can no longer stand in for it.
     # NULL is read as "derive it from last_completed".
     last_met_period = Column(Integer, nullable=True)
+    # --- quantified goals (phase 24) ---------------------------------
+    # NULL goal means a plain done/not-done habit, which is what every habit
+    # was before this existed and what most should stay: bat-board's
+    # `minimum_viable` is the better half of the same idea, and shrinking a
+    # goal beats tracking fractions of it.
+    #
+    # THOUSANDTHS of a unit, not a float. 2.5 km in 0.5 steps is exactly
+    # representable either way, but a month of floats summed for a total
+    # reads 46.99999999999999, and a tracker whose own arithmetic visibly
+    # drifts is one nobody believes. Same reasoning as the ledger's minor
+    # units, for the same reason, on a column that is also summed.
+    goal_milli = Column(Integer, nullable=True)
+    step_milli = Column(Integer, nullable=True)     # what one tap adds
+    unit = Column(String, nullable=True)            # "pages", "km", "glasses"
+    # auto (a tap adds step) | manual (type it) | all (a tap logs the goal).
+    # NULL reads as "auto". A presentation choice over identical storage.
+    entry_mode = Column(String, nullable=True)
     last_completed = Column(DateTime, nullable=True)
     focus_minutes = Column(Integer, default=0, nullable=False)
     target_date = Column(DateTime, nullable=True)
@@ -225,6 +242,7 @@ class BatHabit(Base):
     owner = relationship("BatAccount", back_populates="habits")
     completion_logs = relationship("HabitCompletionLog", back_populates="habit", cascade="all, delete-orphan")
     skips = relationship("BatHabitSkip", back_populates="habit", cascade="all, delete-orphan")
+    amounts = relationship("BatHabitAmount", back_populates="habit", cascade="all, delete-orphan")
 
 
 class BatHabitSkip(Base):
@@ -251,6 +269,34 @@ class BatHabitSkip(Base):
     habit = relationship("BatHabit", back_populates="skips")
 
     __table_args__ = (UniqueConstraint("habit_id", "local_date", name="uq_habit_skip_day"),)
+
+
+class BatHabitAmount(Base):
+    """How much of a quantified habit was done, and on which of THEIR days.
+
+    Deliberately NOT a column on HabitCompletionLog. A completion row means
+    one kept occasion everywhere in this codebase — adherence, the run, the
+    calendar, the history all count them — and letting a half-done row sit
+    in that table would credit a partial day everywhere that forgot to
+    filter it out. Partial progress is first-class in the record and worth
+    nothing in the score; keeping the two in separate tables is what makes
+    that true by construction rather than by vigilance.
+
+    Keyed on the user's own local day, like the rest log: "I read five pages
+    today" is a statement about their day, not about UTC.
+    """
+
+    __tablename__ = "bat_habit_amounts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    habit_id = Column(Integer, ForeignKey("bat_habits.id", ondelete="CASCADE"), nullable=False, index=True)
+    owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"), nullable=False, index=True)
+    local_date = Column(String, nullable=False, index=True)
+    # Thousandths of the habit's unit. See BatHabit.goal_milli.
+    amount_milli = Column(Integer, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    habit = relationship("BatHabit", back_populates="amounts")
 
 
 class HabitCompletionLog(Base):

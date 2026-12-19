@@ -252,6 +252,14 @@ export const api = {
   // forget to tap it, and by morning the app is the only witness.
   checkInHabit: (id, on = null) => request(`/habits/${id}/check-in`,
     { method: 'POST', body: on ? { on } : {} }),
+  // An amount on a habit that counts rather than ticks. `add` is the tap;
+  // `set` replaces that day's total, which is how a mistyped number is
+  // corrected — the server refuses a negative amount.
+  logHabitAmount: (id, { amount = null, on = null, mode = 'add' } = {}) =>
+    request(`/habits/${id}/amount`, {
+      method: 'POST',
+      body: { ...(amount === null ? {} : { amount }), ...(on ? { on } : {}), mode },
+    }),
   removeHabitCheckIn: (id, on) => request(
     `/habits/${id}/check-in${on ? `?on=${encodeURIComponent(on)}` : ''}`,
     { method: 'DELETE' }),

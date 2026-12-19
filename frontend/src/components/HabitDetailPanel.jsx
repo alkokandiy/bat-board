@@ -155,6 +155,15 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
   };
 
   const leadingBlanks = data && data.days.length ? weekdayIndex(data.days[0].date) : 0;
+  // The chart's ceiling: the goal, or the biggest day if somebody went
+  // well past it. Scaling to the goal alone would clip a 12-page day on a
+  // 5-page habit to look identical to a 5-page one.
+  // A little headroom over whichever is larger, so the goal line sits
+  // inside the box rather than flush along its top edge — where it reads
+  // as the frame of the chart instead of as a line to reach.
+  const chartMax = data && data.goal > 0
+    ? Math.max(data.goal, ...data.days.map((d) => d.amount || 0)) * 1.15
+    : 1;
 
   return (
     // A dialog, not a panel below the list. It used to render underneath
@@ -301,6 +310,53 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
             ))}
           </div>
 
+          {/* The daily-goals chart, for a habit that counts. One bar a day
+              against the goal line, and bars SHORT of the line are drawn —
+              that is the whole point of keeping amounts: a month of
+              four-page days against a five-page goal is a different story
+              from a month of nothing, and the calendar above cannot tell
+              them apart because neither was a kept day. */}
+          {data.goal > 0 && (
+            <div data-testid="habit-goal-chart" className="space-y-1.5">
+              <div className="flex items-baseline justify-between">
+                <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted">
+                  Against the goal
+                </span>
+                <span className="text-[10px] font-mono text-ink-faint tabular-nums">
+                  {data.amount_this_month ?? 0}{data.unit ? ` ${data.unit}` : ''} this month
+                </span>
+              </div>
+              <div className="relative h-16 flex items-end gap-[2px]">
+                {/* The goal line itself, so a short bar is visibly short of
+                    something rather than just small. */}
+                <div
+                  aria-hidden
+                  className="absolute left-0 right-0 border-t border-dashed border-signal-self/40"
+                  style={{ bottom: `${(data.goal / chartMax) * 100}%` }}
+                />
+                {data.days.map((d) => {
+                  const amount = d.amount || 0;
+                  const met = amount >= data.goal;
+                  return (
+                    <div
+                      key={d.date}
+                      title={`${d.date}: ${amount}${data.unit ? ` ${data.unit}` : ''} of ${data.goal}`}
+                      className="flex-1 min-w-0 flex items-end"
+                      style={{ height: '100%' }}
+                    >
+                      <div
+                        className={`w-full rounded-t-[2px] transition-all duration-200 ${
+                          amount === 0 ? 'bg-bat-surface'
+                            : met ? 'bg-signal-good' : 'bg-signal-self/50'}`}
+                        style={{ height: `${Math.max(amount > 0 ? 4 : 2, (amount / chartMax) * 100)}%` }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div data-testid="habit-figures" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             <StatTile
               label="Check-in rate"
@@ -311,6 +367,13 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
             <StatTile label="Current streak" value={data.streak} />
             <StatTile label="Best streak" value={data.best_streak} />
             <StatTile label="Total check-ins" value={data.total_check_ins} />
+            {data.goal > 0 && (
+              <StatTile
+                label={data.unit ? `${data.unit} this month` : 'Logged this month'}
+                value={data.amount_this_month ?? 0}
+                hint={`goal ${data.goal}${data.unit ? ` ${data.unit}` : ''} a time`}
+              />
+            )}
           </div>
         </div>
       )}
