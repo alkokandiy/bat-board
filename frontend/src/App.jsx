@@ -101,6 +101,12 @@ function LoginScreen({ onLogin }) {
   );
 }
 
+// The clock before their own median lands. One constant, because the
+// session length and the countdown are the same number: initialising them
+// from two different literals is exactly how the screen came to show a
+// length of 21 beside a clock reading 25:00.
+const FOCUS_DEFAULT_MINUTES = 30;
+
 export default function App() {
   const [account, setAccount] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -131,10 +137,19 @@ export default function App() {
   // 25 is folklore — it came from the inventor's kitchen timer, and no study
   // has ever compared it against anything. The real default is the user's own
   // median session, fetched at boot; this is only the value before that lands.
-  const [focusSessionLength, setFocusSessionLength] = useState(30);
+  const [focusSessionLength, setFocusSessionLength] = useState(FOCUS_DEFAULT_MINUTES);
   const [focusSuggestion, setFocusSuggestion] = useState(null);
-  const [focusTimeLeft, setFocusTimeLeft] = useState(25 * 60);
+  // Seeded from the session length, never from a second literal. These
+  // two are one number wearing two hats, and when they were initialised
+  // apart the Focus screen showed a length of 21 beside a clock reading
+  // 25:00 — each of them right, about different things.
+  const [focusTimeLeft, setFocusTimeLeft] = useState(FOCUS_DEFAULT_MINUTES * 60);
   const [focusRunning, setFocusRunning] = useState(false);
+  // Read inside a promise that resolves long after the render that started
+  // it, so it has to be a ref: `focusRunning` captured there is whatever it
+  // was at boot, which is always false.
+  const focusRunningRef = useRef(false);
+  focusRunningRef.current = focusRunning;
   const [focusSelectedMissionId, setFocusSelectedMissionId] = useState('');
   const [focusSelectedHabitId, setFocusSelectedHabitId] = useState('');
   const [focusNotice, setFocusNotice] = useState(null);
@@ -278,7 +293,14 @@ export default function App() {
           // came from, because "25 minutes" with no provenance is exactly the
           // folklore this replaced.
           setFocusSuggestion(s || null);
-          if (s?.basis === 'history' && s.minutes > 0) setFocusSessionLength(s.minutes);
+          // Through the setter that moves BOTH, and never over a timer that
+          // is already running: their median arriving mid-session would
+          // have reset the clock under them.
+          if (s?.basis === 'history' && s.minutes > 0
+              && !focusRunningRef.current && !focusSessionIdRef.current) {
+            setFocusSessionLength(s.minutes);
+            setFocusTimeLeft(s.minutes * 60);
+          }
         })
         .catch(() => {});
     } catch (err) {
@@ -464,9 +486,8 @@ export default function App() {
     // invent hours.
     //
     // Subtracting the measured overtime rather than capping at
-    // focusSessionLength on purpose. Those two disagree: the length
-    // defaults to 30 while the countdown starts at 25, so a cap would
-    // quietly credit five minutes nobody worked.
+    // focusSessionLength on purpose: the length can be changed between
+    // sessions, and what is being recorded is what the clock actually ran.
     const ranMin = Math.max(0, Math.round(focusActiveMsRef.current / 60000));
     const overMin = Math.round(focusOvertimeRef.current / 60);
     const durationMin = includeOvertime ? ranMin : Math.max(0, ranMin - overMin);

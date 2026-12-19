@@ -35,7 +35,7 @@ document you had open. Its content is at the end of this file under
 | 21 | Themes — John Wick and Winter Soldier | **dropped by the owner, 2026-12-17** |
 | 22 | Overtime — the clock does not stop at zero | done (2026-11-13) |
 | 23 | The focus timeline strip | done (2026-11-20) |
-| 24 | Quantified habit goals | open |
+| 24 | Quantified habit goals | done (2026-12-19) |
 | 25 | A habit detail panel | done (2026-11-20) |
 | 26 | The ledger | done (2026-11-20) |
 | 27 | Alfred can log it, and what he is allowed to say | done (2026-12-06) |
@@ -57,7 +57,7 @@ document you had open. Its content is at the end of this file under
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**29 done, 3 open, 4 parked, 9 dropped.**
+**30 done, 2 open, 4 parked, 9 dropped.**
 
 ---
 
@@ -435,7 +435,78 @@ this strip exists to make visible.
 The strip sits full width below the timer rather than in the right-hand
 column — twenty-four hours squeezed into a third of the page is unreadable.
 
-### Phase 24 · Quantified habit goals
+### Phase 24 · Quantified habit goals — **done** (2026-12-19)
+
+A habit can ask for an amount rather than a tick: five pages, 2.5 km, eight
+glasses. `goal`, `step`, `unit` and `entry_mode` on the habit; the amounts
+themselves in `bat_habit_amounts`, keyed on the user's own local day
+(migration 041, additive and reversible).
+
+**The one rule everything else follows from.** Partial progress is
+first-class in the RECORD and worth nothing in the SCORE. Two of five pages
+is a true fact about the day, is drawn on the card and on the chart, and is
+not a kept day: no completion row, no points, no streak. That is why the
+amounts live in their own table rather than as a column on
+`habit_completion_logs` — a completion row means one kept occasion to
+adherence, the run, the calendar and the history alike, and a half-done row
+sitting among them would be counted as kept by every one of those that
+forgot to filter it out. Two tables makes it true by construction instead
+of by vigilance.
+
+**The reward is flat.** A kept occasion pays `HABIT_REWARD`, once, whatever
+the number. Pricing points by the size of the amount would pay a person for
+rounding up, which is the one thing a record must never reward — the same
+argument that took the streak and the adherence multipliers off this reward
+already, and the same argument as rule 5.
+
+**Nothing downstream learned that quantities exist.** Logging an amount
+writes its row and then reconciles that occasion's completions to whatever
+the total now justifies, through the ordinary completion rows. A tap on a
+counting habit is an amount, not a check-in. Removing a check-in takes the
+day's amounts with it and settles the occasion against what is left, rather
+than emptying a week because one of its days was undone.
+
+**Correcting a number works because nothing is cached.** Kept occasions are
+derived from the total alone — `completions_for(total, goal, target)` — so
+`set` on a day takes a wrongly-typed 50 back out as cleanly as it put it
+in, points included. `best_streak` is never lowered.
+
+**Thousandths of a unit, never a float.** These columns are summed, and a
+month of floats added up reads 46.99999999999999. Rounded rather than
+truncated on the way in, because `1.001 * 1000` is `1000.9999999999999` and
+shaving it would make a goal fractionally harder to reach than the person
+was told.
+
+Alfred gets `log_habit_amount`, behind the same wrong-record guard as a
+check-in, and is told in the tool's own description never to call a day
+done before the goal is reached.
+
+Two things found and fixed while verifying this in a browser, neither of
+them phase 24:
+
+- **The Focus screen showed a session length of 21 beside a clock reading
+  25:00.** The length and the countdown were initialised from two separate
+  literals and only one of them heard about the user's own median. They are
+  one constant now, the median goes through the setter that moves both, and
+  it never reaches into a session already running. Four tests asserted the
+  old mismatch and were encoding the bug.
+- **The length box clamped on every keystroke**, so 25 to 40 was impossible
+  by typing: the box had to pass through "4", which was snapped to the
+  five-minute floor before the second digit landed. The floor now applies
+  when typing stops, an emptied box reverts rather than falling to 5, and
+  out-of-range says so in words while you type.
+
+And the flip clock was rebuilt in machined metal — brushed striations, a
+bevel lit from above, steel hinge pins — plus a font fix: it named Share
+Tech Mono, which phase 41 stopped downloading, so every digit had been
+falling back to the device's default monospace.
+
+**Not done here:** no "at most" mode (a habit to do *less* of must still be
+inverted by hand), and no quantity on a focus session.
+
+---
+
+#### The original note
 
 The Create Habit dialog's "Reach a certain amount": `5 Pages/Day`, a
 unit, a step, and **When checking: Auto / Manual / Complete all**. The
