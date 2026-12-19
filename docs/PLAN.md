@@ -49,7 +49,7 @@ document you had open. Its content is at the end of this file under
 | 35 | Before you commit to it | **parked by the owner, 2026-12-17** |
 | 36 | Alfred's financial register | open |
 | 37 | Alfred reads a receipt | done (2026-12-16) |
-| 38 | What Alfred cannot operate yet | open |
+| 38 | What Alfred cannot operate yet | done (2026-11-28) |
 | 39 | The app has a face | ✅ done 2026-12-16 |
 | 40a | Categories you can shape | done (2026-12-04) |
 | 40 | Everything recorded can be corrected | ✅ done 2026-12-12 |
@@ -57,7 +57,7 @@ document you had open. Its content is at the end of this file under
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**28 done, 4 open, 4 parked, 9 dropped.**
+**29 done, 3 open, 4 parked, 9 dropped.**
 
 ---
 
@@ -1455,7 +1455,19 @@ since it needs both a place to keep the image and the tools to write the row.
 
 ---
 
-## 38 — What Alfred cannot operate yet
+## 38 — What Alfred cannot operate yet — **done** (2026-11-28)
+
+All six parts shipped across four commits on 2026-11-28 and the row above was
+never ticked; found still marked open on 2026-12-19 and corrected after
+checking each sub-phase against the live registry rather than the history.
+
+One deliberate departure from the spec below: **there is no `get_sections`
+tool.** `get_lists` returns each list's sections with it, because he needs
+both in the same breath to file anything, and a second round trip to learn
+the shape of a board he has just been told about is a round trip for nothing.
+The clause's intent — that he never discovers a section by guessing its name —
+holds.
+
 
 Audited 2026-11-28 against the live registry: `alfred_tools.py` carries 56
 tools — 20 reads, 29 writes, 7 behind the delete gate — over missions, habits,
