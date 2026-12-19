@@ -10,7 +10,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 import models
-from services import habit_schedule
+from services import habit_quantity, habit_schedule
 from services.common import auto_log_event, calculate_bat_level
 from services.timezones import local_date, user_tz
 
@@ -35,6 +35,10 @@ def create_habit(
     day_of_month: Optional[int] = None,
     interval_days: Optional[int] = None,
     times_per_period: Optional[int] = None,
+    goal=None,
+    step=None,
+    unit: Optional[str] = None,
+    entry_mode: Optional[str] = None,
 ) -> models.BatHabit:
     schedule = habit_schedule.validate(
         frequency, weekdays=weekdays, day_of_month=day_of_month,
@@ -48,6 +52,8 @@ def create_habit(
         cue=(cue or "").strip() or None,
         minimum_viable=(minimum_viable or "").strip() or None,
         **schedule,
+        **habit_quantity.validate(goal=goal, step=step, unit=unit,
+                                  entry_mode=entry_mode),
         streak=0,
         owner_id=current_user.id,
     )
@@ -111,6 +117,11 @@ def _keys_from_skip_rows(habit, iso_days) -> frozenset:
             continue
     return frozenset(keys)
 
+
+# "Leave this alone", as distinct from "set this to nothing". A goal of
+# None genuinely means "this is a tick again", so None cannot also mean
+# "not mentioned".
+_NOT_SET = object()
 
 ADHERENCE_WINDOW_DAYS = 14
 
@@ -265,6 +276,20 @@ def attach_adherence(db: Session, current_user: models.BatAccount,
         if start_time and minutes:
             focus_by_habit[habit_id].append((start_time, minutes))
 
+    # Amounts for the quantified ones only, in one query rather than per
+    # habit: this runs on every list_habits.
+    quantified = [h.id for h in habits if habit_quantity.is_quantified(h)]
+    amount_rows = (
+        db.query(models.BatHabitAmount.habit_id,
+                 models.BatHabitAmount.local_date,
+                 models.BatHabitAmount.amount_milli)
+        .filter(models.BatHabitAmount.habit_id.in_(quantified),
+                models.BatHabitAmount.owner_id == current_user.id)
+        .all() if quantified else [])
+    amounts_by_habit: dict = {i: [] for i in quantified}
+    for habit_id, iso, milli in amount_rows:
+        amounts_by_habit[habit_id].append((iso, int(milli or 0)))
+
     today_iso = today.isoformat()
     for habit in habits:
         counts = _counts_by_occasion(habit, completions[habit.id], tz)
@@ -285,6 +310,25 @@ def attach_adherence(db: Session, current_user: models.BatAccount,
             minutes for start_time, minutes in focus_by_habit[habit.id]
             if habit_schedule.occasion_key(habit, local_date(start_time, tz)) == this_occasion
         )
+        # How far into the goal this occasion is. Computed here for the same
+        # reason as everything above it: the screen must never re-derive the
+        # schedule and then disagree with the service about which days
+        # belong to this week.
+        habit.goal = habit_quantity.from_milli(habit.goal_milli)
+        habit.step = habit_quantity.from_milli(habit.step_milli)
+        habit.entry_mode = habit_quantity.entry_mode_of(habit) if habit.goal else None
+        if habit.goal:
+            total = 0
+            for iso, milli in amounts_by_habit.get(habit.id, []):
+                try:
+                    if habit_schedule.occasion_key(
+                            habit, date.fromisoformat(iso)) == this_occasion:
+                        total += milli
+                except (TypeError, ValueError):
+                    continue
+            habit.amount_this_period = habit_quantity.from_milli(total)
+        else:
+            habit.amount_this_period = None
     return habits
 
 
@@ -333,6 +377,12 @@ def check_in_habit(
 
     if not habit:
         return None
+
+    if habit_quantity.is_quantified(habit):
+        # One path writes completions for a quantified habit, and it is not
+        # this one. A tap means "add what a tap adds" and the amount decides
+        # whether that kept the day.
+        return log_amount(db, current_user, habit_id)
 
     # Occasions are the user's local days/weeks/months, not UTC ones: in
     # Tashkent a 01:00 check-in used to count toward the previous day.
@@ -472,6 +522,10 @@ def update_habit(
     day_of_month: Optional[int] = None,
     interval_days: Optional[int] = None,
     times_per_period: Optional[int] = None,
+    goal=_NOT_SET,
+    step=_NOT_SET,
+    unit=_NOT_SET,
+    entry_mode=_NOT_SET,
 ) -> Optional[models.BatHabit]:
     """Update an existing habit. Returns None if not found."""
     habit = db.query(models.BatHabit).filter(
@@ -514,6 +568,18 @@ def update_habit(
         # rather than converted: the next check-in derives it from
         # last_completed, which is the same calendar fact read the new way.
         habit.last_met_period = None
+    if any(v is not _NOT_SET for v in (goal, step, unit, entry_mode)):
+        # Validated and applied as a SET, like the schedule above: a goal
+        # cleared must take its step and unit with it, or they would
+        # reappear attached to a different number later.
+        for field, value in habit_quantity.validate(
+                goal=habit_quantity.from_milli(habit.goal_milli) if goal is _NOT_SET else goal,
+                step=habit_quantity.from_milli(habit.step_milli) if step is _NOT_SET else step,
+                unit=habit.unit if unit is _NOT_SET else unit,
+                entry_mode=habit.entry_mode if entry_mode is _NOT_SET else entry_mode,
+        ).items():
+            setattr(habit, field, value)
+
     if target_date is not None:
         habit.target_date = target_date
 
@@ -676,6 +742,8 @@ def check_in_habit_on(db: Session, current_user: models.BatAccount,
     day = _resolve_day(current_user, on)
     if day > today:
         raise ValueError("You cannot check in for a day that has not happened.")
+    if habit_quantity.is_quantified(habit):
+        return log_amount(db, current_user, habit_id, on=on)
     if day == today:
         # Today still goes through the live path, untouched: it is the one
         # that runs thousands of times a day and it already works.
@@ -731,6 +799,33 @@ def remove_check_in(db: Session, current_user: models.BatAccount,
     day = _resolve_day(current_user, on)
     key = habit_schedule.occasion_key(habit, day)
 
+    if habit_quantity.is_quantified(habit):
+        # The amounts go too, and then the occasion is settled against
+        # what is left rather than emptied. Leaving the amounts would make
+        # "I did not do that day" survive only until the next page was
+        # logged, when the total still standing would hand the day back;
+        # emptying the occasion would throw away the OTHER days of a week
+        # that this one day's removal does not touch.
+        removed = (db.query(models.BatHabitAmount)
+                   .filter(models.BatHabitAmount.habit_id == habit.id,
+                           models.BatHabitAmount.owner_id == current_user.id,
+                           models.BatHabitAmount.local_date == day.isoformat())
+                   .delete(synchronize_session=False))
+        db.flush()
+        points = _reconcile_occasion(db, current_user, habit, key, day, tz)
+        if points:
+            _pay(db, current_user, habit, points,
+                 f"Removed the amount on '{habit.name}' for {day.isoformat()}")
+        _rebuild_run(db, current_user, habit, tz)
+        auto_log_event(db, current_user.id, "habit_checkin_removed", {
+            "habit_id": habit.id, "name": habit.name, "date": day.isoformat(),
+            "removed": removed, "streak": habit.streak,
+        })
+        db.commit()
+        db.refresh(habit)
+        db.refresh(current_user)
+        return attach_adherence(db, current_user, [habit])[0]
+
     rows = (db.query(models.HabitCompletionLog)
             .filter(models.HabitCompletionLog.habit_id == habit.id).all())
     doomed = [r for r in rows if r.completed_at
@@ -750,6 +845,171 @@ def remove_check_in(db: Session, current_user: models.BatAccount,
     auto_log_event(db, current_user.id, "habit_checkin_removed", {
         "habit_id": habit.id, "name": habit.name, "date": day.isoformat(),
         "removed": len(doomed), "streak": habit.streak,
+    })
+    db.commit()
+    db.refresh(habit)
+    db.refresh(current_user)
+    return attach_adherence(db, current_user, [habit])[0]
+
+
+# --- quantified habits -------------------------------------------------
+#
+# The whole of phase 24 rests on one decision: an amount NEVER writes a
+# streak, a reward or a level. It writes a row in bat_habit_amounts, and
+# then the completions for that occasion are reconciled to whatever the
+# total now justifies, through exactly the same completion rows every other
+# habit uses. Nothing downstream — adherence, the run, the calendar, Alfred
+# — learns that quantities exist.
+#
+# That is also what makes a correction work. The number of kept occasions
+# is derived from the total and nothing else, so typing 50 when you meant 5
+# and then fixing it takes the day back as cleanly as it gave it.
+
+
+def occasion_amounts(db: Session, current_user: models.BatAccount, habit,
+                     tz) -> dict:
+    """Total logged per occasion key, in milli."""
+    rows = (
+        db.query(models.BatHabitAmount.local_date,
+                 models.BatHabitAmount.amount_milli)
+        .filter(models.BatHabitAmount.habit_id == habit.id,
+                models.BatHabitAmount.owner_id == current_user.id)
+        .all()
+    )
+    totals: dict = {}
+    for iso, milli in rows:
+        try:
+            key = habit_schedule.occasion_key(habit, date.fromisoformat(iso))
+        except (TypeError, ValueError):
+            continue
+        totals[key] = totals.get(key, 0) + int(milli or 0)
+    return totals
+
+
+def daily_amounts(db: Session, current_user: models.BatAccount, habit) -> dict:
+    """Total logged per local day, in milli. The shape a chart wants."""
+    rows = (
+        db.query(models.BatHabitAmount.local_date,
+                 models.BatHabitAmount.amount_milli)
+        .filter(models.BatHabitAmount.habit_id == habit.id,
+                models.BatHabitAmount.owner_id == current_user.id)
+        .all()
+    )
+    totals: dict = {}
+    for iso, milli in rows:
+        totals[iso] = totals.get(iso, 0) + int(milli or 0)
+    return totals
+
+
+def _reconcile_occasion(db: Session, current_user: models.BatAccount, habit,
+                        key: int, day: date, tz) -> int:
+    """Make this occasion's completion rows match what its total earns.
+
+    Returns the points moved, which may be negative. Adds rows at midday on
+    the user's own clock, the same place a backdated check-in puts them, so
+    a row always lands on the day it is about whichever side of midnight
+    the server is on.
+    """
+    goal = habit_quantity.goal_of(habit)
+    total = occasion_amounts(db, current_user, habit, tz).get(key, 0)
+    deserved = habit_quantity.completions_for(total, goal, target_of(habit))
+
+    rows = (db.query(models.HabitCompletionLog)
+            .filter(models.HabitCompletionLog.habit_id == habit.id).all())
+    here = sorted(
+        (r for r in rows if r.completed_at
+         and habit_schedule.occasion_key(
+             habit, local_date(r.completed_at, tz)) == key),
+        key=lambda r: r.completed_at)
+
+    delta = deserved - len(here)
+    if delta == 0:
+        return 0
+
+    if delta > 0:
+        at = datetime.combine(day, time(12, 0)).replace(tzinfo=tz).astimezone(timezone.utc)
+        for _ in range(delta):
+            db.add(models.HabitCompletionLog(
+                habit_id=habit.id, completed_at=at.replace(tzinfo=None)))
+    else:
+        # Newest first: the last thing logged is the thing being taken back.
+        for row in list(reversed(here))[:-delta]:
+            db.delete(row)
+    db.flush()
+
+    # Flat, and per occasion kept — never per unit. Paying by the size of
+    # the number would price the logging rather than the habit, and would
+    # pay a person for rounding up. See HABIT_REWARD.
+    return delta * HABIT_REWARD
+
+
+def log_amount(db: Session, current_user: models.BatAccount, habit_id: int,
+               amount=None, on: Optional[str] = None, mode: str = "add"):
+    """Record an amount against a quantified habit, and settle the occasion.
+
+    `add` is the tap: it appends. `set` replaces everything logged on that
+    DAY with one row, which is how a mistyped number is corrected — a
+    negative "add" would leave the record claiming someone un-read four
+    pages.
+    """
+    habit = _owned_habit(db, current_user, habit_id)
+    if habit is None:
+        return None
+    if not habit_quantity.is_quantified(habit):
+        raise ValueError("That habit is a tick, not an amount. Give it a goal first.")
+
+    tz = user_tz(current_user)
+    today = local_date(datetime.now(timezone.utc), tz)
+    day = _resolve_day(current_user, on)
+    if day > today:
+        # Same rule as a check-in: the one thing a person cannot do is a
+        # thing they have not done yet.
+        raise ValueError("You cannot log an amount for a day that has not happened.")
+
+    milli = (habit_quantity.default_tap_milli(habit) if amount is None
+             else habit_quantity.to_milli(amount))
+    if milli is None:
+        raise ValueError("That amount is not a number.")
+    if milli < 0:
+        raise ValueError("An amount cannot be negative. To correct a day, set its total.")
+    if milli > habit_quantity.MAX_MILLI:
+        raise ValueError("That amount is too large to chart.")
+
+    if mode == "set":
+        (db.query(models.BatHabitAmount)
+         .filter(models.BatHabitAmount.habit_id == habit.id,
+                 models.BatHabitAmount.owner_id == current_user.id,
+                 models.BatHabitAmount.local_date == day.isoformat())
+         .delete(synchronize_session=False))
+    elif mode != "add":
+        raise ValueError("An amount is either added or set.")
+
+    # A set to zero clears the day rather than storing a row saying nothing
+    # happened, which would read as "logged 0" on every chart.
+    if milli > 0 or mode == "add":
+        db.add(models.BatHabitAmount(
+            habit_id=habit.id, owner_id=current_user.id,
+            local_date=day.isoformat(), amount_milli=milli))
+    db.flush()
+
+    key = habit_schedule.occasion_key(habit, day)
+    points = _reconcile_occasion(db, current_user, habit, key, day, tz)
+    if points:
+        _pay(db, current_user, habit, points,
+             (f"Reached the goal on '{habit.name}' for {day.isoformat()}"
+              if points > 0 else
+              f"Corrected the amount on '{habit.name}' for {day.isoformat()}"))
+    _rebuild_run(db, current_user, habit, tz)
+
+    total = occasion_amounts(db, current_user, habit, tz).get(key, 0)
+    auto_log_event(db, current_user.id, "habit_amount_logged", {
+        "habit_id": habit.id, "name": habit.name, "date": day.isoformat(),
+        "amount": habit_quantity.from_milli(milli),
+        "occasion_total": habit_quantity.from_milli(total),
+        "goal": habit_quantity.from_milli(habit_quantity.goal_of(habit)),
+        "unit": habit.unit,
+        "streak": habit.streak,
+        "points_awarded": points,
     })
     db.commit()
     db.refresh(habit)
@@ -910,8 +1170,14 @@ def history(db: Session, current_user: models.BatAccount, habit_id: int,
                              else habit.created_at.replace(tzinfo=timezone.utc), tz)
                   if habit.created_at else None)
 
+    # What was logged per day, for a quantified habit. Empty for every
+    # other kind, so the shape of the response never depends on the habit.
+    amounts = (daily_amounts(db, current_user, habit)
+               if habit_quantity.is_quantified(habit) else {})
+
     days = []
     due_count = done_in_month = rested_in_month = missed = 0
+    amount_in_month = 0
     # Kept on a day that ASKED for it. Separate from `done_in_month`, which
     # counts every day it was kept: a weekly habit done on a spare Tuesday is
     # real and worth showing, but counting it against a denominator it was
@@ -975,9 +1241,19 @@ def history(db: Session, current_user: models.BatAccount, habit_id: int,
         # Tuesday is a real thing that happened. A rest is not, by the same
         # rule as everywhere else — it is a day the habit was told to stop
         # asking about, and undoing one belongs on the rest control.
-        days.append({"date": day.isoformat(), "state": state, "count": count,
-                     "editable": bool(existed and day <= today
-                                      and state != "rested")})
+        entry = {"date": day.isoformat(), "state": state, "count": count,
+                 "editable": bool(existed and day <= today
+                                  and state != "rested")}
+        if amounts:
+            milli = amounts.get(day.isoformat(), 0)
+            amount_in_month += milli
+            # Reported even when it is short of the goal, and the `state`
+            # above still says `missed`. That is the point: partial
+            # progress is first-class in the RECORD and worth nothing in
+            # the score, so the chart can show two pages on a five-page
+            # day without the calendar calling it kept.
+            entry["amount"] = habit_quantity.from_milli(milli)
+        days.append(entry)
         day += timedelta(days=1)
 
     return {
@@ -997,4 +1273,10 @@ def history(db: Session, current_user: models.BatAccount, habit_id: int,
         "total_check_ins": sum(done_counts.values()),
         "streak": habit.streak,
         "best_streak": habit.best_streak,
+        # Null on a plain habit rather than 0: "no pages this month" and
+        # "this habit has nothing to count" are different sentences.
+        "unit": habit.unit,
+        "goal": habit_quantity.from_milli(habit.goal_milli),
+        "amount_this_month": (habit_quantity.from_milli(amount_in_month)
+                              if amounts else None),
     }

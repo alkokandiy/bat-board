@@ -7,11 +7,39 @@ import React, { useEffect, useRef, useState } from 'react';
 // old digit's top half; as it rotates down 180° its back face carries the new
 // digit's bottom half. Lighting is faked by darkening faces as they turn away
 // from the light and by shadows cast on the cards beneath.
+//
+// The cards are MACHINED METAL, not flat panels. The first version used a
+// two-stop navy gradient, which reads as a coloured rectangle rather than as
+// a thing with a surface. Metal is three cues, and all three are cheap:
+//
+//   1. a specular band that moves across a curved face, not a linear fade;
+//   2. brushed striations, fine and anisotropic, so the light catches a grain;
+//   3. a bevel — one bright rim lit from above, one dark rim below it.
+//
+// Greys are cool and desaturated. A metal with a hue in it reads as plastic.
 
 export const FLIP_MS = 560;
 const W = 84;
 const H = 116;
 const HALF = H / 2;
+
+// The grain. Sub-pixel lines at this scale, so it reads as a sheen rather
+// than as stripes, and it costs one gradient instead of a texture.
+const BRUSH =
+  'repeating-linear-gradient(0deg,' +
+  ' rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px,' +
+  ' rgba(0,0,0,0.05) 1px, rgba(0,0,0,0.05) 2px)';
+
+// Lit from above and in front. The upper card catches the light across its
+// top third and falls away; the lower card is in its own shadow near the
+// seam and picks the light back up at the bottom edge, which is what a
+// curved steel plate actually does.
+const FACE_TOP =
+  'linear-gradient(176deg,' +
+  ' #6c7689 0%, #59637a 14%, #434c61 38%, #333b4d 68%, #272e3d 100%)';
+const FACE_BOTTOM =
+  'linear-gradient(176deg,' +
+  ' #1d2432 0%, #28303f 26%, #39414f 62%, #4b5466 88%, #3b4354 100%)';
 
 const digitStyle = {
   position: 'absolute',
@@ -20,10 +48,20 @@ const digitStyle = {
   height: H,
   lineHeight: `${H}px`,
   textAlign: 'center',
-  fontFamily: "'Share Tech Mono', monospace",
-  fontSize: 92,
+  // Bebas Neue is actually loaded; the old stack named a font this app
+  // stopped downloading in phase 41, so every digit silently fell back to
+  // whatever monospace the device had — which on iOS is Courier.
+  fontFamily: "'Bebas Neue', 'Oswald', 'Impact', sans-serif",
+  fontSize: 96,
+  letterSpacing: '0.02em',
   color: 'var(--yellow-core)',
-  textShadow: '0 0 18px rgba(255,215,0,0.18), 0 2px 0 rgba(0,0,0,0.5)',
+  // Stamped rather than printed: a dark cut under the glyph and a hairline
+  // of light above it, so the number sits IN the plate.
+  textShadow: [
+    '0 1px 0 rgba(255,255,255,0.22)',
+    '0 -1px 1px rgba(0,0,0,0.75)',
+    '0 0 22px rgba(255,215,0,0.22)',
+  ].join(', '),
   userSelect: 'none',
 };
 
@@ -38,10 +76,20 @@ function Half({ digit, top, style, children }) {
         height: HALF,
         top: top ? 0 : HALF,
         overflow: 'hidden',
-        borderRadius: top ? '9px 9px 0 0' : '0 0 9px 9px',
-        background: top
-          ? 'linear-gradient(180deg, #1b2540 0%, #121a2e 100%)'
-          : 'linear-gradient(180deg, #0c1220 0%, #141c31 100%)',
+        borderRadius: top ? '8px 8px 1px 1px' : '1px 1px 8px 8px',
+        backgroundImage: `${BRUSH}, ${top ? FACE_TOP : FACE_BOTTOM}`,
+        // The bevel. A lit edge away from the seam, a dark one against it:
+        // reversed between the halves, because they are two plates meeting,
+        // not one rectangle with a line drawn across it.
+        boxShadow: top
+          ? ('inset 0 1px 0 rgba(255,255,255,0.30),'
+             + ' inset 1px 0 0 rgba(255,255,255,0.07),'
+             + ' inset -1px 0 0 rgba(0,0,0,0.45),'
+             + ' inset 0 -2px 3px rgba(0,0,0,0.55)')
+          : ('inset 0 -1px 0 rgba(255,255,255,0.14),'
+             + ' inset 1px 0 0 rgba(255,255,255,0.05),'
+             + ' inset -1px 0 0 rgba(0,0,0,0.45),'
+             + ' inset 0 2px 4px rgba(0,0,0,0.65)'),
         ...style,
       }}
     >
@@ -103,13 +151,17 @@ export default function FlipDigit({ digit }) {
       style={{
         width: W,
         height: H,
-        borderRadius: 11,
+        borderRadius: 10,
         perspective: 560,
-        background: '#05080f',
+        // The housing the cards sit in: a dark machined frame with a lit
+        // top edge, so the plates read as recessed into something.
+        background: 'linear-gradient(180deg, #11151d 0%, #070a10 100%)',
         padding: 0,
         boxShadow: [
-          '0 0 0 1px rgba(255,215,0,0.10)',
-          '0 2px 0 rgba(255,255,255,0.05) inset',
+          'inset 0 1px 0 rgba(255,255,255,0.10)',
+          'inset 0 -1px 0 rgba(0,0,0,0.9)',
+          '0 0 0 1px rgba(148,163,184,0.16)',
+          '0 0 0 2px rgba(0,0,0,0.6)',
           '0 26px 38px -12px rgba(0,0,0,0.85)',
           '0 6px 10px rgba(0,0,0,0.55)',
         ].join(', '),
@@ -158,49 +210,55 @@ export default function FlipDigit({ digit }) {
         </div>
       )}
 
-      {/* Centre seam + hinge pins */}
+      {/* Centre seam: a machined gap, dark with a lit lower lip */}
       <div
         aria-hidden
         style={{
           position: 'absolute',
-          top: HALF - 1,
+          top: HALF - 2,
           left: 0,
           right: 0,
-          height: 2,
-          background: '#03050a',
-          boxShadow: '0 1px 0 rgba(255,255,255,0.06)',
+          height: 4,
+          background:
+            'linear-gradient(180deg, rgba(0,0,0,0.85) 0%, #020306 50%,'
+            + ' rgba(255,255,255,0.10) 100%)',
           zIndex: 8,
           pointerEvents: 'none',
         }}
       />
-      {[-4, W - 4].map((x) => (
+      {/* Hinge pins: steel, lit from the same direction as everything else */}
+      {[-5, W - 5].map((x) => (
         <div
           key={x}
           aria-hidden
           style={{
             position: 'absolute',
-            top: HALF - 4,
+            top: HALF - 5,
             left: x,
-            width: 8,
-            height: 8,
+            width: 10,
+            height: 10,
             borderRadius: '50%',
-            background: 'radial-gradient(circle at 35% 30%, #5b6785 0%, #232b42 55%, #0a0e18 100%)',
-            boxShadow: '0 1px 2px rgba(0,0,0,0.7)',
+            background:
+              'radial-gradient(circle at 34% 26%, #c3ccdb 0%, #8c97ab 28%,'
+              + ' #525c70 60%, #1b2130 100%)',
+            boxShadow: '0 1px 2px rgba(0,0,0,0.8), inset 0 0 2px rgba(0,0,0,0.5)',
             zIndex: 9,
             pointerEvents: 'none',
           }}
         />
       ))}
 
-      {/* Glass gloss */}
+      {/* Glass over the whole unit: one specular streak, angled */}
       <div
         aria-hidden
         style={{
           position: 'absolute',
           inset: 0,
-          borderRadius: 11,
+          borderRadius: 10,
           background:
-            'linear-gradient(160deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0) 38%, rgba(255,255,255,0) 100%)',
+            'linear-gradient(152deg, rgba(255,255,255,0.11) 0%,'
+            + ' rgba(255,255,255,0.03) 22%, rgba(255,255,255,0) 44%,'
+            + ' rgba(0,0,0,0.18) 100%)',
           zIndex: 10,
           pointerEvents: 'none',
         }}

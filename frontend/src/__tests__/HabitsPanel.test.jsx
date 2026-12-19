@@ -13,6 +13,7 @@ vi.mock('../utils/api', () => ({
     restHabit: vi.fn(),
     unrestHabit: vi.fn(),
     getHabitHistory: vi.fn(),
+    logHabitAmount: vi.fn(),
   },
 }));
 
@@ -56,6 +57,7 @@ beforeEach(() => {
   api.updateHabit.mockResolvedValue({});
   api.deleteHabit.mockResolvedValue({});
   api.checkInHabit.mockResolvedValue({ name: 'Fifty press-ups' });
+  api.logHabitAmount.mockResolvedValue({ name: 'Four pages', goal: 5, unit: 'pages', amount_this_period: 5 });
 });
 
 describe('the honest measure leads', () => {
@@ -553,5 +555,153 @@ describe('opening a habit record from its card', () => {
     await waitFor(() => expect(api.checkInHabit).toHaveBeenCalled());
     expect(api.getHabitHistory).not.toHaveBeenCalled();
     expect(screen.queryByTestId('habit-detail-dialog')).toBeNull();
+  });
+});
+
+
+// --- Phase 24: a habit that counts rather than ticks ------------------
+//
+// The rule the whole feature rests on: partial progress is real in the
+// record and worth nothing in the score. The screen must never say a day
+// is kept before the goal is reached, and must still SHOW the partial.
+
+const counting = (over = {}) => habit({
+  id: 7,
+  name: 'Four pages',
+  goal: 5,
+  step: 1,
+  unit: 'pages',
+  entry_mode: 'auto',
+  amount_this_period: 0,
+  ...over,
+});
+
+describe('a habit that counts', () => {
+  it('shows how far into the goal it is, short of it', () => {
+    renderPanel([counting({ amount_this_period: 2 })]);
+    expect(screen.getByTestId('habit-amount-7').textContent).toContain('2 of 5 pages');
+  });
+
+  it('does not call a partial day kept', () => {
+    renderPanel([counting({ amount_this_period: 4 })]);
+    expect(screen.queryByText(/^kept$/i)).toBeNull();
+  });
+
+  it('the button says what a tap adds, not "check in"', () => {
+    renderPanel([counting()]);
+    expect(screen.getByTestId('habit-checkin-7').textContent).toContain('+1');
+  });
+
+  it('"all at once" offers the whole goal in one tap', () => {
+    renderPanel([counting({ entry_mode: 'all' })]);
+    expect(screen.getByTestId('habit-checkin-7').textContent).toContain('+5');
+  });
+
+  it('a plain habit still just says Check in', () => {
+    renderPanel([habit()]);
+    expect(screen.getByTestId('habit-checkin-1').textContent).toMatch(/check in/i);
+  });
+
+  it('a tap logs an amount rather than a check-in', async () => {
+    renderPanel([counting()]);
+    fireEvent.click(screen.getByTestId('habit-checkin-7'));
+    await waitFor(() => expect(api.checkInHabit).toHaveBeenCalledWith(7));
+  });
+
+  it('a TAP short of the goal does not say kept either', async () => {
+    // Found in the browser at three of four pages: the tap goes through
+    // check-in, whose reply is identical to the amount path's, and only
+    // the message still said "Kept". The one sentence this feature must
+    // never produce.
+    api.checkInHabit.mockResolvedValue({
+      name: 'Four pages', goal: 4, unit: 'pages', amount_this_period: 3,
+    });
+    renderPanel([counting({ goal: 4, amount_this_period: 2 })]);
+    fireEvent.click(screen.getByTestId('habit-checkin-7'));
+    expect(await screen.findByText(/3 of 4 pages — 1 to go/)).toBeTruthy();
+    expect(screen.queryByText(/Kept/)).toBeNull();
+  });
+
+  it('a tap that reaches the goal does say kept', async () => {
+    api.checkInHabit.mockResolvedValue({
+      name: 'Four pages', goal: 4, unit: 'pages', amount_this_period: 4,
+    });
+    renderPanel([counting({ goal: 4, amount_this_period: 3 })]);
+    fireEvent.click(screen.getByTestId('habit-checkin-7'));
+    expect(await screen.findByText(/Kept "Four pages"/)).toBeTruthy();
+  });
+
+  it('says where the total stands, not that it is done', async () => {
+    api.logHabitAmount.mockResolvedValue({
+      name: 'Four pages', goal: 5, unit: 'pages', amount_this_period: 2,
+    });
+    renderPanel([counting({ entry_mode: 'manual' })]);
+    fireEvent.click(screen.getByTestId('habit-checkin-7'));
+    fireEvent.change(await screen.findByTestId('habit-amount-input'), { target: { value: '2' } });
+    fireEvent.click(screen.getByTestId('habit-amount-save'));
+    expect(await screen.findByText(/2 of 5 pages — 3 to go/)).toBeTruthy();
+  });
+
+  it('and does say kept once the goal is reached', async () => {
+    renderPanel([counting({ entry_mode: 'manual' })]);
+    fireEvent.click(screen.getByTestId('habit-checkin-7'));
+    fireEvent.change(await screen.findByTestId('habit-amount-input'), { target: { value: '5' } });
+    fireEvent.click(screen.getByTestId('habit-amount-save'));
+    expect(await screen.findByText(/Kept "Four pages"/)).toBeTruthy();
+  });
+
+  it('the box opens on "total is", prefilled, so a wrong number is correctable', async () => {
+    renderPanel([counting({ entry_mode: 'manual', amount_this_period: 50 })]);
+    fireEvent.click(screen.getByTestId('habit-checkin-7'));
+    const input = await screen.findByTestId('habit-amount-input');
+    expect(input.value).toBe('50');
+    fireEvent.change(input, { target: { value: '5' } });
+    fireEvent.click(screen.getByTestId('habit-amount-save'));
+    await waitFor(() => expect(api.logHabitAmount).toHaveBeenCalledWith(7, {
+      amount: 5, mode: 'set',
+    }));
+  });
+
+  it('refuses a negative amount before it reaches the server', async () => {
+    renderPanel([counting({ entry_mode: 'manual' })]);
+    fireEvent.click(screen.getByTestId('habit-checkin-7'));
+    fireEvent.change(await screen.findByTestId('habit-amount-input'), { target: { value: '-3' } });
+    fireEvent.click(screen.getByTestId('habit-amount-save'));
+    expect(await screen.findByTestId('habit-amount-error')).toBeTruthy();
+    expect(api.logHabitAmount).not.toHaveBeenCalled();
+  });
+});
+
+describe('asking for a goal when making one', () => {
+  it('is off unless asked for', () => {
+    renderPanel([]);
+    expect(screen.queryByTestId('habit-goal')).toBeNull();
+  });
+
+  it('sends the goal as a set', async () => {
+    renderPanel([]);
+    fireEvent.change(screen.getByPlaceholderText(/fifty press-ups|read|what/i) || screen.getAllByRole('textbox')[0],
+      { target: { value: 'Four pages' } });
+    fireEvent.click(screen.getByTestId('habit-counts'));
+    fireEvent.change(screen.getByTestId('habit-goal'), { target: { value: '5' } });
+    fireEvent.change(screen.getByTestId('habit-unit'), { target: { value: 'pages' } });
+    fireEvent.change(screen.getByTestId('habit-step'), { target: { value: '1' } });
+    fireEvent.submit(screen.getByTestId('habit-goal').closest('form'));
+    await waitFor(() => expect(api.createHabit).toHaveBeenCalled());
+    const sent = api.createHabit.mock.calls[0][0];
+    expect(sent.goal).toBe(5);
+    expect(sent.unit).toBe('pages');
+    expect(sent.step).toBe(1);
+    expect(sent.entry_mode).toBe('auto');
+  });
+
+  it('sends no goal fields at all when it is left off', async () => {
+    renderPanel([]);
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'Plain' } });
+    fireEvent.submit(screen.getAllByRole('textbox')[0].closest('form'));
+    await waitFor(() => expect(api.createHabit).toHaveBeenCalled());
+    const sent = api.createHabit.mock.calls[0][0];
+    expect('goal' in sent).toBe(false);
+    expect('unit' in sent).toBe(false);
   });
 });
