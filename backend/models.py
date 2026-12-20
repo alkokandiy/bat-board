@@ -68,6 +68,11 @@ class BatAccount(Base):
     # to their AI provider. NULL means never — which is why the first
     # reading says it and the ones after do not.
     receipt_notice_at = Column(DateTime, nullable=True)
+    # Whether Alfred may read individual transactions or only totals. NULL
+    # resolves to True — today's behaviour — because taking a working ability
+    # away from someone who asked for nothing is rule 3. See migration 042
+    # for why this inverts the report's recommended default on purpose.
+    alfred_sees_rows = Column(Boolean, nullable=True)
     # Embedded in every JWT ("tv"); bumping it revokes all issued tokens.
     token_version = Column(Integer, default=0, server_default="0", nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)

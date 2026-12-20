@@ -190,6 +190,85 @@ repeating these would make him confidently wrong about somebody's money.
   burnout: describe the pattern, never diagnose the person. "Dining out tripled
   in October" is his. "You were stress-spending" is not.
 
+### 4a. The correction: a derived rule is the opposite of folklore
+
+Read on its own, the list above says "Alfred gives no rules", and that reading
+is wrong — it was the framing phase 36 was first specified with, and it was
+rejected.
+
+In a Dominican Republic field experiment (Drexler, Fischer & Schoar, *AEJ:
+Applied* 6(2), 2014), micro-entrepreneurs were randomised into standard
+accounting training or rule-of-thumb training. Only the **rule-of-thumb** arm
+produced significant improvement in financial practices, quality of records and
+revenues; savings rose about 6% but significant only at the 10% level. Gains
+were largest for those who had started with the worst practices. The winning
+heuristic was physical and singular: keep business and household money in two
+separate drawers, with an IOU for anything moved between them.
+
+So simple rules are not the failure mode. **Recited** rules are. The line is:
+
+- `50/30/20` is short, not simple, and arithmetically closed to many people.
+- "Your worst month cost 1.4x a normal one, so that is the gap worth holding in
+  cash" is the same *kind* of advice, derived from the person's own ledger, and
+  it is the single most useful sentence Alfred can produce about money.
+
+`services/money_shape.py` exists to make the second sentence possible.
+
+### 4b. What a buffer figure should actually be computed from
+
+JPMorgan Chase Institute's administrative-data work (*Weathering Volatility
+2.0*, 250 000 households) is the strongest finding available here and it is
+directly actionable:
+
+- Over **60%** of families lacked a sufficient cash buffer to absorb a
+  simultaneous income dip and spending spike.
+- Low-income families needed roughly **$2 500** and held about **$700**.
+- Volatility is highest among the young and, separately, the top income
+  quintile — so "typical" is the wrong basis for anyone.
+
+Their own conclusion is the one that matters for this codebase: a rule-of-thumb
+savings strategy *"may actually leave families with an inadequate cash
+buffer"*, and they propose a **monthly stress test** in its place. A stress test
+is arithmetic on a ledger. bat-board has the ledger.
+
+The implementation takes the worst observed spending against the leanest
+observed income — a construction, deliberately pessimistic, and labelled as one
+— and reports beside it the worst month that actually happened, which is
+believable in a way the construction is not. Both, so neither carries the
+other's weight.
+
+### 4c. Attention is the honest promise, and it displaces
+
+Two findings constrain every unprompted money message, and they pull against
+each other.
+
+**Attention works.** Drawing attention to overdraft costs cut the probability of
+incurring an overdraft fee by about **3.7 percentage points** within a month,
+and the mechanism was *reduced spending*, not higher balances; repeated
+exposure built a stock of attention lasting up to two years, strongest among
+lower-literacy consumers (Stango & Zinman, NBER w17028).
+
+**And it displaces.** A comparable intervention cut credit-card late fees by
+**13%** — while **31%** of the users who avoided them instead incurred
+checking-account overdraft fees (Medina). Overreaction to a salient figure moved
+the cost rather than removing it.
+
+Together with §3's finding that reminder effects fade, this settles two things:
+Alfred must never flag one figure without what paying it does to the rest, and
+new money reminders are not obviously worth building at all. Note also that no
+RCT found in this review measured a budgeting *app* changing what anyone spends;
+in the one clean trial (adolescents, Toshl) the only measurable effect was that
+users **checked their balance more often**. Attention is the claim this app can
+honestly make.
+
+### 4d. Whose goal it is
+
+The CFPB-commissioned randomised evaluation of financial coaching (Urban
+Institute, two sites) found savings and credit-score gains at one site and
+reductions in aggregate and delinquent debt at the other — effects real but
+differing by site and outcome. The report's title is, in its own words,
+*Client led coaching*. The person names the goal.
+
 ---
 
 ## 5. Where Alfred must step back
@@ -282,3 +361,12 @@ Evidence: [NBER w31613 — mental accounts and payment cards](https://www.nber.o
 [portable savings device, urban India](https://www.sciencedirect.com/science/article/abs/pii/S0167268121004984),
 [CGD meta-analysis of 13 savings RCTs](https://www.cgdev.org/sites/default/files/meta-analysis-savings-deposit-take-up-utilization.pdf),
 [commitment devices overview](https://en.wikipedia.org/wiki/Commitment_device).
+
+Added for phase 36 (§4a–4d): [Drexler, Fischer & Schoar — Keeping It Simple, AEJ: Applied 6(2) 2014](https://www.povertyactionlab.org/sites/default/files/research-paper/124_303%20Rules%20of%20Thumb%20AEJ%20Apr2014.pdf),
+[JPMorgan Chase Institute — Weathering Volatility 2.0](https://www.jpmorganchase.com/content/dam/jpmc/jpmorgan-chase-and-co/institute/pdf/institute-volatility-cash-buffer-report.pdf),
+[JPMCI — a monthly financial stress test](https://www.jpmorganchase.com/content/dam/jpmc/jpmorgan-chase-and-co/institute/pdf/institute-insight-financial-stress-test.pdf),
+[Stango & Zinman — limited and varying consumer attention, NBER w17028](https://www.nber.org/papers/w17028),
+[Medina — overreaction to information caused by salience](https://www.stern.nyu.edu/sites/default/files/assets/documents/Medina_jmp.pdf),
+[Urban Institute / CFPB — client led coaching](https://www.urban.org/research/publication/client-led-coaching-random-assignment-evaluation-impacts-financial-coaching-programs),
+[budgeting-app RCT, adolescents](https://www.sciencedirect.com/science/article/abs/pii/S2214804318301642),
+[personal finance apps and low-income households](https://www.researchgate.net/publication/353109750_Personal_finance_apps_and_low-income_households).

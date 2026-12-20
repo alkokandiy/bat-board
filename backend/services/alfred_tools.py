@@ -22,6 +22,7 @@ from services import (
     habit_service,
     logs_service,
     mission_service,
+    money_shape,
     notes_service,
     profile_service,
     provider_config_service,
@@ -409,6 +410,8 @@ READ_TOOLS = [
     {"name": "get_setup_state", "description": "How this user is set up: whether Telegram is linked, their timezone and what to call them, which tracks are switched on, and whether an AI provider is configured. Read it BEFORE promising that a briefing or a reminder will arrive — those are delivered over Telegram and nowhere else, so if `telegram_linked` is false the thing you just scheduled will reach nobody, and saying so is the honest answer to \"will that reach me?\". Never contains their API key.",
      "parameters": {"type": "object", "properties": {}}},
     {"name": "get_finance_overview", "description": "The money picture WITHOUT individual transactions: every account with its balance, the category tree, and income/expense/net so far this budget month. Read this first — it is the right answer to almost any question about money, and it shows you the categories you are allowed to file into. Every figure arrives written out in `said` (\"599 000,00 UZS\") — quote THAT, exactly as given. The `*_minor` integers beside it are the raw stored units, a hundred times larger, and are there for the system, not for you: saying one aloud reports a month's spending as a hundred months of it. If `month_to_date` has no `income`/`expense`/`net`, their currencies genuinely do not add up — give the `by_currency` lines instead and never sum them yourself.",
+     "parameters": {"type": "object", "properties": {}}},
+    {"name": "get_money_shape", "description": "What a NORMAL month costs this person and what a BAD one costs, worked out from their own complete budget months. The right answer to \"how much should I keep in cash\", \"what does a normal month cost me\", \"could I absorb a bad month\" and anything else about a buffer or a safety net — never answer one of those from a rule of thumb. Returns `basis`: \"history\" when there is enough record to read, \"thin\" when there are too few months (say so and name `periods`, do not substitute a figure from anywhere else), or \"mixed_currencies\" when their accounts span currencies with none set as the main one. On \"history\" you get `normal_month` (the median month\u2019s spending), `worst_month`, `normal_income`, `leanest_income`, `bad_month` (the worst spending met by the leanest earnings \u2014 a construction, not a month that happened, so call it that), `worst_actual` (the real month that cost them most, which DID happen), `on_hand` (cash and bank only), `covered`, `shortfall`, and `spike_ratio` \u2014 what their worst month cost as a multiple of a normal one, which is the one rule you are allowed to quote. Every figure arrives written out in `said`; quote that and never a `minor` integer. `periods` is how many months it rests on and belongs in your answer.",
      "parameters": {"type": "object", "properties": {}}},
     {"name": "list_transactions", "description": "Individual money records, newest first. Only when they ask about particular transactions — 'what did I spend on Tuesday', 'find that transfer'. For anything about totals, balances or a month, use get_finance_overview instead: these rows are the most private thing on the board and there is no reason to pull a merchant-by-merchant list to answer a question about a sum.",
      "parameters": {"type": "object", "properties": {
@@ -842,7 +845,7 @@ CAPABILITY_GROUPS = [
         "reminder_history", "resume_reminder",
         "show_daily_brief"]),
     ("Money (only if their finance track is on)", [
-        "get_finance_overview", "list_transactions",
+        "get_finance_overview", "get_money_shape", "list_transactions",
         "log_expense", "log_income", "log_transfer", "read_receipt",
         "update_transaction", "delete_transaction"]),
     ("Himself and the board at large", [
@@ -909,13 +912,27 @@ def tools_for(db: Session, current_user: models.BatAccount) -> list:
     `execute_tool` is the second line, for a stale tool list or a hallucinated
     name — not the first.
     """
-    if finance_service.is_enabled(db, current_user):
-        return ALL_TOOLS
-    return [t for t in ALL_TOOLS if t["name"] not in FINANCE_TOOL_NAMES]
+    if not finance_service.is_enabled(db, current_user):
+        return [t for t in ALL_TOOLS if t["name"] not in FINANCE_TOOL_NAMES]
+    if not finance_service.alfred_sees_rows(current_user):
+        return [t for t in ALL_TOOLS if t["name"] not in ROW_LEVEL_TOOL_NAMES]
+    return ALL_TOOLS
+
+
+# Hidden from a user who has asked Alfred to see aggregates rather than rows.
+# Exactly one tool, because exactly one is the harm the report names: sending
+# a merchant-by-merchant list of somebody's spending to an LLM provider.
+#
+# update_transaction and delete_transaction are deliberately NOT here. They
+# need an id Alfred can only have because he just created that row in this
+# conversation, so they enumerate nothing — and taking them out would mean
+# that correcting a receipt he had misread a moment earlier became impossible,
+# which is a worse outcome than the one being prevented.
+ROW_LEVEL_TOOL_NAMES = {"list_transactions"}
 
 
 FINANCE_TOOL_NAMES = {
-    "get_finance_overview", "list_transactions",
+    "get_finance_overview", "get_money_shape", "list_transactions",
     "log_expense", "log_income", "log_transfer", "read_receipt",
     "update_transaction", "delete_transaction",
 }
@@ -1307,6 +1324,13 @@ def execute_tool(
         return {"error": "Their finance track is switched off, so there is no "
                          "ledger to read or write. Do not offer to turn it on "
                          "yourself — that is a choice they make in Settings."}
+    if name in ROW_LEVEL_TOOL_NAMES and not finance_service.alfred_sees_rows(current_user):
+        return {"error": "They have asked that you see totals rather than "
+                         "individual transactions. Use get_finance_overview or "
+                         "get_money_shape and answer from those. Say plainly "
+                         "that you cannot see individual rows if it matters to "
+                         "the answer, and do not offer to change the setting "
+                         "yourself — it is theirs, in Settings."}
 
 
     if name == "list_missions":
@@ -1589,6 +1613,12 @@ def execute_tool(
             "month_to_date": _month_to_date(
                 db, current_user, totals, start, today, main),
         }
+    if name == "get_money_shape":
+        # Deliberately thin: every judgement about what counts as a period,
+        # what a median is taken over and what a bad month means lives in
+        # money_shape, so the web API and Alfred can never be told different
+        # things about the same ledger.
+        return money_shape.shape(db, current_user, local_today(current_user))
     if name == "list_transactions":
         try:
             start = date.fromisoformat(args["start"]) if args.get("start") else None

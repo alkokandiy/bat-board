@@ -47,7 +47,7 @@ document you had open. Its content is at the end of this file under
 | 33 | Things you are saving for | open |
 | 34 | Accounts you can name, and what a card is billing | done (2026-12-17) |
 | 35 | Before you commit to it | **parked by the owner, 2026-12-17** |
-| 36 | Alfred's financial register | open |
+| 36 | Alfred's financial register | done (2026-12-20) |
 | 37 | Alfred reads a receipt | done (2026-12-16) |
 | 38 | What Alfred cannot operate yet | done (2026-11-28) |
 | 39 | The app has a face | ✅ done 2026-12-16 |
@@ -57,7 +57,7 @@ document you had open. Its content is at the end of this file under
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**30 done, 2 open, 4 parked, 9 dropped.**
+**31 done, 1 open, 4 parked, 9 dropped.**
 
 ---
 
@@ -1013,16 +1013,84 @@ single real row.
 
 ## 36 — Alfred's financial register
 
-The principles work, last because it needs everything above to reason about.
-`alfred_principles.py` gains the financial folklore block — the 50/30/20 rule,
-the latte factor, six months of expenses as a universal number, snowball versus
-avalanche as settled, any return assumption, any claim that spending reveals a
-mental state — banned on the same footing as the habit myths, and for the same
-reason. Plus the per-user setting for anyone who wants him to see rows rather
-than aggregates, and finance nudges inside the existing nudge budget and quiet
-hours, since the evidence says reminders work and then fade.
+Done 2026-12-20. Specified as a ban list and rejected as one: read on its own,
+"the 50/30/20 rule, the latte factor, six months of expenses..." says Alfred
+may never give anyone a rule, which is the opposite of what the evidence
+supports. The research pass that followed is in §4a–4d of
+`reports/Personal finance mechanics for bat-board.md`; three findings changed
+the shape of the phase.
 
-**Done when** the folklore block is enforced by a test, as the habit myths are.
+**A derived rule is the opposite of folklore.** Drexler, Fischer & Schoar's
+Dominican Republic RCT found that rule-of-thumb training improved financial
+practices, record quality and revenues where standard accounting training did
+not, with the largest gains among those who started worst. Simple rules are
+not the failure mode; *recited* ones are. So the ban is now "never give a rule
+you did not derive", and the phase had to supply the means to derive one.
+
+**A buffer should be computed, not recited.** JPMorgan Chase Institute found
+over 60% of families could not absorb a simultaneous income dip and spending
+spike, and argued explicitly that a rule-of-thumb savings strategy "may
+actually leave families with an inadequate cash buffer", proposing a monthly
+stress test instead. That is arithmetic on a ledger.
+
+**Attention displaces.** Drawing attention to overdraft costs cut overdraft
+probability ~3.7pp through *reduced spending* (Stango & Zinman) — but a
+comparable nudge cut card late fees 13% while 31% of those who avoided them
+overdrew a current account instead (Medina). A lone flagged figure moves the
+cost rather than removing it.
+
+### What shipped
+
+`services/money_shape.py` — the stress test, on the person's own complete
+budget months. Medians never means; the running period excluded; periods with
+nothing logged excluded, because an unrecorded month is indistinguishable from
+a free one and would otherwise cast most of the votes for a median of zero;
+and a hard floor of three periods below which it returns a count and nothing
+quotable. It reports the worst spending met by the leanest earnings as a
+*construction*, labelled as one, beside the worst month that actually happened
+— both, so neither carries the other's weight. `spike_ratio` is the derived
+rule in one number. Reached by Alfred as `get_money_shape`, gated with the
+rest of the finance tools.
+
+`alfred_principles.MONEY_FOLKLORE` and `MONEY_JUDGEMENT` — the rules, beside
+the habit myths so one test holds both, composed into the existing
+`alfred_agent.MONEY_BOUNDARY`, which already reaches only a user whose finance
+track is on. Four judgement rules: never flag one number without what paying
+it does to the rest; the goal is theirs to name; describe, do not diagnose, in
+its ledger form; and say how many months a figure rests on.
+
+`alfred_sees_rows` (migration 042) — the aggregates-or-rows setting, in
+Settings under Money. **Its default inverts the report's recommendation on
+purpose.** The report wanted aggregates by default; `list_transactions` has
+been live since the ledger existed, and silently withdrawing it from someone
+who asked for nothing is what rule 3 forbids. NULL therefore means rows
+allowed, and the setting takes them away. The gate covers exactly
+`list_transactions` — the harm named is sending a merchant-by-merchant list to
+a provider. `update_transaction` is deliberately left available, because its
+id can only come from a row Alfred created in that conversation, so it
+enumerates nothing, and removing it would mean a receipt he had just misread
+could not be corrected.
+
+### Not done here, and why
+
+**No finance nudges.** The spec asked for them inside the existing nudge
+budget and quiet hours. The obvious one — "you have spent more than usual this
+month" — is precisely the single flagged figure that Medina's 31% says moves a
+cost somewhere else, and §3 already establishes that reminder effects fade.
+Building the thing this phase's own rule forbids would be incoherent, so the
+deliverable is the boundary rather than new messages. `services/nudges.py` is
+untouched and mentions money nowhere. If finance nudges are ever wanted, the
+rule above is the specification: whatever is flagged carries the whole
+position with it.
+
+**No `get_money_shape` in the web UI.** It is Alfred's tool for now. The Stats
+page already shows the monthly strip it reads from, and a second place for the
+same figures to disagree is worth avoiding until someone asks for one.
+
+**Done when** the folklore block is enforced by a test, as the habit myths
+are — `tests/test_alfred_money_register.py`, which holds both the ban and the
+derived-rule allowance, since dropping either half turns this into the wrong
+feature: all prohibition, or all confidence.
 
 ---
 
