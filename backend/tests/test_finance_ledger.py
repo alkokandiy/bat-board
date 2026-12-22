@@ -219,20 +219,62 @@ class TestBalances:
         assert accounts[card["id"]] == 31_000_000
         assert accounts[cash["id"]] + accounts[card["id"]] == 0
 
-    def test_a_transfer_fee_leaves_the_sending_side(self, client, auth_headers):
-        """The far end receives the amount; the fee is a real cost to the sender.
-        Charging it to the receiver would invent money that never arrived."""
+    def test_a_transfer_fee_comes_out_of_the_money_in_flight(self, client, auth_headers):
+        """The amount is what LEAVES; the fee is eaten on the way, so less lands.
+
+        Hand 110 000 to a kiosk that takes 3 000 and 107 000 reaches the card.
+        The sender knows what they handed over — that is the figure they can
+        type. Charging the fee on top of the amount would take 113 000 from an
+        account they only ever paid 110 000 out of."""
         h = auth_headers("fin_bal3")
         cash, card, _, _ = _setup(client, h)
         client.post("/api/finance/transactions", headers=h, json={
-            "kind": "transfer", "amount_minor": 100_000, "occurred_on": "2026-11-18",
+            "kind": "transfer", "amount_minor": 110_000, "occurred_on": "2026-11-18",
             "from_account_id": cash["id"], "to_account_id": card["id"],
-            "fee_minor": 6_000})
+            "fee_minor": 3_000})
 
         accounts = {a["id"]: a["balance_minor"]
                     for a in client.get("/api/finance/accounts", headers=h).json()}
-        assert accounts[cash["id"]] == -106_000
-        assert accounts[card["id"]] == 100_000
+        assert accounts[cash["id"]] == -110_000
+        assert accounts[card["id"]] == 107_000
+        # The fee is the only money that left the pair. Without it the two
+        # sides would cancel, which is what makes a transfer not a cost.
+        assert accounts[cash["id"]] + accounts[card["id"]] == -3_000
+
+    def test_a_fee_that_swallows_the_transfer_is_refused(self, client, auth_headers):
+        """Nothing arrives, or the receiver pays to be paid. Neither is a move."""
+        h = auth_headers("fin_bal3b")
+        cash, card, _, _ = _setup(client, h)
+        for fee in (100_000, 100_001):
+            r = client.post("/api/finance/transactions", headers=h, json={
+                "kind": "transfer", "amount_minor": 100_000,
+                "occurred_on": "2026-11-18", "from_account_id": cash["id"],
+                "to_account_id": card["id"], "fee_minor": fee})
+            assert r.status_code == 400, fee
+
+        accounts = client.get("/api/finance/accounts", headers=h).json()
+        assert all(a["balance_minor"] == 0 for a in accounts)
+
+    def test_dropping_the_amount_under_a_standing_fee_is_refused(self, client, auth_headers):
+        """The edit is judged against the pair as it will be, not as it was."""
+        h = auth_headers("fin_bal3c")
+        cash, card, _, _ = _setup(client, h)
+        txn = client.post("/api/finance/transactions", headers=h, json={
+            "kind": "transfer", "amount_minor": 100_000, "occurred_on": "2026-11-18",
+            "from_account_id": cash["id"], "to_account_id": card["id"],
+            "fee_minor": 6_000}).json()
+
+        # Under the fee, and exactly equal to it: equal leaves nothing at the
+        # far end, which is an expense wearing a transfer's shape.
+        for amount in (5_000, 6_000):
+            r = client.patch(f"/api/finance/transactions/{txn['id']}", headers=h,
+                             json={"amount_minor": amount})
+            assert r.status_code == 400, amount
+
+        accounts = {a["id"]: a["balance_minor"]
+                    for a in client.get("/api/finance/accounts", headers=h).json()}
+        assert accounts[cash["id"]] == -100_000
+        assert accounts[card["id"]] == 94_000
 
     def test_a_balance_survives_amounts_too_big_for_a_32_bit_column(self, client, auth_headers):
         """A car in a low-denomination currency. Integer would silently overflow."""

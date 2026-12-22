@@ -446,9 +446,12 @@ def card_statement(db: Session, user: models.BatAccount, account_id: int) -> Opt
         # spending. Netting the two would let this month's groceries cancel
         # last month's bill and report both as settled.
         if txn.to_account_id == account_id:
-            paid += int(txn.amount_minor)
+            # Only what reached the card pays it down. A fee eaten on the way
+            # never touched this balance, so counting it would report a bill
+            # as cleared by money the card never saw.
+            paid += int(txn.amount_minor) - int(txn.fee_minor or 0)
         if txn.from_account_id == account_id:
-            spent += int(txn.amount_minor) + int(txn.fee_minor or 0)
+            spent += int(txn.amount_minor)
 
     return {
         "statement_on": cut,
@@ -507,6 +510,12 @@ def create_transaction(db: Session, user: models.BatAccount, kind: str,
             raise ValueError("A fee cannot be negative")
         if kind != "transfer":
             raise ValueError("Only a transfer carries a fee")
+        if fee_minor >= amount_minor:
+            # The fee comes out of the amount, so a fee that reaches it leaves
+            # nothing at the far end — or, past it, makes the receiving account
+            # pay to be paid. Neither is a transfer; that is an expense.
+            raise ValueError(
+                "A fee has to be less than the amount — nothing would arrive")
 
     # The currency comes from the account the money actually moved in — never
     # from the caller, who could otherwise label a UZS row as USD.
@@ -620,6 +629,11 @@ def update_transaction(db: Session, user: models.BatAccount, txn_id: int, *,
         if fee_minor is not _KEEP and new_fee:
             raise ValueError("Only a transfer carries a fee")
         new_fee = None
+    if new_fee is not None and new_fee >= int(txn.amount_minor):
+        # Judged against the pair as it will BE, not as it was: dropping the
+        # amount under an untouched fee is the way this goes wrong in practice.
+        raise ValueError(
+            "A fee has to be less than the amount — nothing would arrive")
     txn.fee_minor = new_fee
 
     if occurred_on is not _KEEP:
@@ -702,12 +716,13 @@ def account_balance_minor(db: Session, user: models.BatAccount, account_id: int,
     rows = q.all()
     for txn in rows:
         if txn.to_account_id == account_id:
-            total += int(txn.amount_minor)
+            # The fee is taken out of the money in flight, so the far end
+            # receives less than was sent. The amount is what left the sender's
+            # hand, which is the one figure a person actually knows: you hand
+            # 110 000 to the kiosk, 3 000 is taken, 107 000 lands.
+            total += int(txn.amount_minor) - int(txn.fee_minor or 0)
         if txn.from_account_id == account_id:
             total -= int(txn.amount_minor)
-            # The fee leaves the sending side with the money, not the receiving
-            # side — otherwise a transfer silently invents cash at the far end.
-            total -= int(txn.fee_minor or 0)
     return total
 
 

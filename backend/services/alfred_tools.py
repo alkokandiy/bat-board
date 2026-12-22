@@ -607,7 +607,7 @@ WRITE_TOOLS = [
          "amount": {"type": "string", "description": "The amount in the account's OWN currency, as the person said it — \"45000\", \"12.50\". Not minor units: the system converts, and it refuses rather than rounds. Never a negative number; the kind of record carries the direction."},
          "from_account": {"type": "string", "description": "The account it leaves, by name."},
          "to_account": {"type": "string", "description": "The account it arrives in, by name."},
-         "fee": {"type": "string", "description": "A fee charged on the transfer, in the same currency."},
+         "fee": {"type": "string", "description": "Commission taken out of the amount on the way, in the same currency. The amount is what leaves the sending account; the receiving one gains the amount less this. Must be less than the amount."},
          "note": {"type": "string"},
          "when": {"type": "string", "description": "YYYY-MM-DD. Defaults to today on their own clock."},
      }, "required": ["amount", "from_account", "to_account"]}},

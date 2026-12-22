@@ -240,6 +240,59 @@ class TestTheCardStatement:
         # And the payment is not mistaken for spending.
         assert card_now["statement"]["since_minor"] == 0
 
+    def test_only_what_reached_the_card_pays_it_down(self, client, auth_headers):
+        """A fee eaten in transit never touched the card, so it clears nothing.
+
+        Pay 400 000 toward a 600 000 bill through a kiosk that takes 5 000 and
+        395 000 lands. Counting the full 400 000 would report the bill as more
+        cleared than it is, by money the card never saw."""
+        h = auth_headers("card_pay_fee")
+        today = date.today()
+        if today.day <= 3:
+            pytest.skip("too early in the month for a passed settlement")
+        day = max(1, min(28, today.day - 2))
+        cash = _account(client, h, "Cash", group="cash")
+        card = _account(client, h, "Humo", group="card", settlement_day=day)
+        food = _category(client, h)
+        cut = date(today.year, today.month, day)
+
+        _expense(client, h, card["id"], food["id"], 600000, str(cut - timedelta(days=1)))
+        client.post("/api/finance/transactions", headers=h, json={
+            "kind": "transfer", "amount_minor": 400000, "fee_minor": 5000,
+            "occurred_on": str(cut + timedelta(days=1)),
+            "from_account_id": cash["id"], "to_account_id": card["id"]})
+
+        card_now = [a for a in client.get("/api/finance/accounts", headers=h).json()
+                    if a["id"] == card["id"]][0]
+        assert card_now["statement"]["payable_minor"] == 205000
+        assert card_now["statement"]["since_minor"] == 0
+
+    def test_moving_money_off_the_card_owes_only_what_left_it(self, client, auth_headers):
+        """The card is the sending side, so the fee is not its cost to carry.
+
+        Draw 100 000 off the card through a kiosk taking 2 000 and 98 000
+        reaches the cash. The card is owed 100 000 — the 2 000 was lost from
+        the money in flight, not charged to the card a second time."""
+        h = auth_headers("card_out_fee")
+        today = date.today()
+        if today.day <= 3:
+            pytest.skip("too early in the month for a passed settlement")
+        day = max(1, min(28, today.day - 2))
+        cash = _account(client, h, "Cash", group="cash")
+        card = _account(client, h, "Humo", group="card", settlement_day=day)
+        cut = date(today.year, today.month, day)
+
+        client.post("/api/finance/transactions", headers=h, json={
+            "kind": "transfer", "amount_minor": 100000, "fee_minor": 2000,
+            "occurred_on": str(cut + timedelta(days=1)),
+            "from_account_id": card["id"], "to_account_id": cash["id"]})
+
+        accounts = {a["id"]: a for a in
+                    client.get("/api/finance/accounts", headers=h).json()}
+        assert accounts[card["id"]]["statement"]["since_minor"] == 100000
+        assert accounts[card["id"]]["balance_minor"] == -100000
+        assert accounts[cash["id"]]["balance_minor"] == 98000
+
     def test_spending_since_does_not_cancel_the_bill(self, client, auth_headers):
         h = auth_headers("card_net")
         today = date.today()
