@@ -195,6 +195,85 @@ class FinanceSettingsUpdate(BaseModel):
     alfred_sees_rows: Optional[bool] = None
 
 
+class GoalMoney(BaseModel):
+    """Every amount both ways: the string to read, the integer to compute on."""
+    said: str
+    minor: int
+
+
+class GoalAccountRef(BaseModel):
+    id: int
+    name: str
+
+
+class GoalPace(BaseModel):
+    """How fast it is actually going, when that can be said honestly.
+
+    `basis` is "history" when there are enough complete months to read,
+    "thin" when there are not, and "other_currency" when the goal is not in
+    their main one — a som surplus becoming dollars depends on a rate the
+    ledger does not know.
+    """
+    basis: str
+    periods: Optional[int] = None
+    needs_periods: Optional[int] = None
+    main_currency: Optional[str] = None
+    monthly_surplus: Optional[GoalMoney] = None
+    months_to_target: Optional[int] = None
+    projected_date: Optional[str] = None
+    reason: Optional[str] = None
+
+
+class GoalVerdict(BaseModel):
+    """What a chosen date demands, and how often they have managed it.
+
+    `cleared_in` out of `out_of` is the half worth having: a figure nobody
+    has ever reached is a different answer from one they clear most months,
+    and the required amount alone cannot tell them which they are looking at.
+    """
+    months_left: int
+    required_monthly: GoalMoney
+    overdue: bool
+    cleared_in: Optional[int] = None
+    out_of: Optional[int] = None
+
+
+class GoalResponse(BaseModel):
+    id: int
+    name: str
+    currency: str
+    target: GoalMoney
+    saved: GoalMoney
+    remaining: GoalMoney
+    progress: float
+    reached: bool
+    target_date: Optional[str] = None
+    accounts: List[GoalAccountRef] = []
+    archived: bool = False
+    pace: Optional[GoalPace] = None
+    verdict: Optional[GoalVerdict] = None
+
+
+class GoalCreate(BaseModel):
+    name: str
+    target_minor: int
+    currency: str
+    target_date: Optional[date] = None
+    account_ids: List[int] = []
+
+
+class GoalUpdate(BaseModel):
+    """Every field optional. The currency is absent on purpose — it is fixed
+    when the goal is made, because changing it would leave the attached
+    accounts measuring a target in units they are not in."""
+    name: Optional[str] = None
+    target_minor: Optional[int] = None
+    target_date: Optional[date] = None
+    clear_target_date: bool = False
+    account_ids: Optional[List[int]] = None
+    archived: Optional[bool] = None
+
+
 class CategoryShare(BaseModel):
     """One line of a breakdown. `share` is a percentage of the window's total."""
 

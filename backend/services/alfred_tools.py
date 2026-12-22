@@ -21,6 +21,7 @@ from services import (
     focus_service,
     habit_service,
     logs_service,
+    goal_service,
     mission_service,
     money_shape,
     notes_service,
@@ -413,6 +414,26 @@ READ_TOOLS = [
      "parameters": {"type": "object", "properties": {}}},
     {"name": "get_money_shape", "description": "What a NORMAL month costs this person and what a BAD one costs, worked out from their own complete budget months. The right answer to \"how much should I keep in cash\", \"what does a normal month cost me\", \"could I absorb a bad month\" and anything else about a buffer or a safety net — never answer one of those from a rule of thumb. Returns `basis`: \"history\" when there is enough record to read, \"thin\" when there are too few months (say so and name `periods`, do not substitute a figure from anywhere else), or \"mixed_currencies\" when their accounts span currencies with none set as the main one. On \"history\" you get `normal_month` (the median month\u2019s spending), `worst_month`, `normal_income`, `leanest_income`, `bad_month` (the worst spending met by the leanest earnings \u2014 a construction, not a month that happened, so call it that), `worst_actual` (the real month that cost them most, which DID happen), `on_hand` (cash and bank only), `covered`, `shortfall`, and `spike_ratio` \u2014 what their worst month cost as a multiple of a normal one, which is the one rule you are allowed to quote. Every figure arrives written out in `said`; quote that and never a `minor` integer. `periods` is how many months it rests on and belongs in your answer.",
      "parameters": {"type": "object", "properties": {}}},
+    {"name": "list_goals", "description": "Things they are saving for, with how far along each one is. Use it for \"how is the car fund going\", \"when can I afford it\", \"am I on track\". Each goal carries `saved`, `target` and `remaining` already written out in `said`, plus `progress` (0 to 1). `pace` says how fast it is actually going: basis \"history\" gives `monthly_surplus` and `months_to_target`; basis \"thin\" means there are too few complete months to say — tell them that rather than estimating; basis \"other_currency\" means the goal is not in their main currency, so the progress is exact but a number of months is not something anyone can honestly give. `verdict` appears when they set a date: `required_monthly` is what it demands, and `cleared_in` out of `out_of` is how many of their recent months actually reached that — SAY BOTH, because a figure they have never once managed is a different answer from one they clear most months.",
+     "parameters": {"type": "object", "properties": {}}},
+    {"name": "create_goal", "description": "Start saving for something. Needs a name, a target amount in real money (not minor units), and the currency. `account_ids` are the accounts that count toward it — EVERY one must already be in the goal's currency, so read get_finance_overview first and pick accounts that match. A target date is optional and should stay empty unless they named one; a goal with no date is the commonest kind and inventing a deadline for them is not your business. The goal holds no money and moves none: it only watches accounts they already have.",
+     "parameters": {"type": "object", "properties": {
+         "name": {"type": "string", "description": "What they are saving for, in their words. \"The car\", \"Wedding\"."},
+         "amount": {"type": "number", "description": "The target, in real money as they would say it: 18000 means eighteen thousand."},
+         "currency": {"type": "string", "description": "Three-letter code. Must match the accounts given."},
+         "target_date": {"type": "string", "description": "YYYY-MM-DD. Only if they named one."},
+         "account_ids": {"type": "array", "items": {"type": "integer"}, "description": "Accounts that count toward it, from get_finance_overview."},
+     }, "required": ["name", "amount", "currency"]}},
+    {"name": "update_goal", "description": "Change a goal: its name, its target, its date, or which accounts count toward it. Pass only what is changing. `clear_target_date` takes a date off without setting a new one. The currency cannot be changed — making a new goal is the honest way to switch it, because the attached accounts are in the old one.",
+     "parameters": {"type": "object", "properties": {
+         "goal_id": {"type": "integer"},
+         "expected_title": {"type": "string", "description": "The exact name of the goal you believe you are changing, copied from a list you have JUST read. The system compares it with the real record and REFUSES if they differ."},
+         "name": {"type": "string"},
+         "amount": {"type": "number", "description": "A new target, in real money."},
+         "target_date": {"type": "string", "description": "YYYY-MM-DD."},
+         "clear_target_date": {"type": "boolean", "description": "Take the date off."},
+         "account_ids": {"type": "array", "items": {"type": "integer"}, "description": "Replaces the whole set, so include the ones that are staying."},
+     }, "required": ["goal_id", "expected_title"]}},
     {"name": "list_transactions", "description": "Individual money records, newest first. Only when they ask about particular transactions — 'what did I spend on Tuesday', 'find that transfer'. For anything about totals, balances or a month, use get_finance_overview instead: these rows are the most private thing on the board and there is no reason to pull a merchant-by-merchant list to answer a question about a sum.",
      "parameters": {"type": "object", "properties": {
          "start": {"type": "string", "description": "YYYY-MM-DD, inclusive."},
@@ -797,6 +818,10 @@ DESTRUCTIVE_TOOLS = [
          "list": {"type": "string", "description": "The NAME of the list it is in."},
          "section": {"type": "string", "description": "The section's NAME, copied from a get_lists you have JUST read."},
      }, "required": ["list", "section", "expected_title"]}},
+    {"name": "delete_goal", "description": "Stop saving for something. Deletes the goal only — it holds no money, so every account keeps exactly what is in it and nothing is moved. Requires user confirmation — never call directly.",
+     "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact name of the goal you believe you are deleting, copied from a list you have JUST read. The system compares it with the real record and REFUSES if they differ, so never guess an id from memory."},
+         "goal_id": {"type": "integer"},
+     }, "required": ["goal_id", "expected_title"]}},
     {"name": "delete_briefing", "description": "Delete (turn off and remove) a morning or night briefing. Requires user confirmation — never call directly.",
      "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the item you believe you are deleting, copied from a list you have JUST read. The system compares it with the real record and REFUSES if they differ, so never guess an id from memory."}, 
          "kind": {"type": "string", "enum": ["morning", "night"]},
@@ -847,7 +872,8 @@ CAPABILITY_GROUPS = [
     ("Money (only if their finance track is on)", [
         "get_finance_overview", "get_money_shape", "list_transactions",
         "log_expense", "log_income", "log_transfer", "read_receipt",
-        "update_transaction", "delete_transaction"]),
+        "update_transaction", "delete_transaction",
+        "list_goals", "create_goal", "update_goal", "delete_goal"]),
     ("Himself and the board at large", [
         "find_on_board", "alfred_remember", "alfred_recall", "alfred_list_memory_topics",
         "get_profile", "get_setup_state", "list_recent_logs",
@@ -935,6 +961,7 @@ FINANCE_TOOL_NAMES = {
     "get_finance_overview", "get_money_shape", "list_transactions",
     "log_expense", "log_income", "log_transfer", "read_receipt",
     "update_transaction", "delete_transaction",
+    "list_goals", "create_goal", "update_goal", "delete_goal",
 }
 
 
@@ -1258,6 +1285,9 @@ def _describe_tool_target(
     if name == "update_note":
         note = notes_service.get_note(db, current_user, int(args.get("note_id")))
         return note.title if note else None
+    if name in ("delete_goal", "update_goal"):
+        goal = goal_service.get_goal(db, current_user, int(args.get("goal_id")))
+        return goal.name if goal else None
     if name in ("delete_transaction", "update_transaction"):
         txn = (db.query(models.FinanceTransaction)
                .filter(models.FinanceTransaction.id == int(args.get("transaction_id")),
@@ -1301,7 +1331,7 @@ TARGETED_TOOL_NAMES = {
     "update_list", "rename_section",
     "check_in_habit", "log_habit_amount", "update_habit",
     "rest_habit", "unrest_habit",
-    "update_note", "update_transaction",
+    "update_note", "update_transaction", "update_goal",
 }
 
 
@@ -1619,6 +1649,50 @@ def execute_tool(
         # money_shape, so the web API and Alfred can never be told different
         # things about the same ledger.
         return money_shape.shape(db, current_user, local_today(current_user))
+    if name == "list_goals":
+        return {"goals": goal_service.all_progress(
+            db, current_user, local_today(current_user))}
+    if name == "create_goal":
+        currency = str(args.get("currency") or "").strip().upper()
+        try:
+            # He is given real money, never minor units, for the same reason
+            # he is handed `said` to read back: a number he scaled himself is
+            # a number that can be out by a factor of a hundred.
+            target = finance_service.to_minor(args.get("amount"), currency)
+            on = args.get("target_date")
+            goal = goal_service.create_goal(
+                db, current_user, str(args.get("name") or ""), target, currency,
+                date.fromisoformat(on) if on else None,
+                args.get("account_ids") or [])
+        except ValueError as exc:
+            return {"error": str(exc)}
+        return {"goal": goal_service.progress(
+            db, current_user, goal, local_today(current_user))}
+    if name == "update_goal":
+        kwargs = {}
+        if args.get("name"):
+            kwargs["name"] = str(args["name"])
+        if "account_ids" in args:
+            kwargs["account_ids"] = args.get("account_ids") or []
+        if args.get("clear_target_date"):
+            kwargs["target_date"] = None
+        elif args.get("target_date"):
+            try:
+                kwargs["target_date"] = date.fromisoformat(str(args["target_date"]))
+            except ValueError:
+                return {"error": "A date is YYYY-MM-DD."}
+        try:
+            goal = goal_service.get_goal(db, current_user, int(args.get("goal_id", -1)))
+            if goal is None:
+                return {"error": "No such goal."}
+            if args.get("amount") is not None:
+                kwargs["target_minor"] = finance_service.to_minor(
+                    args["amount"], goal.currency)
+            goal = goal_service.update_goal(db, current_user, goal.id, **kwargs)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        return {"goal": goal_service.progress(
+            db, current_user, goal, local_today(current_user))}
     if name == "list_transactions":
         try:
             start = date.fromisoformat(args["start"]) if args.get("start") else None
