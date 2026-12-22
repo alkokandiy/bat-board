@@ -10,7 +10,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 import models
-from services import habit_quantity, habit_schedule
+from services import habit_quantity, habit_schedule, library_service
 from services.common import auto_log_event, calculate_bat_level
 from services.timezones import local_date, user_tz
 
@@ -601,6 +601,19 @@ def delete_habit(
     ).first()
     if habit is None:
         return None
+    if habit.material_id is not None:
+        # Deleting here would take the material's progress with it: the
+        # amounts are the habit's rows, and nothing else records which of
+        # them belonged to the book. Unlinking settles that figure first,
+        # which is why it has to be a separate, deliberate act.
+        material = db.get(models.BatMaterial, habit.material_id)
+        raise ValueError(
+            f"'{habit.name}' is working through "
+            f"'{material.title if material else 'something in the library'}'. "
+            "Unlink it there first, or the progress goes with it.")
+    # Bank what it contributed to anything it has worked through. Its amount
+    # rows carry that attribution and are about to go with it.
+    library_service.settle_habit(db, current_user, habit)
     name = habit.name
     db.delete(habit)
     db.flush()
@@ -989,7 +1002,10 @@ def log_amount(db: Session, current_user: models.BatAccount, habit_id: int,
     if milli > 0 or mode == "add":
         db.add(models.BatHabitAmount(
             habit_id=habit.id, owner_id=current_user.id,
-            local_date=day.isoformat(), amount_milli=milli))
+            local_date=day.isoformat(), amount_milli=milli,
+            # Where this one went, decided now and never again. A material's
+            # progress is the sum of the rows that say they are its.
+            material_id=habit.material_id))
     db.flush()
 
     key = habit_schedule.occasion_key(habit, day)

@@ -20,6 +20,7 @@ from services import (
     finance_service,
     focus_service,
     habit_service,
+    library_service,
     logs_service,
     goal_service,
     mission_service,
@@ -31,7 +32,7 @@ from services import (
     stats_service,
     telegram_service,
 )
-from services import habit_schedule, reminder_feedback
+from services import habit_quantity, habit_schedule, reminder_feedback
 from services.timezones import local_today, user_tz
 
 FOCUS_NO_LIVE_SYNC_NOTE = (
@@ -229,7 +230,36 @@ def _habit_dict(h):
         "unit": getattr(h, "unit", None),
         "entry_mode": getattr(h, "entry_mode", None),
         "amount_this_period": getattr(h, "amount_this_period", None),
+        # What this habit is working through, if anything. Attached by the
+        # caller that has a session; a habit read without one simply does not
+        # carry it, rather than carrying a wrong answer.
+        "working_through": getattr(h, "working_through", None),
         "last_completed": _iso(h.last_completed),
+    }
+
+
+def _material_dict(db, user, m) -> dict:
+    """One thing in the library, with where it stands.
+
+    Every figure is derived here and now. Alfred is never handed a stored
+    total, because a stored total is the one he could repeat after it had
+    stopped being true.
+    """
+    state = library_service.progress(db, user, m)
+    habit = m.habit
+    return {
+        "id": m.id, "title": m.title, "kind": m.kind, "author": m.author,
+        "unit": m.unit,
+        "done": habit_quantity.from_milli(state["done_milli"]),
+        "total": habit_quantity.from_milli(state["total_milli"]),
+        "remaining": habit_quantity.from_milli(state["remaining_milli"]),
+        "percent": state["percent"],
+        "finished": state["finished"],
+        "archived": bool(m.archived),
+        # Both ends of the pair, so he never has to be asked twice.
+        "habit": ({"id": habit.id, "name": habit.name,
+                   "goal": habit_quantity.from_milli(habit.goal_milli),
+                   "streak": int(habit.streak or 0)} if habit else None),
     }
 
 
@@ -379,6 +409,14 @@ READ_TOOLS = [
      "parameters": {"type": "object", "properties": {
          "mission_id": {"type": "integer"},
      }, "required": ["mission_id"]}},
+    {"name": "list_library", "description": "Everything the user is working through: books, courses, labs, sets of challenges. Each carries `done`, `total`, `remaining` and `percent` in its own unit, plus the habit moving it. `total` and `percent` are null when the length is unknown, which is a real answer and not a gap — never invent one. A material moves ONLY through its linked habit, so to add progress, log an amount against that habit.",
+     "parameters": {"type": "object", "properties": {
+         "include_finished": {"type": "boolean", "description": "Default true. Finished things stay in the library."},
+     }}},
+    {"name": "get_material", "description": "One thing in the library and where it stands, with the habit working through it.",
+     "parameters": {"type": "object", "properties": {
+         "material_id": {"type": "integer"},
+     }, "required": ["material_id"]}},
     {"name": "list_habits", "description": "List the user's habits with their streaks and a short adherence summary. A streak is only what is unbroken RIGHT NOW, and it reads a deliberate rest and a collapse identically — for how a habit has actually been going, read get_habit_history.",
      "parameters": {"type": "object", "properties": {}}},
     {"name": "get_habit_history", "description": "One month of a habit's actual record, day by day — the thing to read when asked how a habit is REALLY going. The streak says only what is unbroken right now; this says what happened. Each day carries a `state`, and only `missed` is a failure: `rested` is a rest the user called deliberately, `not_due` is a day the habit never asked for, `before` predates the habit existing, and `upcoming` includes today, which is still running. Never describe any of those four as a miss or a gap — report `missed_this_month` for that. `check_in_rate` is out of the occasions that actually asked, rest days excluded, and is null (NOT 0) when nothing was due yet.",
@@ -500,6 +538,24 @@ READ_TOOLS = [
 ]
 
 WRITE_TOOLS = [
+    {"name": "add_material", "description": "Add something finite to work through. `unit` is what one of it is called — pages, videos, labs, challenges. `total` may be omitted when the length is genuinely unknown; do not guess one. `opening` is how much was already done before tracking started. This links no habit: use link_habit_to_material after, with a habit that counts the SAME unit.",
+     "parameters": {"type": "object", "properties": {
+         "title": {"type": "string"},
+         "unit": {"type": "string"},
+         "kind": {"type": "string", "description": "book, course, training, ctf — free text."},
+         "author": {"type": "string"},
+         "total": {"type": "number"},
+         "opening": {"type": "number"},
+     }, "required": ["title", "unit"]}},
+    {"name": "link_habit_to_material", "description": "Point a quantified habit at something in the library, so its amounts move it. The habit must count the same unit, must have a goal, must not already be working through something else, and the material must not be finished. One habit to one material.",
+     "parameters": {"type": "object", "properties": {
+         "material_id": {"type": "integer"},
+         "habit_id": {"type": "integer"},
+     }, "required": ["material_id", "habit_id"]}},
+    {"name": "unlink_habit_from_material", "description": "Stop a habit moving a material. Nothing already counted is lost. This is also the step before a linked habit can be deleted.",
+     "parameters": {"type": "object", "properties": {
+         "material_id": {"type": "integer"},
+     }, "required": ["material_id"]}},
     {"name": "resume_reminder", "description": "Un-suspend a reminder that stopped itself. Only after the user has said what should change about it — resuming one unchanged puts back exactly the thing they were already ignoring. Change the time or the wording first if that is what they asked for.",
      "parameters": {"type": "object", "properties": {
          "reminder_id": {"type": "integer"},
@@ -785,6 +841,10 @@ WRITE_TOOLS = [
 ]
 
 DESTRUCTIVE_TOOLS = [
+    {"name": "delete_material", "description": "Remove something from the library entirely. Requires user confirmation — never call directly. Refused while a habit is still pointed at it: unlink it first, which keeps the progress. Deleting it does NOT delete the days somebody worked on it — the habit keeps its record.",
+     "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the item you believe you are deleting, copied from a list you have JUST read. The system compares it with the real record and REFUSES if they differ, so never guess an id from memory."},
+         "material_id": {"type": "integer"},
+     }, "required": ["material_id", "expected_title"]}},
     {"name": "delete_note", "description": "Delete a note. Requires user confirmation — never call directly.",
      "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the item you believe you are deleting, copied from a list you have JUST read. The system compares it with the real record and REFUSES if they differ, so never guess an id from memory."}, 
          "note_id": {"type": "integer"},
@@ -854,6 +914,10 @@ CAPABILITY_GROUPS = [
         "list_habits", "get_habit_history", "get_habit_rest_days",
         "create_habit", "update_habit", "check_in_habit",
         "log_habit_amount", "rest_habit", "unrest_habit", "delete_habit"]),
+    ("The library", [
+        "list_library", "get_material", "add_material",
+        "link_habit_to_material", "unlink_habit_from_material",
+        "delete_material"]),
     ("Focus sessions", [
         "start_focus_session", "stop_focus_session", "end_focus_session",
         "get_active_focus_session", "log_past_focus", "suggest_focus_length",
@@ -1258,6 +1322,9 @@ def _describe_tool_target(
         h = habit_service.list_habits(db, current_user)
         match = next((x for x in h if x.id == int(args.get("habit_id"))), None)
         return match.name if match else None
+    if name == "delete_material":
+        m = library_service.get_material(db, current_user, args.get("material_id"))
+        return m.title if m else None
     if name == "delete_event":
         e = calendar_service.list_all_events(db, current_user)
         match = next((x for x in e if x.id == int(args.get("event_id"))), None)
@@ -1384,7 +1451,59 @@ def execute_tool(
             },
         }
     if name == "list_habits":
-        return {"habits": [_habit_dict(h) for h in habit_service.list_habits(db, current_user)]}
+        habits = habit_service.list_habits(db, current_user)
+        for h in habits:
+            # Attached here, where there is a session to ask. A habit working
+            # through a book and one that is not are different answers to
+            # "how is it going", and he should not have to ask twice.
+            m = library_service.material_of_habit(db, current_user, h)
+            h.working_through = (
+                {"material_id": m.id, "title": m.title,
+                 **{k: v for k, v in library_service.progress(db, current_user, m).items()
+                    if k in ("percent", "finished")}} if m else None)
+        return {"habits": [_habit_dict(h) for h in habits]}
+
+    if name == "list_library":
+        include = args.get("include_finished")
+        materials = library_service.list_materials(db, current_user)
+        out = [_material_dict(db, current_user, m) for m in materials]
+        if include is False:
+            out = [m for m in out if not m["finished"]]
+        return {"library": out}
+
+    if name == "get_material":
+        m = library_service.get_material(db, current_user, args.get("material_id"))
+        if m is None:
+            return {"error": "No such thing in the library"}
+        return _material_dict(db, current_user, m)
+
+    if name == "add_material":
+        try:
+            m = library_service.create_material(
+                db, current_user, title=args.get("title"), unit=args.get("unit"),
+                kind=args.get("kind") or "book", author=args.get("author"),
+                total=args.get("total"), opening=args.get("opening"))
+        except ValueError as exc:
+            return {"error": str(exc)}
+        db.commit()
+        return _material_dict(db, current_user, m)
+
+    if name == "link_habit_to_material":
+        try:
+            m = library_service.link_habit(db, current_user,
+                                           args.get("material_id"), args.get("habit_id"))
+        except ValueError as exc:
+            return {"error": str(exc)}
+        db.commit()
+        return _material_dict(db, current_user, m)
+
+    if name == "unlink_habit_from_material":
+        try:
+            m = library_service.unlink_habit(db, current_user, args.get("material_id"))
+        except ValueError as exc:
+            return {"error": str(exc)}
+        db.commit()
+        return _material_dict(db, current_user, m)
     if name == "list_upcoming_events":
         tz = user_tz(current_user)
         events = calendar_service.list_all_events(db, current_user)

@@ -14,9 +14,12 @@ function order(financeEnabled) {
     </DashboardLayout>,
   );
   const nav = container.querySelector('aside') || container;
+  // Everything the nav offers, NOT a filter against a list of names we
+  // already expect. A whitelist here quietly ignored a whole new module
+  // being added, which is the one change this test exists to notice.
   return within(nav).getAllByRole('button')
     .map(b => b.textContent.trim())
-    .filter(t => ['Missions', 'Habits', 'Money', 'Focus', 'Calendar', 'Notes', 'Profile'].includes(t));
+    .filter(t => t && t !== 'Collapse sidebar' && t !== 'Expand sidebar');
 }
 
 describe('the order of the modules', () => {
@@ -24,13 +27,13 @@ describe('the order of the modules', () => {
     // Money was last only because it was built last, by which time it was one
     // of the larger parts of the app and opened about as often as habits.
     expect(order(true)).toEqual([
-      'Missions', 'Habits', 'Money', 'Focus', 'Calendar', 'Notes', 'Profile',
+      'Missions', 'Habits', 'Library', 'Money', 'Focus', 'Calendar', 'Notes', 'Profile',
     ]);
   });
 
   it('closes the gap rather than leaving a hole when money is off', () => {
     expect(order(false)).toEqual([
-      'Missions', 'Habits', 'Focus', 'Calendar', 'Notes', 'Profile',
+      'Missions', 'Habits', 'Library', 'Focus', 'Calendar', 'Notes', 'Profile',
     ]);
   });
 });

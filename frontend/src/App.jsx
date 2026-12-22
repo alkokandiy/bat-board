@@ -3,6 +3,7 @@ import DashboardLayout from './components/DashboardLayout';
 import MissionsPanel from './components/MissionsPanel';
 import ListRail from './components/ListRail';
 import HabitsPanel from './components/HabitsPanel';
+import LibraryPanel from './components/LibraryPanel';
 import FocusPanel from './components/FocusPanel';
 import FinancePanel from './components/FinancePanel';
 import CountdownSection from './components/CountdownSection';
@@ -800,6 +801,13 @@ export default function App() {
             onRefreshHabits={handleRefreshHabits}
             onRefreshAccount={handleRefreshAccount}
             onFocusOn={(id) => handleFocusOn('habit', id)}
+          />
+        );
+      case 'library':
+        return (
+          <LibraryPanel
+            habits={habits}
+            onRefreshHabits={handleRefreshHabits}
           />
         );
       case 'finance':
