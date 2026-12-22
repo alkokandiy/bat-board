@@ -185,12 +185,14 @@ class FinanceSettings(BaseModel):
     finance_enabled: bool
     main_currency: Optional[str]
     period_start_day: int
+    alfred_sees_rows: bool
 
 
 class FinanceSettingsUpdate(BaseModel):
     finance_enabled: Optional[bool] = None
     main_currency: Optional[str] = None
     period_start_day: Optional[int] = None
+    alfred_sees_rows: Optional[bool] = None
 
 
 class CategoryShare(BaseModel):

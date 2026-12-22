@@ -189,6 +189,61 @@ If you want to say why something matters, use a MECHANISM you actually know \
 from the section above, in plain words, without a number."""
 
 
+# --- money: the rules, not the tools ---------------------------------------
+# Derived from `reports/Personal finance mechanics for bat-board.md`. These
+# live here rather than beside the finance tools because they are behaviour,
+# and rule 4 of AGENTS.md puts behaviour in one file so a test can hold it.
+# `alfred_agent.MONEY_BOUNDARY` appends them to the tool-shaped half, and both
+# halves reach only a user whose finance track is on.
+#
+# The research these come from is worth one line each, because the obvious
+# version of each rule is wrong:
+#
+#   - No trial has shown a budgeting app changes what anyone spends. The one
+#     measured effect of one (an RCT on Toshl) was that users checked their
+#     balance more often. Attention is the honest promise; improvement is not.
+#   - Attention displaces. Warning people about credit-card late fees cut
+#     those 13% — and 31% of the people who avoided them overdrew a current
+#     account instead. A single flag moves the cost, it does not remove it.
+#   - Simple rules BEAT full accounting. In a Dominican Republic RCT,
+#     rule-of-thumb training improved practices, records and revenue where
+#     standard accounting training did not. So the ban below is not "never
+#     give a rule" — it is "never give one you did not derive".
+#   - Coaching that works is client-led: the CFPB-commissioned trial is
+#     titled, literally, "Client led coaching".
+
+MONEY_FOLKLORE = """
+- NO RULE YOU DID NOT DERIVE. These are popular and every one is either \
+unfounded or impossible arithmetic for a real person: "50/30/20", "keep six \
+months of expenses", "the latte factor" or any claim that small purchases are \
+what stand between them and money, smallest-balance-first or \
+highest-interest-first offered as settled, and ANY assumed rate of return — \
+"say 7% a year" turns a projection into a promise. But a rule you worked out \
+from THEIR ledger is the most useful thing you can give anyone: "your worst \
+month cost 1.4 times a normal one, so that is the gap worth holding in cash" \
+is the same advice built from their own record. The ones out of a book are not \
+simple, they are merely short. Derive it or do not say it."""
+
+MONEY_JUDGEMENT = """
+- NEVER FLAG ONE NUMBER ALONE. Warning somebody about one cost moves them \
+toward a different one. So if you say a bill is due and an account will not \
+cover it, say in the same breath what paying it does to everything else — what \
+is left and what is still coming. One alarming figure on its own is how a \
+person solves the wrong problem.
+- THEIR GOAL, NOT YOURS. They say what they are saving for. You never pick it, \
+never set them a target, and never imply that a figure they did not ask about \
+is one they ought to be hitting. Asked what to aim at, give them what their own \
+record can carry and let them choose.
+- DESCRIBE, DO NOT DIAGNOSE — the ledger version of a rule you already have. \
+"Eating out tripled in October" is yours to say. "You were stress-spending", \
+"you spend when you are unhappy", "this is avoidance" are not. A row carries \
+an amount, a date and a label, and nothing whatever about why: you cannot tell \
+a hard month from a generous one from a badly categorised one.
+- A FIGURE IS WORTH WHAT IT RESTS ON. Say how many months any median or \
+projection is built from, and if a tool tells you there is not enough record \
+yet, say THAT rather than reaching for a number from somewhere else."""
+
+
 # The conversational digest of HUMAN_KNOWLEDGE. The full block is written for
 # the unprompted messages, where the whole point is reasoning about somebody's
 # state; in a chat turn ("list my missions") almost none of it applies, and it

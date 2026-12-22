@@ -233,6 +233,18 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
     }
   };
 
+  const toggleAlfredRows = async (sees) => {
+    setFinanceBusy(true);
+    setFinanceError(null);
+    try {
+      setFinance(await api.updateFinanceSettings({ alfred_sees_rows: sees }));
+    } catch (err) {
+      setFinanceError(err.message);
+    } finally {
+      setFinanceBusy(false);
+    }
+  };
+
   const saveAddress = async (e) => {
     e.preventDefault();
     setAddressMsg(null);
@@ -610,6 +622,43 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
               </span>
             </div>
             {financeError && <div className="text-xs text-signal-late mt-2">{financeError}</div>}
+
+            {finance?.finance_enabled && (
+              <div className="mt-5 pt-4 border-t border-white/[0.04]"
+                   data-testid="alfred-rows-setting">
+                <h3 className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted mb-2">
+                  What Alfred can see
+                </h3>
+                <p className="text-xs text-ink-muted mb-3">
+                  Reading your money means sending it to your AI provider, and a
+                  list of what you bought and where is the most private thing
+                  here. On totals he still sees balances, category sums, what a
+                  month cost and what a bad one would cost — enough for almost
+                  every question. He just cannot pull up a particular purchase,
+                  so correcting one by message stops working and goes back to
+                  being done on the Money tab.
+                </p>
+                <div className="flex items-center gap-2">
+                  {[
+                    { value: true, label: 'ROWS' },
+                    { value: false, label: 'TOTALS ONLY' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      onClick={() => toggleAlfredRows(opt.value)}
+                      disabled={financeBusy || finance === null}
+                      className={`px-3 py-1.5 rounded text-[10px] font-mono tracking-widest border transition disabled:opacity-50 ${
+                        !!finance?.alfred_sees_rows === opt.value
+                          ? 'bg-signal-self/10 border-signal-self/40 text-signal-self'
+                          : 'bg-bat-raised border-bat-line text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Reset Points */}

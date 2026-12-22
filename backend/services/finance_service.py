@@ -113,6 +113,23 @@ def is_enabled(db: Session, user: models.BatAccount) -> bool:
     return True
 
 
+def alfred_sees_rows(user: models.BatAccount) -> bool:
+    """Whether Alfred may read individual transactions, or only totals.
+
+    The single source of truth, so the tool list, the refusal behind it and
+    the settings screen cannot disagree. NULL means True: see migration 042
+    for why this is the one default here taken from rule 3 rather than from
+    the evidence.
+
+    Turning it off genuinely costs something, and the settings copy says so —
+    Alfred can no longer find a particular row, so corrections by message stop
+    working and go back to being done in the app. That is a real trade and the
+    person is the right one to make it.
+    """
+    value = getattr(user, "alfred_sees_rows", None)
+    return True if value is None else bool(value)
+
+
 def set_enabled(db: Session, user: models.BatAccount, enabled: bool) -> bool:
     """Record an explicit choice. Returns the new state. Destroys no data."""
     user.finance_enabled = bool(enabled)

@@ -78,6 +78,7 @@ def get_settings(
         finance_enabled=finance_service.is_enabled(db, current_user),
         main_currency=finance_service.main_currency(current_user),
         period_start_day=finance_service.period_start_day(current_user),
+        alfred_sees_rows=finance_service.alfred_sees_rows(current_user),
     )
 
 
@@ -100,6 +101,8 @@ def update_settings(
         if not (1 <= payload.period_start_day <= 28):
             raise HTTPException(status_code=400, detail="A start day is between 1 and 28")
         current_user.period_start_day = payload.period_start_day
+    if payload.alfred_sees_rows is not None:
+        current_user.alfred_sees_rows = bool(payload.alfred_sees_rows)
     db.commit()
     db.refresh(current_user)
     return get_settings(db=db, current_user=current_user)
