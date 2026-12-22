@@ -250,7 +250,7 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
 
       {kind === 'transfer' && (
         <Field label={`Fee${currency ? ` (${currency})` : ''}`}
-               hint="What the move itself cost. It leaves the sending side.">
+               hint="Commission taken out on the way. The amount above is what leaves; this much less arrives.">
           <input type="text" inputMode="decimal" value={fee} aria-label="Fee"
                  onChange={(e) => setFee(e.target.value)} placeholder="0" className={fieldClass} />
         </Field>
