@@ -383,6 +383,11 @@ export const api = {
   // names — never a float, so nothing can round somebody's money in transit.
   getFinanceSettings: () => request('/finance/settings'),
   updateFinanceSettings: (data) => request('/finance/settings', { method: 'PUT', body: data }),
+  getFinanceGoals: () => request('/finance/goals'),
+  createFinanceGoal: (data) => request('/finance/goals', { method: 'POST', body: data }),
+  updateFinanceGoal: (id, data) =>
+    request(`/finance/goals/${id}`, { method: 'PATCH', body: data }),
+  deleteFinanceGoal: (id) => request(`/finance/goals/${id}`, { method: 'DELETE' }),
   getFinanceAccounts: () => request('/finance/accounts'),
   createFinanceAccount: (data) => request('/finance/accounts', { method: 'POST', body: data }),
   updateFinanceAccount: (id, data) =>

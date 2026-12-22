@@ -44,7 +44,7 @@ document you had open. Its content is at the end of this file under
 | 30 | The predictable half, posted for you | **parked by the owner, 2026-12-16** |
 | 31 | Where the money went | done (2026-12-03) |
 | 32 | What the next months look like | **parked by the owner, 2026-12-17** |
-| 33 | Things you are saving for | open |
+| 33 | Things you are saving for | done (2026-12-22) |
 | 34 | Accounts you can name, and what a card is billing | done (2026-12-17) |
 | 35 | Before you commit to it | **parked by the owner, 2026-12-17** |
 | 36 | Alfred's financial register | done (2026-12-20) |
@@ -57,7 +57,7 @@ document you had open. Its content is at the end of this file under
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 
-**31 done, 1 open, 4 parked, 9 dropped.**
+**32 done, 0 open, 4 parked, 9 dropped.**
 
 ---
 
@@ -935,16 +935,69 @@ numbers or nothing.
 
 ## 33 — Things you are saving for
 
-The car and the wedding. A goal with a target amount, currency, optional date,
-and the accounts that count toward it. Then the arithmetic both ways: time to
-target at the observed surplus, and the monthly amount a chosen date demands —
-with the honest verdict against reality, "you have cleared that in one of the
-last six months".
+Done 2026-12-22. The last open phase.
 
-The research is clear that a goal's defensible promise is *clarity*, not that it
-will make someone save. Build it for the arithmetic, claim nothing more.
+A goal is a target and the accounts that count toward it, and nothing else. It
+holds no balance of its own and moves no money: saving toward a goal is the
+ordinary act of having more in an account, so there is no second ledger to
+reconcile and no way for the two to disagree. Deleting one takes nothing with
+it, and the confirmation says so rather than reciting the generic "cannot be
+undone", which beside a pile of savings says something false.
 
-**Done when** a goal in a different currency from the main one is right.
+The research gives this feature its ceiling: a goal's defensible promise is
+*clarity*, not that naming one makes anybody save. So the arithmetic is the
+whole feature, and nothing in the UI claims otherwise.
+
+### The honest half
+
+A progress bar is what everybody builds and the least useful thing on the
+card. `verdict` is the valuable part: what a chosen date demands each month,
+*and how many of their recent months actually reached it*. "Needs 15 130 000,00
+a month — not once in the last 6" is a different answer from "cleared in 5 of
+6", and the required figure alone cannot tell them which one they are looking
+at. Three layers, each appearing only when it can be honest — progress always,
+`pace` when there are enough complete months, `verdict` only with a date.
+
+### What the "done when" was pointing at
+
+**Done when a goal in a different currency from the main one is right**, and
+"right" means never mixing units:
+
+- The currency is fixed at creation and an account in another one cannot be
+  attached — it is refused, not silently dropped, because a progress figure
+  quietly missing an account is the bug nobody would catch.
+- The currency is not editable afterward, so the accounts cannot drift away
+  from it.
+- Progress is still exact for such a goal, since both sides are in the same
+  units.
+- But `pace` returns `other_currency` instead of a number of months. How long
+  a som surplus takes to become dollars depends on a rate nothing in the
+  ledger knows, and a date made of a guessed rate is worse than no date.
+  `money_shape` refuses the same thing for the same reason.
+
+### Shared, not duplicated
+
+`money_shape.complete_periods` was extracted so the saving rate, the buffer
+and the verdict all read "a month I can read" the same way — the running
+period excluded, unlogged periods excluded, medians never means. Two
+definitions would eventually disagree in front of the user.
+
+Alfred gets `list_goals`, `create_goal`, `update_goal` and a
+confirmation-gated `delete_goal`, calling the same service as the web — he is
+handed real money and never minor units, as everywhere else in the money track.
+
+### Not done here, and why
+
+**No contribution log.** A goal watches accounts rather than recording
+payments into itself. A separate record of "what I put toward the car" would
+be a second ledger, and the first question anybody would ask is why it
+disagrees with the account.
+
+**Done when** a goal in a different currency from the main one is right —
+`tests/test_saving_goals.py`, which holds the refusal, the fixed currency, the
+exact progress and the withheld pace.
+
+---
 
 ## 34 — Accounts you can name, and what a card is billing ✅ done 2026-12-17
 
