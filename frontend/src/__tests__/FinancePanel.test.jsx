@@ -418,6 +418,32 @@ describe('the transaction form', () => {
     expect(api.createTransaction).not.toHaveBeenCalled();
   });
 
+  it('groups the fee as it is typed, like the amount above it', async () => {
+    renderForm();
+    fireEvent.click(screen.getByTestId('kind-transfer'));
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '110000' } });
+    // A fee sits directly under the figure it comes out of and the pair is
+    // read together, so one of them ungrouped is the comparison that fails.
+    fireEvent.change(screen.getByLabelText('Fee'), { target: { value: '3300' } });
+    expect(screen.getByLabelText('Amount').value).toBe('110\u202f000');
+    expect(screen.getByLabelText('Fee').value).toBe('3\u202f300');
+  });
+
+  it('sends the grouped fee as the minor units it stands for', async () => {
+    api.createTransaction.mockResolvedValue({});
+    renderForm();
+    fireEvent.click(screen.getByTestId('kind-transfer'));
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '110000' } });
+    fireEvent.change(screen.getByLabelText('Fee'), { target: { value: '3300' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: String(CARD.id) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    // The separator is display only: what is typed and what is sent must not
+    // drift, or grouping would quietly change the figure it was added to read.
+    await waitFor(() => expect(api.createTransaction).toHaveBeenCalled());
+    expect(api.createTransaction.mock.calls[0][0].fee_minor).toBe(330000);
+  });
+
   it('shows no running total until there is a sum to total', async () => {
     renderForm();
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '47000' } });
@@ -729,6 +755,21 @@ describe('accounts you can correct', () => {
     expect(api.createFinanceAccount.mock.calls[0][0].opening_balance_minor).toBe(5000000);
   });
 
+  it('groups the opening balance as it is typed', async () => {
+    await openManager();
+    fireEvent.click(screen.getByTestId('account-new'));
+    fireEvent.change(screen.getByTestId('account-opening'), { target: { value: '5000000' } });
+    // Seven digits is exactly where a factor of ten hides.
+    expect(screen.getByTestId('account-opening').value).toBe('5\u202f000\u202f000');
+  });
+
+  it('groups an opening balance that begins owing, minus and all', async () => {
+    await openManager();
+    fireEvent.click(screen.getByTestId('account-new'));
+    fireEvent.change(screen.getByTestId('account-opening'), { target: { value: '-2500000' } });
+    expect(screen.getByTestId('account-opening').value).toBe('- 2\u202f500\u202f000');
+  });
+
   it('lets a card start out owing', async () => {
     api.createFinanceAccount.mockResolvedValue({ ...CARD, id: 4 });
     await openManager();
@@ -740,6 +781,15 @@ describe('accounts you can correct', () => {
 
     await waitFor(() => expect(api.createFinanceAccount).toHaveBeenCalled());
     expect(api.createFinanceAccount.mock.calls[0][0].opening_balance_minor).toBe(-200000);
+  });
+
+  it('leaves words in the opening balance alone instead of filtering them to a number', async () => {
+    await openManager();
+    fireEvent.click(screen.getByTestId('account-new'));
+    fireEvent.change(screen.getByTestId('account-opening'), { target: { value: 'about 50k' } });
+    // Grouping must not become a filter here: stripping the letters would
+    // leave a plausible 50 and nothing for the guard on save to refuse.
+    expect(screen.getByTestId('account-opening').value).toBe('about 50k');
   });
 
   it('refuses an opening balance that is not a number', async () => {

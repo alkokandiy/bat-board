@@ -251,8 +251,12 @@ export default function TransactionForm({ accounts = [], categories = [], defaul
       {kind === 'transfer' && (
         <Field label={`Fee${currency ? ` (${currency})` : ''}`}
                hint="Commission taken out on the way. The amount above is what leaves; this much less arrives.">
+          {/* Grouped like the amount above it. A fee sits directly under the
+              figure it is taken out of, and the pair is read together — one
+              of them ungrouped is the comparison that goes wrong. */}
           <input type="text" inputMode="decimal" value={fee} aria-label="Fee"
-                 onChange={(e) => setFee(e.target.value)} placeholder="0" className={fieldClass} />
+                 onChange={(e) => setFee(groupAmount(e.target.value))}
+                 placeholder="0" className={fieldClass} />
         </Field>
       )}
 
