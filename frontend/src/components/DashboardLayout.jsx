@@ -37,15 +37,22 @@ export default function DashboardLayout({ account, currentView, onViewChange = (
 
   const glowTimeoutRef = useRef(null);
 
+  // Ordered by how often a day touches them, not by the order they were
+  // built. Missions and habits are the daily pair; money is opened about as
+  // often now and was last only because it arrived last. Focus is per-session,
+  // the calendar and notes are looked things up in, and profile is settings,
+  // which belongs at the end of a list rather than the middle of one.
+  //
   // Money appears only when the user has started using it. With it off the
-  // entry is simply absent — not greyed out, not a dead end.
+  // entry is simply absent — not greyed out, not a dead end. It keeps its
+  // place in the order when present rather than being appended.
   const navItems = [
     { id: 'missions', label: 'Missions' },
     { id: 'habits', label: 'Habits' },
+    ...(financeEnabled ? [{ id: 'finance', label: 'Money' }] : []),
     { id: 'focus', label: 'Focus' },
     { id: 'calendar', label: 'Calendar' },
     { id: 'notes', label: 'Notes' },
-    ...(financeEnabled ? [{ id: 'finance', label: 'Money' }] : []),
     { id: 'profile', label: 'Profile' },
   ];
 
