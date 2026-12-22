@@ -2,7 +2,15 @@ import React, { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { api } from '../utils/api';
 import { Button, Field, fieldClass } from './ui';
-import { formatMinor, parseToMinor } from '../utils/money';
+import { formatMinor, groupAmount, parseToMinor } from '../utils/money';
+
+// Grouped only once the text is already a clean number. `groupAmount` drops
+// whatever is not a digit, which is right in the amount field — you watch it
+// happen and retype. Here it would turn "about 50k" into a perfectly
+// plausible 50 and leave nothing for the guard on save to refuse, setting an
+// opening balance nobody typed and moving every total derived from it.
+const CLEAN_NUMBER = /^[-\s\d.,\u202f\u00a0]*$/;
+const group = (text) => (CLEAN_NUMBER.test(text) ? groupAmount(text) : text);
 
 /**
  * Where your accounts are named, re-filed and put away.
@@ -230,7 +238,7 @@ export default function AccountManager({ accounts, currency, onChanged, onClose 
                        data-testid="account-opening"
                        placeholder="0"
                        value={draft.opening}
-                       onChange={(e) => setDraft({ ...draft, opening: e.target.value })} />
+                       onChange={(e) => setDraft({ ...draft, opening: group(e.target.value) })} />
               </Field>
 
               <div className="flex flex-wrap gap-2 pt-1">
