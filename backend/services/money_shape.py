@@ -50,7 +50,7 @@ MIN_PERIODS = 3
 SAMPLE_PERIODS = 12
 
 
-def _median(values: list) -> int:
+def median(values: list) -> int:
     """The middle value, in minor units.
 
     Integer arithmetic throughout: these are counts of tiyin, and a float
@@ -84,6 +84,32 @@ def _on_hand(db: Session, user: models.BatAccount, currency: str) -> dict:
     return {"minor": total, "accounts_in_other_currencies": skipped}
 
 
+def complete_periods(db: Session, user: models.BatAccount, today: date) -> list:
+    """The budget months there is something to read, newest last.
+
+    Two exclusions, and both are load-bearing. Anything reasoning about this
+    person's months — a buffer, a saving rate, a verdict on a target — goes
+    through here rather than re-deriving them, because two definitions of
+    "a month I can read" would eventually disagree in front of the user.
+
+    THE RUNNING PERIOD IS OUT. A budget month three days old holds three days
+    of spending. Left in, it reads as the cheapest month on record at exactly
+    the moment someone is asking what a normal one costs.
+
+    A PERIOD WITH NOTHING IN IT IS OUT. It is not a cheap month, it is a month
+    that was not recorded, and from the ledger the two are identical.
+    Counting them is the difference between "a normal month costs 2,4M" and
+    "a normal month costs nothing": someone who started logging in November
+    has ten complete, empty periods behind them, and nine of eleven votes for
+    a median of zero would be cast by months nobody wrote anything in.
+    """
+    series = finance_service.monthly_series(db, user, today, months=SAMPLE_PERIODS)
+    current_start, _current_end = finance_service.current_window(user, today)
+    return [p for p in series
+            if p["start"] < current_start
+            and (p["income_minor"] or p["expense_minor"])]
+
+
 def shape(db: Session, user: models.BatAccount, today: date) -> dict:
     """The stress test, on this person's own periods.
 
@@ -99,19 +125,7 @@ def shape(db: Session, user: models.BatAccount, today: date) -> dict:
         # is not a number.
         return {"basis": "mixed_currencies", "periods": 0}
 
-    series = finance_service.monthly_series(db, user, today, months=SAMPLE_PERIODS)
-    current_start, _current_end = finance_service.current_window(user, today)
-    # A period with neither income nor expense in it is not a cheap month, it
-    # is a month that was not recorded — and the two are indistinguishable
-    # from the ledger. Counting them is the difference between "a normal
-    # month costs 2,4M" and "a normal month costs nothing": someone who
-    # started logging in November has ten complete, empty periods behind them,
-    # and their median would be zero with nine of the eleven votes cast by
-    # months in which nothing was written down. Excluding them is the safe
-    # error; the alternative poisons every figure below.
-    complete = [p for p in series
-                if p["start"] < current_start
-                and (p["income_minor"] or p["expense_minor"])]
+    complete = complete_periods(db, user, today)
     if len(complete) < MIN_PERIODS:
         return {"basis": "thin", "periods": len(complete),
                 "needs_periods": MIN_PERIODS, "currency": currency}
@@ -120,9 +134,9 @@ def shape(db: Session, user: models.BatAccount, today: date) -> dict:
     incomes = [p["income_minor"] for p in complete]
     nets = [p["net_minor"] for p in complete]
 
-    normal = _median(expenses)
+    normal = median(expenses)
     worst = max(expenses)
-    normal_income = _median(incomes)
+    normal_income = median(incomes)
     leanest_income = min(incomes)
 
     # The stress test proper: the worst spending month met by the leanest

@@ -21,12 +21,13 @@ from dependencies import get_current_active_user, get_db, limiter
 from schemas.finance import (AccountCreate, AccountResponse, AccountUpdate, CategoryCreate,
                              CategoryMerge, CategoryRemoved, CategoryReport,
                              CategoryResponse, CategoryUpdate,
-                             FinanceReport,
+                             FinanceReport, GoalCreate, GoalResponse, GoalUpdate,
                              FinanceSettings, FinanceSettingsUpdate,
                              LedgerResponse, PeriodTotals, TransactionCreate,
                              TransactionResponse, TransactionUpdate)
 from services import (attachment_service, finance_defaults, finance_import,
-                      finance_service)
+                      finance_service, goal_service)
+from services.timezones import local_today
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -106,6 +107,78 @@ def update_settings(
     db.commit()
     db.refresh(current_user)
     return get_settings(db=db, current_user=current_user)
+
+
+# --- goals -----------------------------------------------------------------
+# Thin, like every other router here: all the arithmetic is in goal_service,
+# so Alfred and the web answer from the same code and cannot disagree about
+# how far along somebody is.
+
+@router.get("/goals", response_model=List[GoalResponse])
+def list_goals(
+    include_archived: bool = False,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    return goal_service.all_progress(db, current_user, local_today(current_user),
+                                     include_archived)
+
+
+@router.post("/goals", response_model=GoalResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("30/minute")
+def create_goal(
+    request: Request,
+    payload: GoalCreate,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    try:
+        goal = goal_service.create_goal(
+            db, current_user, payload.name, payload.target_minor,
+            payload.currency, payload.target_date, payload.account_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return goal_service.progress(db, current_user, goal, local_today(current_user))
+
+
+@router.patch("/goals/{goal_id}", response_model=GoalResponse)
+@limiter.limit("60/minute")
+def update_goal(
+    request: Request,
+    goal_id: int,
+    payload: GoalUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    fields = payload.model_dump(exclude_unset=True)
+    kwargs = {k: v for k, v in fields.items()
+              if k not in ("target_date", "clear_target_date")}
+    # The flag is what keeps "leave the date alone" apart from "take it off",
+    # which JSON cannot express with null alone.
+    if payload.clear_target_date:
+        kwargs["target_date"] = None
+    elif "target_date" in fields:
+        kwargs["target_date"] = payload.target_date
+    try:
+        goal = goal_service.update_goal(db, current_user, goal_id, **kwargs)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return goal_service.progress(db, current_user, goal, local_today(current_user))
+
+
+@router.delete("/goals/{goal_id}")
+@limiter.limit("30/minute")
+def delete_goal(
+    request: Request,
+    goal_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    if not goal_service.delete_goal(db, current_user, goal_id):
+        raise HTTPException(status_code=404, detail="No such goal")
+    # Said plainly in the response, because "deleted" next to a pile of money
+    # is a sentence worth being unambiguous about.
+    return {"deleted": True, "money_moved": False}
 
 
 # --- accounts --------------------------------------------------------------

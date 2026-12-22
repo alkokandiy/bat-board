@@ -92,6 +92,7 @@ class BatAccount(Base):
     finance_accounts = relationship("FinanceAccount", back_populates="owner", cascade="all, delete-orphan")
     finance_categories = relationship("FinanceCategory", back_populates="owner", cascade="all, delete-orphan")
     finance_transactions = relationship("FinanceTransaction", back_populates="owner", cascade="all, delete-orphan")
+    finance_goals = relationship("FinanceGoal", back_populates="owner", cascade="all, delete-orphan")
     alfred_messages = relationship("BatAlfredMessage", back_populates="owner", cascade="all, delete-orphan")
     alfred_sessions = relationship("BatAlfredSession", back_populates="owner", cascade="all, delete-orphan",
                                     foreign_keys="[BatAlfredSession.owner_id]")
@@ -741,6 +742,62 @@ class FinanceAccount(Base):
 
     owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"), nullable=False, index=True)
     owner = relationship("BatAccount", back_populates="finance_accounts")
+
+
+class FinanceGoal(Base):
+    """Something they are saving for: the car, the wedding, the deposit.
+
+    A goal is a target and a set of accounts that count toward it, and
+    nothing else. It holds no balance of its own and moves no money — saving
+    toward it is the ordinary act of having more in an account, so there is
+    no second ledger to reconcile and no way for the two to disagree.
+
+    The currency is the goal's own, and every account attached to it must
+    share it. A target of 18 000 USD set against a som account is the one
+    bug this feature can have that nobody would notice: the figures look
+    plausible, the progress bar moves, and the answer is nonsense.
+    """
+
+    __tablename__ = "finance_goals"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    # BigInteger for the same reason accounts use it: a car in som overflows
+    # a 32-bit column before anyone has saved anything.
+    target_minor = Column(BigInteger, nullable=False)
+    currency = Column(String, nullable=False)
+    # Optional on purpose. A goal without a date is a perfectly good goal and
+    # the commonest kind; demanding one would make people invent deadlines,
+    # which is the opposite of the clarity this is for.
+    target_date = Column(Date, nullable=True)
+    archived = Column(Boolean, default=False, server_default="0", nullable=False)
+    sort_order = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"), nullable=False, index=True)
+    owner = relationship("BatAccount", back_populates="finance_goals")
+    accounts = relationship("FinanceGoalAccount", back_populates="goal",
+                            cascade="all, delete-orphan")
+
+
+class FinanceGoalAccount(Base):
+    """Which accounts count toward a goal.
+
+    A table rather than a column, because one account can serve two goals and
+    one goal can draw on two accounts — and because deleting an account must
+    quietly stop it counting rather than leave a stale id in a list.
+    """
+
+    __tablename__ = "finance_goal_accounts"
+    __table_args__ = (UniqueConstraint("goal_id", "account_id",
+                                       name="uq_finance_goal_account"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    goal_id = Column(Integer, ForeignKey("finance_goals.id", ondelete="CASCADE"),
+                     nullable=False, index=True)
+    account_id = Column(Integer, ForeignKey("finance_accounts.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    goal = relationship("FinanceGoal", back_populates="accounts")
 
 
 class FinanceCategory(Base):

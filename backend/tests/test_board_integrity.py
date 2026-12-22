@@ -20,8 +20,8 @@ import pytest
 
 import models
 from database import SessionLocal
-from services import (alfred_agent, alfred_tools, finance_service, list_service,
-                      section_service, focus_service)
+from services import (alfred_agent, alfred_tools, finance_service, goal_service,
+                      list_service, section_service, focus_service)
 
 _n = [990000]
 
@@ -93,6 +93,7 @@ def test_the_resolver_knows_every_targeted_tool():
         db.add_all([m, h, note])
         db.flush()
         cash = finance_service.create_account(db, user, "Cash", "cash", "UZS")
+        goal = goal_service.create_goal(db, user, "The car", 1800000000, "UZS")
         txn = finance_service.create_transaction(
             db, user, "expense", 6000, date(2026, 12, 5),
             from_account=cash.id, note="Bus")
@@ -119,6 +120,7 @@ def test_the_resolver_knows_every_targeted_tool():
             # kind, the amount and what they wrote on it.
             "update_transaction": ({"transaction_id": txn.id},
                                    "expense of 60.00 UZS — Bus"),
+            "update_goal": ({"goal_id": goal.id}, "The car"),
         }
         assert set(cases) == alfred_tools.TARGETED_TOOL_NAMES
         for name, (args, title) in cases.items():

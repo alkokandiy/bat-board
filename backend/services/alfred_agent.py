@@ -30,6 +30,7 @@ from services.notes_service import delete_note
 from services.mission_service import delete_mission
 from services.habit_service import delete_habit
 from services.calendar_service import delete_event
+from services import goal_service
 from services import (alfred_principles, briefing_service, finance_service,
                       list_service, receipt_service, section_service)
 from services.llm_providers.base import LLMProviderAdapter, extract_system_instruction
@@ -779,12 +780,17 @@ def _confirmation_template(action_type: str, title: str) -> str:
         "delete_briefing": "briefing",
         "delete_reminder": "reminder",
         "delete_transaction": "money record",
+        "delete_goal": "saving goal",
     }
     # Deleting a container is not like deleting a record, and "this can't be
     # undone" is read as a verdict on the WORK inside it. It isn't: a list's
     # missions are refiled to the Inbox and a section's are merely ungrouped.
     # Saying the generic line here would frighten someone out of tidying their
     # board, or worse, have them believe they had just destroyed the contents.
+    if action_type == "delete_goal":
+        return (f"Stop saving for '{title}'? The goal goes; every account keeps "
+                f"exactly what is in it, because a goal holds no money of its "
+                f"own. Reply YES to confirm.")
     if action_type == "delete_list":
         return (f"Delete the list '{title}'? Its missions move to the Inbox — "
                 f"they are not deleted. Any sections in it go. "
@@ -817,6 +823,8 @@ def _apply_delete(db: Session, user: models.BatAccount, action_type: str, args: 
         briefing_service.delete_reminder(db, user, int(args.get("reminder_id", -1)))
     elif action_type == "delete_transaction":
         finance_service.delete_transaction(db, user, int(args.get("transaction_id", -1)))
+    elif action_type == "delete_goal":
+        goal_service.delete_goal(db, user, int(args.get("goal_id", -1)))
     elif action_type == "delete_list":
         row = list_service.find_by_name(db, user, str(args.get("list") or ""))
         if row is not None:

@@ -9,6 +9,7 @@ import CategoryDonut, { sliceUp } from './CategoryDonut';
 import CategoryManager from './CategoryManager';
 import AccountManager from './AccountManager';
 import ReceiptsDialog from './ReceiptsDialog';
+import GoalsSection from './GoalsSection';
 import { formatCompact, formatMinor, monthWindow, toDateString } from '../utils/money';
 
 /**
@@ -859,6 +860,9 @@ function SummaryView({ accounts, currency, onManage }) {
         </div>
       ))}
 
+      <div className="pt-2 border-t border-white/[0.04]">
+        <GoalsSection accounts={accounts} currency={currency} />
+      </div>
     </div>
   );
 }
