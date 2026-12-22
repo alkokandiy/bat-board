@@ -198,6 +198,7 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
   const [tgError, setTgError] = useState(null);
   const [pointsError, setPointsError] = useState(null);
   const [showLogs, setShowLogs] = useState(false);
+  const [showLadder, setShowLadder] = useState(false);
   const [ledger, setLedger] = useState([]);
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [finance, setFinance] = useState(null);
@@ -356,6 +357,14 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
   // The ladder was drawn but never said how far along it you are.
   const nextLevel = LEVELS.find((l) => l.min > currentPoints) || null;
   const pointsToNextLevel = nextLevel ? nextLevel.min - currentPoints : null;
+  // How far through the CURRENT rung, not how far from zero: at 2,261 of the
+  // 2,000-4,999 band a bar measured from zero would read 45% and look like
+  // most of the way to the next level, which it is not.
+  const levelFloor = (LEVELS.find((l) => l.title === currentLevel) || LEVELS[0]).min;
+  const levelPct = nextLevel && nextLevel.min > levelFloor
+    ? Math.min(100, Math.max(0, Math.round(
+        ((currentPoints - levelFloor) / (nextLevel.min - levelFloor)) * 100)))
+    : 100;
 
   useEffect(() => {
     let cancelled = false;
@@ -434,111 +443,101 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
       {/* "Manage your identity, credentials, and Bat Point ledger" described
           the page to someone already looking at it. Where you stand is the
           thing worth the line. */}
-      <PageHeader
-        title="PROFILE & SETTINGS"
-        stats={[
-          { label: 'points', value: currentPoints.toLocaleString() },
-          { label: currentLevel, value: '', tone: 'self' },
-          ...(pointsToNextLevel !== null
-            ? [{ label: `to ${nextLevel.title}`, value: pointsToNextLevel.toLocaleString() }]
-            : []),
-        ]}
-      />
+      {/* The header used to carry points, level and the gap to the next rung
+          — the same three facts the card directly beneath it now states, with
+          a bar. Saying a number twice in one screen makes a reader check
+          whether the two agree. */}
+      <PageHeader title="PROFILE & SETTINGS" />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Bat Level Ladder */}
-        <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5">
+      {/* Two columns that actually balance, and nothing destructive among
+          the things you came here to set. The ladder card used to be the one
+          child of a stretching grid column beside a stack of seven, which is
+          why the left of this page was a ringed empty rectangle. */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <div className="space-y-6">
+        {/* Where you stand. The ladder used to print all eleven rungs, eight
+            of them years away, and it was the tallest thing on the page for
+            the least that it said. What a person checks is where they are and
+            how far the next one is; the rest is reference, so it folds away. */}
+        <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5"
+             data-testid="standing">
           <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
-            Bat Level Ladder
+            Where You Stand
           </h2>
-          <div className="space-y-1">
-            {LEVELS.map((lvl) => {
-              const isCurrent = lvl.title === currentLevel;
-              const reqMet = currentPoints >= lvl.min;
-              const rangeStr = lvl.max !== null
-                ? `${lvl.min.toLocaleString()} — ${lvl.max.toLocaleString()} BP`
-                : `${lvl.min.toLocaleString()}+ BP`;
-              return (
-                <div
-                  key={lvl.title}
-                  className={`flex items-center justify-between px-3 py-2 rounded text-xs font-mono transition ${
-                    isCurrent
-                      ? 'bg-signal-self/10 text-signal-self border border-signal-self/30'
-                      : reqMet
-                        ? 'text-ink-muted'
-                        : 'text-ink-faint'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    {isCurrent && <span className="text-[10px]">{'>'}</span>}
-                    <span>{lvl.title}</span>
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-xl font-display text-signal-self leading-none">{currentLevel}</span>
+            <span className="font-mono text-sm text-ink-muted shrink-0">
+              {currentPoints.toLocaleString()} <span className="text-ink-faint text-xs">BP</span>
+            </span>
+          </div>
+
+          {nextLevel ? (
+            <div className="mt-4">
+              <div className="h-1.5 rounded-full bg-bat-raised overflow-hidden"
+                   role="progressbar" aria-label={`Progress to ${nextLevel.title}`}
+                   aria-valuenow={levelPct} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-full bg-signal-self rounded-full transition-all duration-500 ease-soft"
+                     style={{ width: `${levelPct}%` }} />
+              </div>
+              <div className="mt-2 flex items-baseline justify-between gap-3 text-[11px] font-mono">
+                <span className="text-ink-muted">
+                  <span className="text-signal-self font-bold">{pointsToNextLevel.toLocaleString()}</span> to {nextLevel.title}
+                </span>
+                <span className="text-ink-faint">{levelPct}%</span>
+              </div>
+            </div>
+          ) : (
+            <p className="mt-4 text-[11px] font-mono text-ink-muted">
+              The last rung. There is nothing above this one.
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowLadder(v => !v)}
+            aria-expanded={showLadder}
+            className="mt-4 text-[10px] font-mono uppercase tracking-widest text-ink-faint hover:text-signal-self transition"
+          >
+            {showLadder ? 'Hide all levels' : 'All levels'}
+          </button>
+
+          {showLadder && (
+            <div className="mt-3 pt-3 border-t border-white/[0.04] space-y-1">
+              {LEVELS.map((lvl) => {
+                const isCurrent = lvl.title === currentLevel;
+                const reqMet = currentPoints >= lvl.min;
+                const rangeStr = lvl.max !== null
+                  ? `${lvl.min.toLocaleString()} — ${lvl.max.toLocaleString()} BP`
+                  : `${lvl.min.toLocaleString()}+ BP`;
+                return (
+                  <div
+                    key={lvl.title}
+                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded text-[11px] font-mono ${
+                      isCurrent
+                        ? 'bg-signal-self/10 text-signal-self ring-1 ring-signal-self/30'
+                        : reqMet ? 'text-ink-muted' : 'text-ink-faint'
+                    }`}
+                  >
+                    <span className="truncate">{lvl.title}</span>
+                    <span className={`shrink-0 ${isCurrent ? 'text-signal-self' : 'text-ink-faint'}`}>{rangeStr}</span>
                   </div>
-                  <span className={isCurrent ? 'text-signal-self' : 'text-ink-faint'}>
-                    {rangeStr}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          <div className="mt-4 pt-3 border-t border-bat-line text-xs text-ink-faint font-mono">
-            Current: <span className="text-signal-self font-bold">{currentPoints.toLocaleString()} BP</span> — {currentLevel}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        <div className="space-y-6">
-          {/* Change Password */}
-          <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5">
-            <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
-              Change Password
-            </h2>
-            <form onSubmit={handlePasswordChange} className="space-y-3">
-              <div className="text-xs">
-                <label className="block text-ink-muted mb-1.5 font-mono uppercase tracking-[0.14em] text-[10px]">Current Password</label>
-                <input
-                  type="password"
-                  value={currentPassword}
-                  onChange={e => setCurrentPassword(e.target.value)}
-                  required
-                  className="w-full rounded-chip bg-bat-raised px-3 py-2 text-ink font-mono ring-1 ring-bat-line transition-all duration-200 ease-soft focus:outline-none focus:ring-2 focus:ring-signal-self/50"
-                />
-              </div>
-              <div className="text-xs">
-                <label className="block text-ink-muted mb-1.5 font-mono uppercase tracking-[0.14em] text-[10px]">New Password</label>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={e => setNewPassword(e.target.value)}
-                  required
-                  minLength={8}
-                  className="w-full rounded-chip bg-bat-raised px-3 py-2 text-ink font-mono ring-1 ring-bat-line transition-all duration-200 ease-soft focus:outline-none focus:ring-2 focus:ring-signal-self/50"
-                />
-              </div>
-              <div className="text-xs">
-                <label className="block text-ink-muted mb-1.5 font-mono uppercase tracking-[0.14em] text-[10px]">Confirm New Password</label>
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  onChange={e => setConfirmPassword(e.target.value)}
-                  required
-                  className="w-full rounded-chip bg-bat-raised px-3 py-2 text-ink font-mono ring-1 ring-bat-line transition-all duration-200 ease-soft focus:outline-none focus:ring-2 focus:ring-signal-self/50"
-                />
-              </div>
-              {pwMsg && <div className="text-xs text-signal-good">{pwMsg}</div>}
-              {pwError && <div className="text-xs text-signal-late">{pwError}</div>}
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-chip bg-signal-self text-bat-bg font-bold text-[11px] font-mono uppercase tracking-widest shadow-tile hover:brightness-110 transition-all duration-200 ease-soft active:scale-[0.97]"
-              >
-                UPDATE PASSWORD
-              </button>
-            </form>
-          </div>
+        {/* Alfred: what he calls you and where he answers. These were four
+            cards apart, with the danger zone between them, so setting him up
+            meant scrolling past a button that wipes your points. */}
+        <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5">
+          <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
+            Alfred
+          </h2>
 
-          {/* Alfred form of address */}
-          <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5">
-            <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
-              What Alfred Calls You
-            </h2>
+          <h3 className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted mb-2">
+            What he calls you
+          </h3>
             <p className="text-xs text-ink-muted mb-3">
               Used in Telegram and the in-app chat. Leave empty to be addressed by your username ({account?.username}).
             </p>
@@ -561,37 +560,63 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
             </form>
             {addressMsg && <div className="text-xs text-signal-good mt-2">{addressMsg}</div>}
             {addressError && <div className="text-xs text-signal-late mt-2">{addressError}</div>}
-          </div>
 
-          {/* Timezone */}
-          <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5">
-            <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
-              Timezone
-            </h2>
-            <p className="text-xs text-ink-muted mb-3">
-              Days for habits, daily stats, and Alfred's clock and daily limit start at midnight in this zone.
-            </p>
-            <select
-              value={accountTz}
-              disabled={tzBusy}
-              onChange={e => saveTimezone(e.target.value)}
-              className="w-full rounded-chip bg-bat-raised px-2.5 py-2 text-xs text-ink font-mono ring-1 ring-bat-line transition-all duration-200 ease-soft focus:outline-none focus:ring-2 focus:ring-signal-self/50 disabled:opacity-50"
-            >
-              {timezoneOptions(accountTz).map(tz => <option key={tz} value={tz}>{tz}</option>)}
-            </select>
-            {deviceTz && deviceTz !== accountTz && (
-              <button
-                type="button"
-                onClick={() => saveTimezone(deviceTz)}
-                disabled={tzBusy}
-                className="mt-3 text-[10px] font-mono tracking-widest text-ink-muted hover:text-signal-self border border-bat-line hover:border-signal-self/50 rounded px-2 py-1 transition disabled:opacity-50"
-              >
-                USE THIS DEVICE'S ZONE ({deviceTz})
-              </button>
-            )}
-            {tzError && <div className="text-xs text-signal-late mt-2">{tzError}</div>}
+          <div className="mt-5 pt-4 border-t border-white/[0.04]">
+            <h3 className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted mb-2">
+              Telegram
+            </h3>
+            {tgError && (
+                          <div className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30 px-3 py-2 text-[11px] text-signal-late mb-3">{tgError}</div>
+                        )}
+                        {tgLinked === null ? (
+                          <p className="text-xs text-ink-faint font-mono">Checking link status...</p>
+                        ) : tgLinked ? (
+                          <div className="space-y-3">
+                            <p className="text-xs text-signal-good font-mono">Linked ✓ — Alfred will respond to this Telegram account.</p>
+                            <button
+                              onClick={handleUnlink}
+                              disabled={tgBusy}
+                              className="px-4 py-2 rounded-chip bg-bat-raised ring-1 ring-bat-line text-ink-muted font-bold text-[11px] font-mono uppercase tracking-widest hover:text-signal-late hover:ring-signal-late/40 transition-all duration-200 ease-soft active:scale-[0.97] disabled:opacity-40"
+                            >
+                              UNLINK
+                            </button>
+                          </div>
+                        ) : tgCode ? (
+                          <div className="space-y-3">
+                            <p className="text-xs text-ink-muted">
+                              Open Telegram, message the bot, and send this code. Expires in{' '}
+                              <span className="text-signal-self font-mono font-bold">{fmtExpiry(tgSecondsLeft)}</span>.
+                            </p>
+                            <div className="text-3xl font-mono font-bold tracking-[0.3em] text-signal-self text-center py-2 bg-bat-raised rounded-tile border border-bat-line">
+                              {tgCode}
+                            </div>
+                            <button
+                              onClick={handleGenerateCode}
+                              disabled={tgBusy}
+                              className="px-4 py-2 rounded-chip bg-bat-raised ring-1 ring-bat-line text-ink-muted font-bold text-[11px] font-mono uppercase tracking-widest hover:text-ink hover:ring-bat-line-strong transition-all duration-200 ease-soft active:scale-[0.97] disabled:opacity-40"
+                            >
+                              REGENERATE CODE
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            <p className="text-xs text-ink-muted">
+                              Connect your Telegram account to chat with Alfred. Generate a code, then send it to the bot.
+                            </p>
+                            <button
+                              onClick={handleGenerateCode}
+                              disabled={tgBusy}
+                              className="px-4 py-2 rounded-chip bg-signal-self text-bat-bg font-bold text-[11px] font-mono uppercase tracking-widest shadow-tile hover:brightness-110 transition-all duration-200 ease-soft active:scale-[0.97] disabled:opacity-40"
+                            >
+                              {tgBusy ? 'GENERATING...' : 'GENERATE LINK CODE'}
+                            </button>
+                          </div>
+                        )}
           </div>
+        </div>
+        </div>
 
+        <div className="space-y-6">
           {/* Money */}
           <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5"
                data-testid="finance-setting">
@@ -661,181 +686,211 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
             )}
           </div>
 
-          {/* Reset Points */}
-          <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-signal-late/25 shadow-tile p-5">
-            <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-signal-late border-b border-signal-late/20 pb-2.5 mb-4">
-              Danger Zone
+          {/* Timezone */}
+          <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5">
+            <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
+              Timezone
             </h2>
-            <p className="text-xs text-ink-muted mb-4">
-              Reset all Bat Points to 0. Your level will revert to The Recruit. This action is irreversible.
+            <p className="text-xs text-ink-muted mb-3">
+              Days for habits, daily stats, and Alfred's clock and daily limit start at midnight in this zone.
             </p>
-            {pointsError && (
-              <div className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30 px-3 py-2 text-[11px] text-signal-late mb-3">{pointsError}</div>
+            <select
+              value={accountTz}
+              disabled={tzBusy}
+              onChange={e => saveTimezone(e.target.value)}
+              className="w-full rounded-chip bg-bat-raised px-2.5 py-2 text-xs text-ink font-mono ring-1 ring-bat-line transition-all duration-200 ease-soft focus:outline-none focus:ring-2 focus:ring-signal-self/50 disabled:opacity-50"
+            >
+              {timezoneOptions(accountTz).map(tz => <option key={tz} value={tz}>{tz}</option>)}
+            </select>
+            {deviceTz && deviceTz !== accountTz && (
+              <button
+                type="button"
+                onClick={() => saveTimezone(deviceTz)}
+                disabled={tzBusy}
+                className="mt-3 text-[10px] font-mono tracking-widest text-ink-muted hover:text-signal-self border border-bat-line hover:border-signal-self/50 rounded px-2 py-1 transition disabled:opacity-50"
+              >
+                USE THIS DEVICE'S ZONE ({deviceTz})
+              </button>
             )}
+            {tzError && <div className="text-xs text-signal-late mt-2">{tzError}</div>}
+          </div>
 
+          {/* Change Password */}
+          <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5">
+            <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
+              Change Password
+            </h2>
+            <form onSubmit={handlePasswordChange} className="space-y-3">
+              <div className="text-xs">
+                <label className="block text-ink-muted mb-1.5 font-mono uppercase tracking-[0.14em] text-[10px]">Current Password</label>
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={e => setCurrentPassword(e.target.value)}
+                  required
+                  className="w-full rounded-chip bg-bat-raised px-3 py-2 text-ink font-mono ring-1 ring-bat-line transition-all duration-200 ease-soft focus:outline-none focus:ring-2 focus:ring-signal-self/50"
+                />
+              </div>
+              <div className="text-xs">
+                <label className="block text-ink-muted mb-1.5 font-mono uppercase tracking-[0.14em] text-[10px]">New Password</label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                  required
+                  minLength={8}
+                  className="w-full rounded-chip bg-bat-raised px-3 py-2 text-ink font-mono ring-1 ring-bat-line transition-all duration-200 ease-soft focus:outline-none focus:ring-2 focus:ring-signal-self/50"
+                />
+              </div>
+              <div className="text-xs">
+                <label className="block text-ink-muted mb-1.5 font-mono uppercase tracking-[0.14em] text-[10px]">Confirm New Password</label>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                  required
+                  className="w-full rounded-chip bg-bat-raised px-3 py-2 text-ink font-mono ring-1 ring-bat-line transition-all duration-200 ease-soft focus:outline-none focus:ring-2 focus:ring-signal-self/50"
+                />
+              </div>
+              {pwMsg && <div className="text-xs text-signal-good">{pwMsg}</div>}
+              {pwError && <div className="text-xs text-signal-late">{pwError}</div>}
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-chip bg-signal-self text-bat-bg font-bold text-[11px] font-mono uppercase tracking-widest shadow-tile hover:brightness-110 transition-all duration-200 ease-soft active:scale-[0.97]"
+              >
+                UPDATE PASSWORD
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      {/* Ledger Log */}
+      <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5">
+        <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
+          Ledger Log
+        </h2>
+        <p className="text-xs text-ink-muted mb-4">
+          Immutable history of account modifications, completions, and point awards.
+        </p>
+        <button
+          onClick={toggleLogs}
+          className="px-5 py-2 bg-bat-raised border border-bat-line text-ink-muted font-bold rounded text-xs font-mono tracking-widest hover:border-signal-self/50 transition"
+        >
+          {showLogs ? 'HIDE LEDGER' : 'VIEW LEDGER'}
+        </button>
+        {showLogs && (
+          <div className="mt-4 max-h-80 overflow-y-auto divide-y divide-white/[0.04] font-mono text-xs border border-bat-line rounded">
+            {ledgerLoading ? (
+              <div className="p-4 text-center text-ink-faint">Loading ledger...</div>
+            ) : ledger.length === 0 ? (
+              <div className="p-4 text-center text-ink-faint">No ledger entries yet.</div>
+            ) : ledger.map((log) => {
+              let summary = log.details;
+              try {
+                const d = JSON.parse(log.details);
+                summary = d.message || d.reason || log.details;
+              } catch {}
+              return (
+                <div key={log.id} className="px-3 py-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-1.5 py-0.5 bg-bat-raised ring-1 ring-bat-line text-ink-muted rounded-chip text-[10px] shrink-0">
+                      {log.event_type}
+                    </span>
+                    <span className="text-ink-muted truncate">{summary}</span>
+                  </div>
+                  <span className="text-ink-faint text-[10px] shrink-0">
+                    {new Date(log.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Reset Points */}
+      <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-signal-late/25 shadow-tile p-5">
+        <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-signal-late border-b border-signal-late/20 pb-2.5 mb-4">
+          Danger Zone
+        </h2>
+        <h3 className="text-[10px] font-mono uppercase tracking-[0.14em] text-signal-late mb-2">
+          Bat Points
+        </h3>
+        <p className="text-xs text-ink-muted mb-4">
+          Reset all Bat Points to 0. Your level will revert to The Recruit. This action is irreversible.
+        </p>
+        {pointsError && (
+          <div className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30 px-3 py-2 text-[11px] text-signal-late mb-3">{pointsError}</div>
+        )}
+
+        <button
+          onClick={handleResetPoints}
+          disabled={resetting}
+          className="px-4 py-2 rounded-chip bg-transparent ring-1 ring-signal-late/40 text-signal-late font-bold text-[11px] font-mono uppercase tracking-widest hover:bg-signal-late/10 hover:ring-signal-late/70 transition-all duration-200 ease-soft active:scale-[0.97] disabled:opacity-40"
+        >
+          {resetting ? 'RESETTING...' : 'RESET BAT POINTS'}
+        </button>
+
+        <div className="mt-6 pt-4 border-t border-signal-late/20">
+          <h3 className="text-[10px] font-mono uppercase tracking-[0.14em] text-signal-late mb-2">
+            Alfred
+          </h3>
+          <p className="text-xs text-ink-muted mb-3">
+            Start fresh with Alfred by permanently deleting your conversations.
+          </p>
+          <label className="flex items-center gap-2 text-xs text-ink-muted mb-4 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={eraseMemory}
+              onChange={e => setEraseMemory(e.target.checked)}
+              className="accent-signal-late"
+            />
+            Also erase everything Alfred remembers about me (its memory notes)
+          </label>
+          {confirmingAlfredReset ? (
+            <div role="alertdialog" aria-label="Confirm Alfred reset" className="rounded-tile border border-signal-late/40 bg-signal-late/10 p-4 space-y-3">
+              <div className="text-xs font-bold text-signal-late">This cannot be undone.</div>
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-widest text-signal-late mb-1">Will be deleted</div>
+                <ul className="text-xs text-ink-muted space-y-0.5 list-disc pl-4">
+                  {alfredResetDeletes.map(item => <li key={item}>{item}</li>)}
+                </ul>
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-widest text-signal-good mb-1">Will be kept</div>
+                <ul className="text-xs text-ink-muted space-y-0.5 list-disc pl-4">
+                  {alfredResetKeeps.map(item => <li key={item}>{item}</li>)}
+                </ul>
+              </div>
+              <div className="text-[11px] text-ink-faint">
+                The Telegram chat window itself isn't cleared — use "Clear history" in Telegram for that.
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  onClick={handleResetAlfred}
+                  className="px-4 py-2 bg-signal-late text-bat-bg font-bold rounded text-xs font-mono tracking-widest hover:brightness-110 transition"
+                >
+                  DELETE PERMANENTLY
+                </button>
+                <button
+                  onClick={() => setConfirmingAlfredReset(false)}
+                  className="px-4 py-2 rounded-chip bg-bat-raised ring-1 ring-bat-line text-ink-muted text-[11px] font-mono uppercase tracking-widest hover:text-ink hover:ring-bat-line-strong transition-all duration-200 ease-soft active:scale-[0.97]"
+                >
+                  CANCEL
+                </button>
+              </div>
+            </div>
+          ) : (
             <button
-              onClick={handleResetPoints}
-              disabled={resetting}
+              onClick={() => { setAlfredResetMsg(null); setConfirmingAlfredReset(true); }}
+              disabled={alfredResetting}
               className="px-4 py-2 rounded-chip bg-transparent ring-1 ring-signal-late/40 text-signal-late font-bold text-[11px] font-mono uppercase tracking-widest hover:bg-signal-late/10 hover:ring-signal-late/70 transition-all duration-200 ease-soft active:scale-[0.97] disabled:opacity-40"
             >
-              {resetting ? 'RESETTING...' : 'RESET BAT POINTS'}
+              {alfredResetting ? 'RESETTING...' : 'RESET ALFRED'}
             </button>
-
-            <div className="mt-6 pt-4 border-t border-signal-late/20">
-              <p className="text-xs text-ink-muted mb-3">
-                Start fresh with Alfred by permanently deleting your conversations.
-              </p>
-              <label className="flex items-center gap-2 text-xs text-ink-muted mb-4 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={eraseMemory}
-                  onChange={e => setEraseMemory(e.target.checked)}
-                  className="accent-signal-late"
-                />
-                Also erase everything Alfred remembers about me (its memory notes)
-              </label>
-              {confirmingAlfredReset ? (
-                <div role="alertdialog" aria-label="Confirm Alfred reset" className="rounded-tile border border-signal-late/40 bg-signal-late/10 p-4 space-y-3">
-                  <div className="text-xs font-bold text-signal-late">This cannot be undone.</div>
-                  <div>
-                    <div className="text-[10px] font-mono uppercase tracking-widest text-signal-late mb-1">Will be deleted</div>
-                    <ul className="text-xs text-ink-muted space-y-0.5 list-disc pl-4">
-                      {alfredResetDeletes.map(item => <li key={item}>{item}</li>)}
-                    </ul>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-mono uppercase tracking-widest text-signal-good mb-1">Will be kept</div>
-                    <ul className="text-xs text-ink-muted space-y-0.5 list-disc pl-4">
-                      {alfredResetKeeps.map(item => <li key={item}>{item}</li>)}
-                    </ul>
-                  </div>
-                  <div className="text-[11px] text-ink-faint">
-                    The Telegram chat window itself isn't cleared — use "Clear history" in Telegram for that.
-                  </div>
-                  <div className="flex gap-2 pt-1">
-                    <button
-                      onClick={handleResetAlfred}
-                      className="px-4 py-2 bg-signal-late text-bat-bg font-bold rounded text-xs font-mono tracking-widest hover:brightness-110 transition"
-                    >
-                      DELETE PERMANENTLY
-                    </button>
-                    <button
-                      onClick={() => setConfirmingAlfredReset(false)}
-                      className="px-4 py-2 rounded-chip bg-bat-raised ring-1 ring-bat-line text-ink-muted text-[11px] font-mono uppercase tracking-widest hover:text-ink hover:ring-bat-line-strong transition-all duration-200 ease-soft active:scale-[0.97]"
-                    >
-                      CANCEL
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  onClick={() => { setAlfredResetMsg(null); setConfirmingAlfredReset(true); }}
-                  disabled={alfredResetting}
-                  className="px-4 py-2 rounded-chip bg-transparent ring-1 ring-signal-late/40 text-signal-late font-bold text-[11px] font-mono uppercase tracking-widest hover:bg-signal-late/10 hover:ring-signal-late/70 transition-all duration-200 ease-soft active:scale-[0.97] disabled:opacity-40"
-                >
-                  {alfredResetting ? 'RESETTING...' : 'RESET ALFRED'}
-                </button>
-              )}
-              {alfredResetMsg && <div className="text-xs text-ink-muted mt-2">{alfredResetMsg}</div>}
-            </div>
-          </div>
-
-          {/* Link Telegram */}
-          <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5">
-            <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
-              Link Telegram
-            </h2>
-{tgError && (
-              <div className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30 px-3 py-2 text-[11px] text-signal-late mb-3">{tgError}</div>
-            )}
-            {tgLinked === null ? (
-              <p className="text-xs text-ink-faint font-mono">Checking link status...</p>
-            ) : tgLinked ? (
-              <div className="space-y-3">
-                <p className="text-xs text-signal-good font-mono">Linked ✓ — Alfred will respond to this Telegram account.</p>
-                <button
-                  onClick={handleUnlink}
-                  disabled={tgBusy}
-                  className="px-4 py-2 rounded-chip bg-bat-raised ring-1 ring-bat-line text-ink-muted font-bold text-[11px] font-mono uppercase tracking-widest hover:text-signal-late hover:ring-signal-late/40 transition-all duration-200 ease-soft active:scale-[0.97] disabled:opacity-40"
-                >
-                  UNLINK
-                </button>
-              </div>
-            ) : tgCode ? (
-              <div className="space-y-3">
-                <p className="text-xs text-ink-muted">
-                  Open Telegram, message the bot, and send this code. Expires in{' '}
-                  <span className="text-signal-self font-mono font-bold">{fmtExpiry(tgSecondsLeft)}</span>.
-                </p>
-                <div className="text-3xl font-mono font-bold tracking-[0.3em] text-signal-self text-center py-2 bg-bat-raised rounded-tile border border-bat-line">
-                  {tgCode}
-                </div>
-                <button
-                  onClick={handleGenerateCode}
-                  disabled={tgBusy}
-                  className="px-4 py-2 rounded-chip bg-bat-raised ring-1 ring-bat-line text-ink-muted font-bold text-[11px] font-mono uppercase tracking-widest hover:text-ink hover:ring-bat-line-strong transition-all duration-200 ease-soft active:scale-[0.97] disabled:opacity-40"
-                >
-                  REGENERATE CODE
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <p className="text-xs text-ink-muted">
-                  Connect your Telegram account to chat with Alfred. Generate a code, then send it to the bot.
-                </p>
-                <button
-                  onClick={handleGenerateCode}
-                  disabled={tgBusy}
-                  className="px-4 py-2 rounded-chip bg-signal-self text-bat-bg font-bold text-[11px] font-mono uppercase tracking-widest shadow-tile hover:brightness-110 transition-all duration-200 ease-soft active:scale-[0.97] disabled:opacity-40"
-                >
-                  {tgBusy ? 'GENERATING...' : 'GENERATE LINK CODE'}
-                </button>
-              </div>
-            )}
-          </div>
-          {/* Ledger Log */}
-          <div className="rounded-card bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line shadow-tile p-5">
-            <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted border-b border-white/[0.04] pb-2.5 mb-4">
-              Ledger Log
-            </h2>
-            <p className="text-xs text-ink-muted mb-4">
-              Immutable history of account modifications, completions, and point awards.
-            </p>
-            <button
-              onClick={toggleLogs}
-              className="px-5 py-2 bg-bat-raised border border-bat-line text-ink-muted font-bold rounded text-xs font-mono tracking-widest hover:border-signal-self/50 transition"
-            >
-              {showLogs ? 'HIDE LEDGER' : 'VIEW LEDGER'}
-            </button>
-            {showLogs && (
-              <div className="mt-4 max-h-80 overflow-y-auto divide-y divide-white/[0.04] font-mono text-xs border border-bat-line rounded">
-                {ledgerLoading ? (
-                  <div className="p-4 text-center text-ink-faint">Loading ledger...</div>
-                ) : ledger.length === 0 ? (
-                  <div className="p-4 text-center text-ink-faint">No ledger entries yet.</div>
-                ) : ledger.map((log) => {
-                  let summary = log.details;
-                  try {
-                    const d = JSON.parse(log.details);
-                    summary = d.message || d.reason || log.details;
-                  } catch {}
-                  return (
-                    <div key={log.id} className="px-3 py-2.5 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="px-1.5 py-0.5 bg-bat-raised ring-1 ring-bat-line text-ink-muted rounded-chip text-[10px] shrink-0">
-                          {log.event_type}
-                        </span>
-                        <span className="text-ink-muted truncate">{summary}</span>
-                      </div>
-                      <span className="text-ink-faint text-[10px] shrink-0">
-                        {new Date(log.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          )}
+          {alfredResetMsg && <div className="text-xs text-ink-muted mt-2">{alfredResetMsg}</div>}
         </div>
       </div>
 
