@@ -225,3 +225,20 @@ describe('dialogs', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe('cards that carry a picture', () => {
+  it('are wider than tall on a phone, so a list is a list', () => {
+    // A 4:3 cover on a 375px screen made one library card fill the whole
+    // viewport: a shelf you have to scroll to see two things on is not a
+    // shelf. jsdom applies no Tailwind, so this reads the source — the only
+    // way to notice a ratio that silently went back to square.
+    const [, src] = FILES.find(([name]) => name.endsWith('LibraryPanel.jsx'));
+    // "Wider than tall" is too weak a bar: 4:3 passes it and is exactly the
+    // ratio that made one card fill a phone. The phone value has to be
+    // properly letterboxed, and the wider screens' no worse than 16:9.
+    const found = [...src.matchAll(/(sm:)?aspect-\[(\d+)\/(\d+)\]/g)]
+      .map(([, wide, w, h]) => ({ wide: Boolean(wide), r: Number(w) / Number(h) }));
+    expect(found.length).toBeGreaterThan(0);
+    for (const { wide, r } of found) expect(r).toBeGreaterThanOrEqual(wide ? 16 / 9 : 2);
+  });
+});

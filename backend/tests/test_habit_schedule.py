@@ -150,10 +150,17 @@ class TestCountingTheChances:
     def test_a_daily_habit_had_one_chance_a_day(self):
         assert hs.opportunities_in(_h("daily"), MON, SUN) == 7
 
-    def test_a_window_with_no_due_days_still_reports_one(self):
-        """Never zero: it is a denominator."""
+    def test_a_window_with_no_due_days_counts_none(self):
+        """Zero chances is the honest count, and the truth here.
+
+        This used to floor at 1 because the figure is a denominator. The
+        floor now lives at the division instead (`_met_and_window`), where
+        it can only affect what is displayed — a habit past its end date
+        genuinely has no chances, and flooring here made it read worse for
+        every day it stayed finished.
+        """
         h = _h("weekly", weekdays="6")        # Sundays only
-        assert hs.opportunities_in(h, MON, THU) == 1
+        assert hs.opportunities_in(h, MON, THU) == 0
 
     def test_a_backwards_window_is_empty(self):
         assert hs.due_days_between(_h("daily"), SUN, MON) == []

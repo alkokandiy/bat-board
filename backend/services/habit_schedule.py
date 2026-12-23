@@ -87,6 +87,31 @@ def _start_date(habit) -> Optional[date]:
     return created.date() if created else None
 
 
+def ends_on(habit) -> Optional[date]:
+    """The last day this habit asks for anything, if it has one.
+
+    An end date is a real thing to want — "every day until the exam". It was
+    stored and shown and read by NOTHING, so a habit went on demanding its
+    day forever while the label above it still said "until" a date in the
+    past. A promise the app makes and then does not keep.
+    """
+    target = getattr(habit, "target_date", None)
+    if target is None:
+        return None
+    return target.date() if hasattr(target, "date") else target
+
+
+def is_over_on(habit, day: date) -> bool:
+    """Has this habit finished by this day?
+
+    Finished, not failed, and not deleted: the end date arriving is the habit
+    doing exactly what it was told. Nothing is taken back — the points are
+    earned, and `best_streak` is never reset by anything.
+    """
+    end = ends_on(habit)
+    return end is not None and day > end
+
+
 def is_explicitly_scheduled(habit) -> bool:
     """Has anyone actually chosen when this happens?
 
@@ -112,6 +137,13 @@ def is_due_on(habit, day: date) -> bool:
     what "daily" means and because it is what every habit in the database
     currently is, and a migration must not quietly change what they do.
     """
+    # Past its last day it asks for nothing, so every day after is `not_due`
+    # rather than a miss. Checked first: the schedule below cannot answer
+    # this, and answering it there would make a finished habit read as a
+    # failing one on every screen that counts due days.
+    if is_over_on(habit, day):
+        return False
+
     frequency = getattr(habit, "frequency", "daily") or "daily"
 
     if frequency == "weekly":
@@ -157,7 +189,10 @@ def opportunities_in(habit, start: date, end: date) -> int:
     a Monday-and-Thursday habit for the five days a week it was never meant
     to happen — "2 of your last 14" when it was really two of two.
     """
-    return max(1, len(due_days_between(habit, start, end)))
+    # No floor. A habit past its end date genuinely had NO chances, and a
+    # floor of 1 would make it read worse for every day it stayed finished.
+    # The one caller that divides by this guards the zero itself.
+    return len(due_days_between(habit, start, end))
 
 
 def next_due_after(habit, day: date, limit_days: int = 400) -> Optional[date]:

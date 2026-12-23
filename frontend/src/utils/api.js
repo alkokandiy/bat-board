@@ -470,6 +470,10 @@ export const api = {
   updateMaterial: (id, data) =>
     request(`/library/materials/${id}`, { method: 'PATCH', body: data }),
   deleteMaterial: (id) => request(`/library/materials/${id}`, { method: 'DELETE' }),
+  // One call, not two: a habit created and linked separately leaves a stray
+  // habit behind whenever the link is refused.
+  createMaterialHabit: (id, data) =>
+    request(`/library/materials/${id}/habit`, { method: 'POST', body: data }),
   linkMaterialHabit: (id, habitId) =>
     request(`/library/materials/${id}/habit`,
       { method: 'PUT', body: { habit_id: habitId } }),

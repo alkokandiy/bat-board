@@ -11,6 +11,7 @@ vi.mock('../../utils/api', () => ({
     createMaterial: vi.fn(),
     updateMaterial: vi.fn(),
     deleteMaterial: vi.fn(),
+    createMaterialHabit: vi.fn(),
     linkMaterialHabit: vi.fn(),
     unlinkMaterialHabit: vi.fn(),
     uploadMaterialCover: vi.fn(),
@@ -189,5 +190,101 @@ describe('the one rule', () => {
     expect(within(dialog).queryByLabelText(/done|progress|read so far|current/i)).toBeNull();
     const values = Array.from(dialog.querySelectorAll('input')).map((i) => i.value);
     expect(values).not.toContain('218');
+  });
+});
+
+describe('making a habit from the library', () => {
+  it('offers to make one, not only to link one', async () => {
+    // The dead end this replaces: "add a goal in pages to one first", on
+    // the screen where you cannot do that.
+    api.getMaterials.mockResolvedValue([
+      material({ id: 7, title: 'Nightfall', unit: 'pages', habit: null }),
+    ]);
+    render(<LibraryPanel habits={[]} onRefreshHabits={() => {}} />);
+    expect(await screen.findByTestId('material-make-habit-7')).toBeInTheDocument();
+  });
+
+  it('sends one call carrying no unit of its own', async () => {
+    api.getMaterials.mockResolvedValue([
+      material({ id: 7, title: 'Nightfall', unit: 'pages', habit: null }),
+    ]);
+    api.createMaterialHabit.mockResolvedValue({});
+    render(<LibraryPanel habits={[]} onRefreshHabits={() => {}} />);
+
+    fireEvent.click(await screen.findByTestId('material-make-habit-7'));
+    fireEvent.change(screen.getByLabelText('How many pages each time'),
+                     { target: { value: '10' } });
+    fireEvent.click(screen.getByTestId('material-make-save-7'));
+
+    await waitFor(() => expect(api.createMaterialHabit).toHaveBeenCalled());
+    const [id, body] = api.createMaterialHabit.mock.calls[0];
+    expect(id).toBe(7);
+    expect(body.goal).toBe(10);
+    // The unit is the material's. Sending one is how the two disagree.
+    expect(body).not.toHaveProperty('unit');
+    expect(api.linkMaterialHabit).not.toHaveBeenCalled();
+  });
+
+  it('will not make one without a name and an amount', async () => {
+    api.getMaterials.mockResolvedValue([
+      material({ id: 7, title: 'Nightfall', unit: 'pages', habit: null }),
+    ]);
+    render(<LibraryPanel habits={[]} onRefreshHabits={() => {}} />);
+    fireEvent.click(await screen.findByTestId('material-make-habit-7'));
+    // Name is pre-filled; the amount is not, and 0 pages a day is not a goal.
+    expect(screen.getByTestId('material-make-save-7')).toBeDisabled();
+  });
+
+  it('shows the server sentence when it refuses', async () => {
+    api.getMaterials.mockResolvedValue([
+      material({ id: 7, title: 'Nightfall', unit: 'pages', habit: null }),
+    ]);
+    api.createMaterialHabit.mockRejectedValue(
+      new Error("'Nightfall' is finished. Nothing left to work through."));
+    render(<LibraryPanel habits={[]} onRefreshHabits={() => {}} />);
+
+    fireEvent.click(await screen.findByTestId('material-make-habit-7'));
+    fireEvent.change(screen.getByLabelText('How many pages each time'),
+                     { target: { value: '10' } });
+    fireEvent.click(screen.getByTestId('material-make-save-7'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('is finished');
+  });
+
+  it('does not offer linking when nothing counts the same unit', async () => {
+    api.getMaterials.mockResolvedValue([
+      material({ id: 7, title: 'Nightfall', unit: 'pages', habit: null }),
+    ]);
+    render(<LibraryPanel habits={[{ id: 1, name: 'Run', goal: 5, unit: 'km' }]}
+                         onRefreshHabits={() => {}} />);
+    await screen.findByTestId('material-make-habit-7');
+    expect(screen.queryByTestId('material-link-7')).not.toBeInTheDocument();
+  });
+});
+
+describe('the suggested habit name', () => {
+  const nameFor = async (unit, title) => {
+    api.getMaterials.mockResolvedValue([
+      material({ id: 7, title, unit, habit: null }),
+    ]);
+    const view = render(<LibraryPanel habits={[]} onRefreshHabits={() => {}} />);
+    fireEvent.click(await screen.findByTestId('material-make-habit-7'));
+    const value = screen.getByLabelText('Habit name').value;
+    view.unmount();
+    return value;
+  };
+
+  it('matches what you actually do with the thing', async () => {
+    // "Read Malware analysis" is what naming the verb after the commonest
+    // case produces, and it is wrong on a course.
+    expect(await nameFor('pages', 'Nightfall')).toBe('Read Nightfall');
+    expect(await nameFor('videos', 'Malware analysis')).toBe('Watch Malware analysis');
+    expect(await nameFor('labs', 'Offensive Security')).toBe('Do Offensive Security');
+    expect(await nameFor('challenges', '100 CTFs')).toBe('Solve 100 CTFs');
+  });
+
+  it('guesses no verb for a unit it does not know', async () => {
+    // The title alone is never wrong; an invented verb can be.
+    expect(await nameFor('kata', 'Aikido')).toBe('Aikido');
   });
 });

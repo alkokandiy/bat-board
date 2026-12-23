@@ -300,6 +300,10 @@ def attach_adherence(db: Session, current_user: models.BatAccount,
         # Computed here so the API and the screen never re-derive the
         # schedule and disagree with the service about it.
         habit.due_today = habit_schedule.is_due_on(habit, today)
+        # Finished, as distinct from merely not due today. Without this the
+        # screen reads a habit that has run its course as one that will be
+        # back tomorrow, and it never is.
+        habit.is_over = habit_schedule.is_over_on(habit, today)
         habit.schedule_label = habit_schedule.describe(habit)
         habit.times_target = target_of(habit)
         habit.done_this_period = counts.get(
@@ -342,10 +346,21 @@ def _window_for(habit, today, days: int) -> int:
     this falls back to the old period arithmetic, so nothing that exists
     today changes meaning.
     """
+    start = today - timedelta(days=days - 1)
+
+    # A habit stops having chances when it ends. Without this the fallback
+    # below counted raw periods and never heard about the end date, so a
+    # habit finished a month ago still read "0 of your last 14" — worse for
+    # every day it stayed finished, which is the opposite of what finishing
+    # something should look like.
+    end = habit_schedule.ends_on(habit)
+    if end is not None and end < start:
+        return 0
+    last = min(today, end) if end is not None else today
+
     if habit_schedule.is_explicitly_scheduled(habit):
-        start = today - timedelta(days=days - 1)
-        return habit_schedule.opportunities_in(habit, start, today)
-    return max(1, _periods_in(habit.frequency, days))
+        return habit_schedule.opportunities_in(habit, start, last)
+    return max(1, _periods_in(habit.frequency, (last - start).days + 1))
 
 
 def _periods_in(frequency: str, days: int) -> int:

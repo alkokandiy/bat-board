@@ -238,6 +238,58 @@ def delete_material(db: Session, user: models.BatAccount, material_id) -> str:
 
 # --- the link ------------------------------------------------------------
 
+def create_habit_for(db: Session, user: models.BatAccount, material_id,
+                     name: str, goal, *, frequency: str = "daily",
+                     step=None, entry_mode: str = "auto",
+                     cue: str = None, minimum_viable: str = None,
+                     weekdays=None, day_of_month=None, interval_days=None,
+                     times_per_period=None) -> models.BatMaterial:
+    """Make a habit for this material and point it at it, in one go.
+
+    Doing this in two calls from the screen would leave a stray habit behind
+    whenever the link failed — and the link is the fiddly half, because the
+    unit has to match. Here the unit is not asked for at all: it is the
+    material's, so the one refusal a person cannot act on cannot happen.
+
+    The habit is an ordinary habit. It shows up under Habits with everything
+    else, is kept and rested and edited there, and pays the same flat
+    HABIT_REWARD. Being born in the library is not a kind of habit.
+    """
+    material = get_material(db, user, material_id)
+    if material is None:
+        raise LibraryError("No such thing in the library")
+
+    # Checked before the habit exists, so a refusal leaves nothing behind.
+    if progress(db, user, material)["finished"]:
+        raise LibraryError(
+            f"'{material.title}' is finished. Nothing left to work through.")
+    if material.habit is not None:
+        raise LibraryError(
+            f"'{material.title}' already has '{material.habit.name}'. "
+            "Unlink that one first.")
+
+    # Imported here, not at the top: habit_service imports this module to
+    # settle a dying habit's progress, so the two can only meet inside a
+    # function. The cycle is real and deliberate — the habit owns what it
+    # logged, the library owns what that adds up to.
+    from services import habit_service
+
+    try:
+        habit = habit_service.create_habit(
+            db, user, name=name, frequency=frequency, cue=cue,
+            minimum_viable=minimum_viable, weekdays=weekdays,
+            day_of_month=day_of_month, interval_days=interval_days,
+            times_per_period=times_per_period,
+            # The unit is the material's, never the caller's. Asking for it
+            # twice is asking the two to disagree.
+            goal=goal, step=step, unit=material.unit, entry_mode=entry_mode)
+    except ValueError as exc:
+        raise LibraryError(str(exc))
+
+    db.flush()
+    return link_habit(db, user, material.id, habit.id)
+
+
 def link_habit(db: Session, user: models.BatAccount, material_id,
                habit_id) -> models.BatMaterial:
     """Point a habit at a material, so its amounts move it.

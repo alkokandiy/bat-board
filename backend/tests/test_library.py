@@ -433,3 +433,123 @@ class TestLengthsAndEdges:
         assert history.status_code == 200, history.text
         still_there = client.get("/api/habits", headers=h).json()
         assert any(x["id"] == hb["id"] for x in still_there)
+
+
+def _make_habit(client, h, material_id, **body):
+    body.setdefault("name", "Read book")
+    body.setdefault("goal", 10)
+    return client.post(f"/api/library/materials/{material_id}/habit",
+                       headers=h, json=body)
+
+
+class TestAHabitMadeFromTheLibrary:
+    """The habit is born linked, and is an ordinary habit in every other way.
+
+    Done as two calls from the screen, a failed link left a stray habit
+    behind — and the link is the fiddly half, because the unit must match.
+    """
+
+    def test_it_comes_back_already_linked(self, client, auth_headers):
+        h = auth_headers("lib_born_1")
+        m = _material(client, h, unit="pages")
+        r = _make_habit(client, h, m["id"], name="Read book", goal=10)
+        assert r.status_code == 201, r.text
+        assert r.json()["habit"]["name"] == "Read book"
+
+    def test_it_takes_the_materials_unit(self, client, auth_headers):
+        # A unit mismatch is the one refusal a person cannot act on from
+        # this screen, so the unit is never theirs to get wrong.
+        h = auth_headers("lib_born_2")
+        m = _material(client, h, unit="chapters")
+        _make_habit(client, h, m["id"])
+        made = next(x for x in client.get("/api/habits", headers=h).json()
+                    if x["name"] == "Read book")
+        assert made["unit"] == "chapters"
+
+    def test_it_appears_under_habits_like_any_other(self, client, auth_headers):
+        h = auth_headers("lib_born_3")
+        m = _material(client, h)
+        _make_habit(client, h, m["id"], name="Read book")
+        assert "Read book" in [x["name"] for x in
+                               client.get("/api/habits", headers=h).json()]
+
+    def test_logging_it_moves_the_material(self, client, auth_headers):
+        h = auth_headers("lib_born_4")
+        m = _material(client, h, total=320, opening=40)
+        habit_id = _make_habit(client, h, m["id"], goal=10).json()["habit"]["id"]
+        _log(client, h, habit_id, 25)
+        assert _get(client, h, m["id"])["done"] == 65
+
+    def test_a_refusal_leaves_no_stray_habit_behind(self, client, auth_headers):
+        # The whole reason this is one call and not two.
+        h = auth_headers("lib_born_5")
+        m = _material(client, h, total=10, opening=10)
+        before = len(client.get("/api/habits", headers=h).json())
+        r = _make_habit(client, h, m["id"], name="Too late")
+        assert r.status_code == 400
+        assert "finished" in r.json()["detail"].lower()
+        after = client.get("/api/habits", headers=h).json()
+        assert len(after) == before
+        assert "Too late" not in [x["name"] for x in after]
+
+    def test_a_material_that_already_has_one_refuses(self, client, auth_headers):
+        h = auth_headers("lib_born_6")
+        m = _material(client, h)
+        _make_habit(client, h, m["id"], name="First")
+        r = _make_habit(client, h, m["id"], name="Second")
+        assert r.status_code == 400
+        assert "First" in r.json()["detail"]
+        assert "Second" not in [x["name"] for x in
+                                client.get("/api/habits", headers=h).json()]
+
+    def test_it_pays_the_same_flat_reward_as_any_habit(self, client, auth_headers):
+        from services import habit_service
+        h = auth_headers("lib_born_7")
+        m = _material(client, h, total=320)
+        habit_id = _make_habit(client, h, m["id"], goal=10).json()["habit"]["id"]
+        before = client.get("/api/auth/me", headers=h).json()["points"]
+        _log(client, h, habit_id, 10)
+        after = client.get("/api/auth/me", headers=h).json()["points"]
+        # Born in the library is not a kind of habit, and the library is
+        # never a fourth writer of points.
+        assert after - before == habit_service.HABIT_REWARD
+
+    def test_a_schedule_survives_the_trip(self, client, auth_headers):
+        h = auth_headers("lib_born_8")
+        m = _material(client, h)
+        _make_habit(client, h, m["id"], frequency="weekly", weekdays="0,3")
+        made = next(x for x in client.get("/api/habits", headers=h).json()
+                    if x["name"] == "Read book")
+        assert made["frequency"] == "weekly"
+        assert sorted(int(d) for d in made["weekdays"].split(",")) == [0, 3]
+
+    def test_it_is_yours(self, client, auth_headers):
+        mine = auth_headers("lib_born_9")
+        theirs = auth_headers("lib_born_10")
+        m = _material(client, mine)
+        assert _make_habit(client, theirs, m["id"]).status_code == 404
+
+
+class TestAHabitForSomebodyElsesMaterial:
+    def test_it_leaves_no_stray_habit_behind(self, client, auth_headers):
+        # The ownership check sits before the habit is created. If it ever
+        # moves below, a refusal would still leave a habit nobody asked for.
+        mine = auth_headers("lib_stray_1")
+        theirs = auth_headers("lib_stray_2")
+        m = _material(client, mine)
+        before = len(client.get("/api/habits", headers=theirs).json())
+        r = _make_habit(client, theirs, m["id"], name="Not mine")
+        assert r.status_code == 404
+        after = client.get("/api/habits", headers=theirs).json()
+        assert len(after) == before
+        assert "Not mine" not in [x["name"] for x in after]
+
+    def test_it_tells_them_nothing_about_the_material(self, client, auth_headers):
+        mine = auth_headers("lib_stray_3")
+        theirs = auth_headers("lib_stray_4")
+        m = _material(client, mine, title="Nightfall", total=10, opening=10)
+        r = _make_habit(client, theirs, m["id"])
+        # Not "that one is finished", which would confirm it exists and say
+        # how it is going.
+        assert r.status_code == 404
+        assert "finished" not in r.json()["detail"].lower()

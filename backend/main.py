@@ -368,6 +368,9 @@ class BatHabitSchema(BatHabitBase):
     # Computed, not stored: the screen should not have to re-derive the
     # schedule to know whether to show this today.
     due_today: bool = True
+    # Past its end date. The habit did what it was told: nothing is taken
+    # back, no points are lost, and `best_streak` is untouched.
+    is_over: bool = False
     schedule_label: str = "every day"
     # How far through this period they are, and whether they have called it
     # a rest day. Computed, so the screen never re-derives the schedule.
