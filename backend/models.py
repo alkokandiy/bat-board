@@ -82,6 +82,7 @@ class BatAccount(Base):
     lists = relationship("BatList", back_populates="owner", cascade="all, delete-orphan")
     sections = relationship("BatSection", back_populates="owner", cascade="all, delete-orphan")
     habits = relationship("BatHabit", back_populates="owner", cascade="all, delete-orphan")
+    materials = relationship("BatMaterial", back_populates="owner", cascade="all, delete-orphan")
     logs = relationship("BatLog", back_populates="owner", cascade="all, delete-orphan")
     focus_sessions = relationship("BatFocus", back_populates="owner", cascade="all, delete-orphan")
     calendar_events = relationship("CalendarEvent", back_populates="owner", cascade="all, delete-orphan")
@@ -239,6 +240,14 @@ class BatHabit(Base):
     # auto (a tap adds step) | manual (type it) | all (a tap logs the goal).
     # NULL reads as "auto". A presentation choice over identical storage.
     entry_mode = Column(String, nullable=True)
+    # The thing this habit is working through, if any. One habit to one
+    # material and no more: two habits feeding one book would each be told
+    # the whole progress, and neither could say what it had contributed.
+    material_id = Column(Integer, ForeignKey("bat_materials.id"),
+                         nullable=True, unique=True, index=True)
+    # The local day the link was made. Shown, never summed — the arithmetic
+    # is per-amount attribution, not a date cursor.
+    material_linked_on = Column(String, nullable=True)
     last_completed = Column(DateTime, nullable=True)
     focus_minutes = Column(Integer, default=0, nullable=False)
     target_date = Column(DateTime, nullable=True)
@@ -246,6 +255,7 @@ class BatHabit(Base):
 
     owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"), nullable=False)
     owner = relationship("BatAccount", back_populates="habits")
+    material = relationship("BatMaterial", back_populates="habit")
     completion_logs = relationship("HabitCompletionLog", back_populates="habit", cascade="all, delete-orphan")
     skips = relationship("BatHabitSkip", back_populates="habit", cascade="all, delete-orphan")
     amounts = relationship("BatHabitAmount", back_populates="habit", cascade="all, delete-orphan")
@@ -300,6 +310,13 @@ class BatHabitAmount(Base):
     local_date = Column(String, nullable=False, index=True)
     # Thousandths of the habit's unit. See BatHabit.goal_milli.
     amount_milli = Column(Integer, nullable=False)
+    # What this amount went toward, decided when it was logged and never
+    # again. A date cursor cannot tell "before the link" from "after it"
+    # within a single day, so unlinking and relinking counted the same pages
+    # twice. The row knowing its own destination makes that impossible, and
+    # means unlinking loses nothing: the rows keep their attribution.
+    material_id = Column(Integer, ForeignKey("bat_materials.id", ondelete="SET NULL"),
+                         nullable=True, index=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
     habit = relationship("BatHabit", back_populates="amounts")
@@ -821,6 +838,54 @@ class FinanceCategory(Base):
     children = relationship("FinanceCategory", cascade="all, delete-orphan")
 
 
+class BatMaterial(Base):
+    """Something finite you are working through: a book, a course, a set of CTFs.
+
+    A habit says you did the thing today. This says how much of a particular
+    thing is left — the two answer different questions, which is why the
+    count does not live on the habit.
+
+    **Progress is derived, never stored.** It is the opening figure, plus
+    what a past habit left behind, plus every amount the linked habit has
+    logged since the link. A stored total would be a second source of truth
+    that drifts from the days it was built out of, and a reader who cannot
+    be argued with by the record is one nobody believes.
+    """
+
+    __tablename__ = "bat_materials"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    # Free text, not an enum. Books, courses and labs were the first three;
+    # a column that has to be migrated before someone can track a new kind
+    # of thing is a column that decides what they are allowed to learn.
+    kind = Column(String, nullable=False, default="book")
+    author = Column(String, nullable=True)
+    # What one of it is called: pages, videos, labs, challenges. Must match
+    # the linked habit's unit, or the two are counting different things.
+    unit = Column(String, nullable=False)
+    # THOUSANDTHS, like the habit amounts this is summed from. NULL length is
+    # a real answer — a course that keeps adding videos has no total, and
+    # inventing one would put a percentage on a guess.
+    total_milli = Column(Integer, nullable=True)
+    # What was already done when it was added. "I'm on page 40 of 300."
+    opening_milli = Column(Integer, nullable=False, default=0, server_default="0")
+    # Settled from a habit at the moment it was DELETED, and nowhere else.
+    # Deleting a habit takes its amount rows with it, so the attribution they
+    # carried has to be banked first or a year of reading would vanish with
+    # the habit. Unlinking needs no settlement: those rows stay.
+    carried_milli = Column(Integer, nullable=False, default=0, server_default="0")
+    archived = Column(Boolean, default=False, nullable=False, server_default="0")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"),
+                      nullable=False, index=True)
+    owner = relationship("BatAccount", back_populates="materials")
+    habit = relationship("BatHabit", back_populates="material", uselist=False)
+    cover = relationship("Attachment", back_populates="material",
+                         uselist=False, cascade="all, delete-orphan")
+
+
 class Attachment(Base):
     """A file kept beside a record. Receipts, to begin with.
 
@@ -848,6 +913,11 @@ class Attachment(Base):
 
     transaction_id = Column(Integer, ForeignKey("finance_transactions.id", ondelete="CASCADE"),
                             nullable=True, index=True)
+    # A material's cover. One per material, so uploading a new one replaces
+    # the old rather than stacking pictures nobody asked to keep.
+    material_id = Column(Integer, ForeignKey("bat_materials.id", ondelete="CASCADE"),
+                         nullable=True, unique=True, index=True)
+    material = relationship("BatMaterial", back_populates="cover")
     owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"),
                       nullable=False, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

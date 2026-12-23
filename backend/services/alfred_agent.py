@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 import models
 from config import get_settings
-from services import alfred_tools, llm_provider
+from services import alfred_tools, library_service, llm_provider
 from services.alfred_tools import (
     DESTRUCTIVE_TOOL_NAMES,
     TOOL_NAMES,
@@ -781,6 +781,7 @@ def _confirmation_template(action_type: str, title: str) -> str:
         "delete_reminder": "reminder",
         "delete_transaction": "money record",
         "delete_goal": "saving goal",
+        "delete_material": "thing in the library",
     }
     # Deleting a container is not like deleting a record, and "this can't be
     # undone" is read as a verdict on the WORK inside it. It isn't: a list's
@@ -815,6 +816,8 @@ def _apply_delete(db: Session, user: models.BatAccount, action_type: str, args: 
         delete_mission(db, user, int(args.get("mission_id", -1)))
     elif action_type == "delete_habit":
         delete_habit(db, user, int(args.get("habit_id", -1)))
+    elif action_type == "delete_material":
+        library_service.delete_material(db, user, args.get("material_id"))
     elif action_type == "delete_event":
         delete_event(db, user, int(args.get("event_id", -1)))
     elif action_type == "delete_briefing":

@@ -56,8 +56,9 @@ document you had open. Its content is at the end of this file under
 | 41 | It feels like an app on the phone | done (2026-12-16) |
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
+| 44 | The library — finite things, moved by a habit | done (2026-12-22) |
 
-**32 done, 0 open, 4 parked, 9 dropped.**
+**33 done, 0 open, 4 parked, 9 dropped.**
 
 ---
 
@@ -1901,3 +1902,66 @@ exactly what makes it dangerous.
 `supports_search_grounding` is declared `True` for the Gemini model and is
 **never wired into the call**. A capability already paid for and unused.
 Out of scope for the switch itself; its own small change.
+
+
+## 44 — The library: finite things you are working through ✅ done 2026-12-22
+
+A habit answers "did I do it today". It cannot answer "how much of *this* is
+left". Those are different questions, which is why the count does not live on
+the habit and why a material is not a habit with a target.
+
+A **material** is something finite: a book in pages, a course in videos,
+training in labs, a hundred CTFs in challenges. `kind` and `unit` are free
+text on purpose — a column that must be migrated before somebody can track a
+new kind of thing is a column that decides what they are allowed to learn.
+
+**Progress is derived, never stored**, like the ledger's balances. It is the
+opening figure plus every habit amount that says it went toward this material.
+
+**The attribution is on the amount row**, written when it is logged and never
+changed. A date cursor was tried first and is wrong: it cannot tell "before
+the link" from "after it" within a single day, so unlinking and relinking
+counted the same pages twice. The row knowing its own destination makes that
+impossible — and makes unlinking lose nothing, because the rows keep pointing
+where they always did.
+
+The rules, all the owner's own and all enforced by a test that fails without
+them:
+
+- **A material moves ONLY through its habit.** There is no way to type a
+  number into a book. A second input would let the two disagree, and then
+  neither is true.
+- **Overshoot counts.** Five pages against a two-page goal is five pages, and
+  amounts keep adding after the goal is met. `percent` stops at 100 because a
+  book that is 110% read is a sentence with no meaning; `done` keeps the real
+  figure.
+- **A linked habit cannot be deleted.** Unlink first. Deleting it would take
+  its amount rows — and their attribution — with it.
+- **Deleting a habit banks what it contributed** into `carried_milli` first,
+  grouped by material, since a habit may have worked through several in turn.
+  This is the only place that figure is ever written.
+- **Deleting a material keeps the days somebody worked on it.** The habit's
+  record of having read is not the book's to take away (`ON DELETE SET NULL`).
+- **A finished material stays in the library** and takes no new habit.
+  Finishing is the end of the work, not the start of more of it.
+- **Only a quantified habit counting the same unit may link**, one to one in
+  both directions.
+- **An unknown length is a real answer.** No total means no percentage and no
+  remaining, rather than a percentage of a guess.
+- **The library writes no points.** Rule 5 holds: three services, and this is
+  not a fourth. The habit already paid for the reading; paying again for the
+  pages would pay twice for one act and quietly reward picking short books.
+
+Found while building, both by a test rather than after: the relink
+double-count above, and that the web API's habit-delete endpoint deleted the
+row inline instead of calling the service — so every rule the service enforced
+applied to Alfred and not to the app. That endpoint now goes through the
+service.
+
+Alfred reads both ends: a habit says what it is working through, a material
+says which habit moves it. `delete_material` is behind the confirmation gate
+with the title guard, like every other delete.
+
+Migration 044, additive and reversible. Cover pictures reuse the attachment
+store; a material whose cover fails to upload is still a material, because the
+record must never depend on a bucket being configured.

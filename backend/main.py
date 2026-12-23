@@ -40,6 +40,7 @@ from routers.admin import router as admin_router
 from routers.lists import router as lists_router
 from routers.finance import router as finance_router
 from routers.attachments import router as attachments_router
+from routers.library import router as library_router
 from routers.sections import router as sections_router
 from services import telegram_service
 from services import (
@@ -180,6 +181,7 @@ app.include_router(lists_router)
 app.include_router(sections_router)
 app.include_router(finance_router)
 app.include_router(attachments_router)
+app.include_router(library_router)
 
 # NOTE: calculate_bat_level / auto_log_event now live in services/common.py
 # (imported above) so services can use them without a circular import.
@@ -1174,20 +1176,16 @@ def delete_habit(
     db: Session = Depends(get_db),
     current_user: models.BatAccount = Depends(get_current_active_user),
 ):
-    habit = db.query(models.BatHabit).filter(
-        models.BatHabit.id == habit_id,
-        models.BatHabit.owner_id == current_user.id
-    ).first()
-
-    if not habit:
+    # Through the service, not inline. This endpoint used to delete the row
+    # itself, which meant every rule the service enforced — and every event it
+    # logged — applied to Alfred and not to the app. The two must not be able
+    # to disagree about what deleting a habit means.
+    try:
+        habit = habit_service.delete_habit(db, current_user, habit_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if habit is None:
         raise HTTPException(status_code=404, detail="Habit not found")
-
-    auto_log_event(db, current_user.id, "habit_deleted", {
-        "habit_id": habit.id,
-        "name": habit.name
-    })
-
-    db.delete(habit)
     db.commit()
     return None
 

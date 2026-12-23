@@ -1,0 +1,193 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import LibraryPanel from '../LibraryPanel';
+import { api } from '../../utils/api';
+
+vi.mock('../../utils/api', () => ({
+  api: {
+    getMaterials: vi.fn(),
+    getHabits: vi.fn(),
+    createMaterial: vi.fn(),
+    updateMaterial: vi.fn(),
+    deleteMaterial: vi.fn(),
+    linkMaterialHabit: vi.fn(),
+    unlinkMaterialHabit: vi.fn(),
+    uploadMaterialCover: vi.fn(),
+    fetchAttachmentBlob: vi.fn(),
+  },
+}));
+
+const material = (over = {}) => ({
+  id: 1,
+  title: 'The Long Book',
+  kind: 'book',
+  author: 'A Writer',
+  unit: 'pages',
+  total: 320,
+  opening: 0,
+  done: 218,
+  remaining: 102,
+  percent: 68,
+  finished: false,
+  archived: false,
+  habit: null,
+  cover_url: null,
+  created_at: '2026-01-01T00:00:00Z',
+  ...over,
+});
+
+const habit = (over = {}) => ({
+  id: 10,
+  name: 'Read before bed',
+  goal: 10,
+  unit: 'pages',
+  ...over,
+});
+
+async function mount(materials, habits = []) {
+  api.getMaterials.mockResolvedValue(materials);
+  api.getHabits.mockResolvedValue(habits);
+  await act(async () => {
+    render(<LibraryPanel />);
+  });
+  return screen.findByTestId('library-panel');
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.getMaterials.mockResolvedValue([]);
+  api.getHabits.mockResolvedValue([]);
+  api.fetchAttachmentBlob.mockResolvedValue('blob:cover');
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('what a card says about progress', () => {
+  it('shows neither a percentage nor a bar when the length is unknown', async () => {
+    await mount([material({ total: null, done: 218, remaining: null, percent: null })]);
+    const card = await screen.findByTestId('material-1');
+
+    expect(within(card).getByText('218 pages')).toBeInTheDocument();
+    expect(within(card).queryByText('of')).toBeNull();
+    expect(within(card).queryByRole('progressbar')).toBeNull();
+    expect(within(card).queryByText(/%/)).toBeNull();
+  });
+
+  it('shows the real done count past the total while the bar sits at 100%', async () => {
+    await mount([material({
+      done: 400, total: 320, percent: 100, remaining: 0, finished: true,
+    })]);
+    const card = await screen.findByTestId('material-1');
+
+    expect(within(card).getByText('400 of 320 pages')).toBeInTheDocument();
+    const bar = within(card).getByRole('progressbar');
+    expect(bar.getAttribute('aria-valuenow')).toBe('100');
+    expect(within(card).getByText('100%')).toBeInTheDocument();
+    expect(bar.firstChild).toHaveStyle({ width: '100%' });
+  });
+});
+
+describe('a finished material', () => {
+  it('stays in the grid, marked finished, and offers no link control', async () => {
+    await mount([material({
+      done: 320, total: 320, percent: 100, remaining: 0, finished: true,
+    })]);
+    const card = await screen.findByTestId('material-1');
+
+    expect(within(card).getByTestId('material-finished-1')).toHaveTextContent(/finished/i);
+    expect(within(card).queryByRole('button', { name: /link a habit/i })).toBeNull();
+    expect(within(card).queryByTestId('material-link-1')).toBeNull();
+  });
+});
+
+describe('linking a habit', () => {
+  it('excludes habits whose unit does not match or that have no goal', async () => {
+    api.getMaterials.mockResolvedValue([material({ done: 0, percent: 0 })]);
+    api.getHabits.mockResolvedValue([
+      habit({ id: 10, name: 'Pages habit', goal: 10, unit: 'Pages' }),
+      habit({ id: 11, name: 'Running habit', goal: 5, unit: 'km' }),
+      habit({ id: 12, name: 'Tick habit', goal: null, unit: 'pages' }),
+    ]);
+    await act(async () => {
+      render(<LibraryPanel />);
+    });
+
+    const card = await screen.findByTestId('material-1');
+    fireEvent.click(within(card).getByTestId('material-link-1'));
+    fireEvent.click(await screen.findByRole('button', {
+      name: /choose a habit for the long book/i,
+    }));
+
+    expect(await screen.findByRole('option', { name: 'Pages habit' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Running habit' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Tick habit' })).toBeNull();
+  });
+
+  it('surfaces the server sentence if linking is refused', async () => {
+    api.getMaterials.mockResolvedValue([material({ done: 0, percent: 0 })]);
+    api.getHabits.mockResolvedValue([habit()]);
+    api.linkMaterialHabit.mockRejectedValue(new Error(
+      "'Read before bed' is already working through 'Another Book'. Unlink it first.",
+    ));
+    await act(async () => {
+      render(<LibraryPanel />);
+    });
+
+    const card = await screen.findByTestId('material-1');
+    fireEvent.click(within(card).getByTestId('material-link-1'));
+    fireEvent.click(await screen.findByRole('button', {
+      name: /choose a habit for the long book/i,
+    }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Read before bed' }));
+    fireEvent.click(within(card).getByTestId('material-link-save-1'));
+
+    expect(await within(card).findByTestId('material-link-error-1')).toHaveTextContent(
+      "'Read before bed' is already working through 'Another Book'. Unlink it first.",
+    );
+  });
+});
+
+describe('deleting', () => {
+  it('confirms first and shows the server 400 sentence without retrying', async () => {
+    const refusal = "'Read before bed' is still pointed at this. Unlink it first, then delete.";
+    api.deleteMaterial.mockRejectedValue(new Error(refusal));
+    await mount([material({ habit: habit({ id: 10 }) })]);
+
+    const card = await screen.findByTestId('material-1');
+    fireEvent.click(within(card).getByTestId('material-edit-1'));
+    const dialog = await screen.findByTestId('material-dialog');
+
+    fireEvent.click(within(dialog).getByTestId('material-delete'));
+    expect(within(dialog).getByTestId('material-delete-confirm')).toBeInTheDocument();
+    expect(api.deleteMaterial).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByTestId('material-delete-yes'));
+
+    expect(await within(dialog).findByTestId('material-dialog-error')).toHaveTextContent(refusal);
+    expect(api.deleteMaterial).toHaveBeenCalledTimes(1);
+    expect(api.deleteMaterial).toHaveBeenCalledWith(1);
+  });
+});
+
+describe('the one rule', () => {
+  it('has no control anywhere that sets progress directly', async () => {
+    await mount([material({ done: 218, total: 320, percent: 68 })]);
+    const card = await screen.findByTestId('material-1');
+
+    // The card itself holds no inputs at all: the only way it moves is the
+    // linked habit.
+    expect(card.querySelectorAll('input, textarea, select')).toHaveLength(0);
+
+    fireEvent.click(within(card).getByTestId('material-edit-1'));
+    const dialog = await screen.findByTestId('material-dialog');
+
+    // The edit form asks what the material IS (title, kind, author, unit,
+    // length, opening), never how far through it is today.
+    expect(within(dialog).queryByLabelText(/done|progress|read so far|current/i)).toBeNull();
+    const values = Array.from(dialog.querySelectorAll('input')).map((i) => i.value);
+    expect(values).not.toContain('218');
+  });
+});

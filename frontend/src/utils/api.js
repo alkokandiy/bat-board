@@ -462,6 +462,35 @@ export const api = {
   mergeCategory: (id, intoId) => request(`/finance/categories/${id}/merge`,
     { method: 'POST', body: { into_id: intoId } }),
 
+  // Library. Progress is derived from the linked habit's amounts, never sent
+  // from here: there is deliberately no helper that writes a progress figure.
+  getMaterials: (includeArchived = false) =>
+    request(`/library/materials?include_archived=${includeArchived ? 'true' : 'false'}`),
+  createMaterial: (data) => request('/library/materials', { method: 'POST', body: data }),
+  updateMaterial: (id, data) =>
+    request(`/library/materials/${id}`, { method: 'PATCH', body: data }),
+  deleteMaterial: (id) => request(`/library/materials/${id}`, { method: 'DELETE' }),
+  linkMaterialHabit: (id, habitId) =>
+    request(`/library/materials/${id}/habit`,
+      { method: 'PUT', body: { habit_id: habitId } }),
+  unlinkMaterialHabit: (id) =>
+    request(`/library/materials/${id}/habit`, { method: 'DELETE' }),
+  uploadMaterialCover: async (id, file) => {
+    const body = new FormData();
+    body.append('file', file);
+    // Not `request`: it sets a JSON content type, and multipart needs the
+    // browser to choose its own boundary.
+    const { access } = getTokens();
+    const res = await fetch(`${API_BASE_URL}/library/materials/${id}/cover`, {
+      method: 'POST',
+      headers: access ? { Authorization: `Bearer ${access}` } : {},
+      body,
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail
+                                 || 'That picture would not upload.');
+    return res.json();
+  },
+
   // Admin (gated server-side by ADMIN_USERNAMES; getAdminMe returns is_admin:false
   // for everyone else, so the UI stays hidden rather than erroring)
   getAdminMe: () => request('/admin/me'),

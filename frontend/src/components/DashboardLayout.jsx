@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ListChecks,
   Flame,
+  Library,
   Timer,
   CalendarDays,
   NotebookText,
@@ -13,6 +14,7 @@ import {
 const ICON_MAP = {
   missions: ListChecks,
   habits: Flame,
+  library: Library,
   focus: Timer,
   calendar: CalendarDays,
   notes: NotebookText,
@@ -49,6 +51,9 @@ export default function DashboardLayout({ account, currentView, onViewChange = (
   const navItems = [
     { id: 'missions', label: 'Missions' },
     { id: 'habits', label: 'Habits' },
+    // Beside habits, because it is the other half of the same act: the habit
+    // is what you do today, the library is what it is getting you through.
+    { id: 'library', label: 'Library' },
     ...(financeEnabled ? [{ id: 'finance', label: 'Money' }] : []),
     { id: 'focus', label: 'Focus' },
     { id: 'calendar', label: 'Calendar' },
