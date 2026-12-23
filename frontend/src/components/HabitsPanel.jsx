@@ -556,17 +556,24 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
   // Due today AND not yet kept. Before, a weekly habit sat in "still to
   // keep" all seven days, because nothing recorded which day it was for.
   const dueToday = (h) => h.due_today !== false;
-  const pending = habits.filter((h) => dueToday(h) && !keptThisPeriod(h));
-  const kept = habits.filter(keptThisPeriod);
-  const notDueToday = habits.filter((h) => !dueToday(h) && !keptThisPeriod(h));
+  // Past its end date. Taken out of every live group first: a habit that has
+  // run its course is not "not due today", which reads as back tomorrow.
+  const over = (h) => h.is_over === true;
+  const finished = habits.filter(over);
+  const live = habits.filter((h) => !over(h));
+  const pending = live.filter((h) => dueToday(h) && !keptThisPeriod(h));
+  const kept = live.filter(keptThisPeriod);
+  const notDueToday = live.filter((h) => !dueToday(h) && !keptThisPeriod(h));
   const bestStreak = habits.reduce((max, h) => Math.max(max, h.best_streak || h.streak || 0), 0);
-  const withoutCue = habits.filter((h) => !(h.cue || '').trim()).length;
-  const withoutFloor = habits.filter((h) => !(h.minimum_viable || '').trim()).length;
+  // Live only, like `tracked`. Nagging about a missing trigger on a habit
+  // that has already run its course is advice about nothing.
+  const withoutCue = live.filter((h) => !(h.cue || '').trim()).length;
+  const withoutFloor = live.filter((h) => !(h.minimum_viable || '').trim()).length;
 
   const habitStats = habits.length === 0
     ? [{ label: 'none yet', value: '' }]
     : [
-        { label: 'tracked', value: habits.length },
+        { label: 'tracked', value: live.length },
         ...(pending.length
           ? [{ label: 'still to keep', value: pending.length, tone: 'warn' }]
           : [{ label: 'all kept', value: '', tone: 'good' }]),
@@ -841,6 +848,29 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
               </summary>
               <div className="space-y-2 mt-2">
                 {notDueToday.map((habit) => (
+                  <HabitRow key={habit.id} habit={habit} kept
+                    onCheckIn={handleCheckIn} onLogAmount={setLogging} onDelete={handleDelete}
+                    onSetTargetDate={handleSetTargetDate} onRest={handleRest} onFocusOn={onFocusOn}
+                    onOpenDetail={openDetail} />
+                ))}
+              </div>
+            </details>
+          )}
+
+          {/* Finished, not failed and not deleted: the end date arriving is
+              the habit doing what it was told. Nothing is taken back — the
+              points are earned and `best_streak` is never reset. */}
+          {finished.length > 0 && (
+            <details data-testid="habits-finished">
+              <summary className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint hover:text-ink-muted cursor-pointer px-1 py-2 transition-colors duration-200">
+                Finished ({finished.length})
+              </summary>
+              <p className="px-1 pb-2 text-[10px] leading-relaxed text-ink-faint">
+                These reached the end date you set. They ask for nothing now,
+                and everything they earned is kept.
+              </p>
+              <div className="space-y-2 mt-1 opacity-60">
+                {finished.map((habit) => (
                   <HabitRow key={habit.id} habit={habit} kept
                     onCheckIn={handleCheckIn} onLogAmount={setLogging} onDelete={handleDelete}
                     onSetTargetDate={handleSetTargetDate} onRest={handleRest} onFocusOn={onFocusOn}

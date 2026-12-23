@@ -705,3 +705,55 @@ describe('asking for a goal when making one', () => {
     expect('unit' in sent).toBe(false);
   });
 });
+
+describe('a habit that has reached its end date', () => {
+  it('is grouped as finished, not as still to keep', () => {
+    // An end date that is only displayed is a promise the app does not keep:
+    // the habit went on demanding its day forever while the label above it
+    // still said "until" a date in the past.
+    render(<HabitsPanel habits={[habit({ id: 9, name: 'Until the exam',
+                                         is_over: true, due_today: false })]}
+                        onRefreshHabits={() => {}} />);
+    expect(screen.getByTestId('habits-finished')).toHaveTextContent('Finished (1)');
+    // The "Still to keep" panel heading always renders; what matters is that
+    // nothing is waiting in it, which the stats line reports.
+    expect(screen.getByText('all kept')).toBeInTheDocument();
+  });
+
+  it('is not counted among the habits being tracked', () => {
+    render(<HabitsPanel habits={[
+      habit({ id: 9, name: 'Over', is_over: true, due_today: false }),
+      habit({ id: 10, name: 'Live' }),
+    ]} onRefreshHabits={() => {}} />);
+    // One live habit, not two: a finished one is no longer being kept.
+    const stat = screen.getByText('tracked').parentElement.textContent;
+    expect(stat).toMatch(/1 tracked/);
+    expect(stat).not.toMatch(/2 tracked/);
+    // The same reasoning as `tracked`: a finished habit is not missing a
+    // trigger or a bad-day version, it is done.
+    expect(stat).not.toMatch(/2 without a trigger/);
+    expect(stat).not.toMatch(/2 with no bad-day version/);
+  });
+
+  it('appears once, not in a live group as well', () => {
+    // Taken out of the live groups, not merely added to a new one: it was
+    // landing in "not due today" too, which reads as back tomorrow.
+    render(<HabitsPanel habits={[habit({ id: 9, name: 'Until the exam',
+                                        is_over: true, due_today: false })]}
+                        onRefreshHabits={() => {}} />);
+    expect(screen.getAllByText('Until the exam')).toHaveLength(1);
+    expect(screen.queryByText(/Not due today/i)).not.toBeInTheDocument();
+  });
+
+  it('says plainly that nothing was taken away', () => {
+    render(<HabitsPanel habits={[habit({ id: 9, is_over: true, due_today: false })]}
+                        onRefreshHabits={() => {}} />);
+    expect(screen.getByTestId('habits-finished'))
+      .toHaveTextContent(/everything they earned is kept/i);
+  });
+
+  it('leaves a habit with no end date alone', () => {
+    render(<HabitsPanel habits={[habit({ id: 9 })]} onRefreshHabits={() => {}} />);
+    expect(screen.queryByTestId('habits-finished')).not.toBeInTheDocument();
+  });
+});

@@ -84,7 +84,7 @@ function MaterialCover({ material }) {
   return (
     // Wider than tall on a phone, where 4:3 made one card fill the whole
     // screen and turned a shelf into a slideshow.
-    <div className="relative aspect-[16/7] sm:aspect-[4/3] overflow-hidden
+    <div className="relative aspect-[16/7] sm:aspect-[16/9] overflow-hidden
                     bg-bat-surface border-b border-white/[0.04]"
          data-testid={`material-cover-${material.id}`}>
       {coverUrl ? (
@@ -169,9 +169,34 @@ function HabitRow({ material, onChanged }) {
   );
 }
 
-function LinkHabitControl({ material, habits, onChanged }) {
-  const [open, setOpen] = useState(false);
+// What you DO with the thing, by what it is counted in. "Read Malware
+// analysis" is what naming the verb after the commonest case produces, and
+// it is wrong on a course. An unrecognised unit gets no verb at all rather
+// than a guessed one: the title alone is never wrong.
+const VERBS = {
+  pages: 'Read', page: 'Read', chapters: 'Read', chapter: 'Read',
+  videos: 'Watch', video: 'Watch', lessons: 'Watch', lesson: 'Watch',
+  episodes: 'Watch', episode: 'Watch',
+  labs: 'Do', lab: 'Do', exercises: 'Do', exercise: 'Do',
+  challenges: 'Solve', challenge: 'Solve', problems: 'Solve',
+  problem: 'Solve', puzzles: 'Solve', puzzle: 'Solve',
+};
+
+function suggestedName(material) {
+  const verb = VERBS[unitKey(material.unit)];
+  return (verb ? `${verb} ${material.title}` : material.title).slice(0, 120);
+}
+
+function HabitControl({ material, habits, onChanged }) {
+  // 'make' first, because it is what somebody standing in front of a new
+  // book actually wants. Linking an existing habit is the rarer case, and
+  // offering only that left a dead end: "add a goal in pages to one first",
+  // on the screen where you cannot.
+  const [mode, setMode] = useState(null);
   const [picked, setPicked] = useState(null);
+  const [name, setName] = useState('');
+  const [goal, setGoal] = useState('');
+  const [frequency, setFrequency] = useState('daily');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -182,14 +207,14 @@ function LinkHabitControl({ material, habits, onChanged }) {
     (habit) => isQuantified(habit) && unitKey(habit.unit) === unitKey(material.unit),
   );
 
-  const link = async () => {
-    if (!picked) return;
+  const close = () => { setMode(null); setPicked(null); setError(null); };
+
+  const run = async (fn) => {
     setBusy(true);
     setError(null);
     try {
-      await api.linkMaterialHabit(material.id, picked);
-      setOpen(false);
-      setPicked(null);
+      await fn();
+      close();
       await onChanged();
     } catch (err) {
       // Even an option that slipped past the filter gets the server's own
@@ -200,14 +225,73 @@ function LinkHabitControl({ material, habits, onChanged }) {
     }
   };
 
+  const link = () => picked && run(() => api.linkMaterialHabit(material.id, picked));
+
+  const make = () => run(() => api.createMaterialHabit(material.id, {
+    name: name.trim(),
+    goal: Number(goal),
+    frequency,
+    // No unit: it is the material's. Sending one from here is how the two
+    // come to disagree about what they are counting.
+  }));
+
+  const canMake = name.trim() && Number(goal) > 0;
+
   return (
     <div className="mt-3 space-y-2">
-      {!open ? (
-        <Button size="sm" tone="ghost" onClick={() => setOpen(true)}
-                data-testid={`material-link-${material.id}`}>
-          <Link size={12} /> Link a habit
-        </Button>
-      ) : (
+      {mode === null && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" tone="self"
+                  onClick={() => { setMode('make'); setName(suggestedName(material)); }}
+                  data-testid={`material-make-habit-${material.id}`}>
+            <Plus size={12} /> Make a habit
+          </Button>
+          {eligible.length > 0 && (
+            <Button size="sm" tone="ghost" onClick={() => setMode('link')}
+                    data-testid={`material-link-${material.id}`}>
+              <Link size={12} /> Link an existing one
+            </Button>
+          )}
+        </div>
+      )}
+
+      {mode === 'make' && (
+        <div className="space-y-2" data-testid={`material-make-form-${material.id}`}>
+          <Field label="What is it">
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)}
+                   className={fieldClass} aria-label="Habit name" />
+          </Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label={`How many ${material.unit}`}>
+              <input type="number" min="0" step="any" value={goal}
+                     onChange={(e) => setGoal(e.target.value)}
+                     placeholder="10" className={fieldClass}
+                     aria-label={`How many ${material.unit} each time`} />
+            </Field>
+            <Field label="How often">
+              <select value={frequency} onChange={(e) => setFrequency(e.target.value)}
+                      className={fieldClass} aria-label="How often">
+                <option value="daily">Every day</option>
+                <option value="weekly">Every week</option>
+                <option value="monthly">Every month</option>
+              </select>
+            </Field>
+          </div>
+          <p className="text-[10px] leading-relaxed text-ink-faint">
+            It counts {material.unit}, like this does, and appears under Habits
+            with everything else.
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" tone="self" onClick={make} disabled={busy || !canMake}
+                    data-testid={`material-make-save-${material.id}`}>
+              {busy ? 'Making...' : 'Make it'}
+            </Button>
+            <Button size="sm" tone="ghost" disabled={busy} onClick={close}>Cancel</Button>
+          </div>
+        </div>
+      )}
+
+      {mode === 'link' && (
         <>
           <Picker
             label={`Choose a habit for ${material.title}`}
@@ -219,22 +303,13 @@ function LinkHabitControl({ material, habits, onChanged }) {
               label: h.name,
             })) }]}
           />
-          {eligible.length === 0 && (
-            <p className="text-[10px] leading-relaxed text-ink-faint">
-              A habit has to be quantified and count {material.unit} before it can
-              move this. Add a goal in {material.unit} to one first.
-            </p>
-          )}
           <div className="flex gap-2">
             <Button size="sm" tone="self" onClick={link}
                     disabled={busy || !picked}
                     data-testid={`material-link-save-${material.id}`}>
               {busy ? 'Linking...' : 'Link'}
             </Button>
-            <Button size="sm" tone="ghost" disabled={busy}
-                    onClick={() => { setOpen(false); setPicked(null); setError(null); }}>
-              Cancel
-            </Button>
+            <Button size="sm" tone="ghost" disabled={busy} onClick={close}>Cancel</Button>
           </div>
         </>
       )}
@@ -309,7 +384,7 @@ function MaterialCard({ material, habits, onEdit, onChanged }) {
         {material.habit ? (
           <HabitRow material={material} onChanged={onChanged} />
         ) : !material.finished ? (
-          <LinkHabitControl material={material} habits={habits} onChanged={onChanged} />
+          <HabitControl material={material} habits={habits} onChanged={onChanged} />
         ) : null}
       </div>
     </article>
@@ -577,7 +652,7 @@ export default function LibraryPanel() {
       )}
 
       {materials && materials.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {materials.map((material) => (
             <MaterialCard
               key={material.id}

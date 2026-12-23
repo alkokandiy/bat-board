@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 import models
 from dependencies import get_current_active_user, get_db, limiter
 from schemas.library import (LinkHabit, MaterialCreate, MaterialHabit,
-                             MaterialResponse, MaterialUpdate)
+                             MaterialResponse, MaterialUpdate,
+                             NewHabitForMaterial)
 from services import (attachment_service, habit_quantity, library_service,
                       object_store)
 
@@ -137,6 +138,38 @@ def link_habit(
     try:
         material = library_service.link_habit(
             db, current_user, material_id, payload.habit_id)
+    except library_service.LibraryError as exc:
+        raise HTTPException(
+            status_code=404 if "No such" in str(exc) else 400, detail=str(exc))
+    db.commit()
+    db.refresh(material)
+    return _response(db, current_user, material)
+
+
+@router.post("/materials/{material_id}/habit", response_model=MaterialResponse,
+             status_code=status.HTTP_201_CREATED)
+@limiter.limit("60/minute")
+def create_habit_for_material(
+    request: Request,
+    material_id: int,
+    payload: NewHabitForMaterial,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    """Make a habit for this material and link it, in one transaction.
+
+    One call on purpose: done as two from the screen, a failed link would
+    leave a stray habit behind that the person never asked for.
+    """
+    try:
+        material = library_service.create_habit_for(
+            db, current_user, material_id,
+            name=payload.name, goal=payload.goal, frequency=payload.frequency,
+            step=payload.step, entry_mode=payload.entry_mode, cue=payload.cue,
+            minimum_viable=payload.minimum_viable, weekdays=payload.weekdays,
+            day_of_month=payload.day_of_month,
+            interval_days=payload.interval_days,
+            times_per_period=payload.times_per_period)
     except library_service.LibraryError as exc:
         raise HTTPException(
             status_code=404 if "No such" in str(exc) else 400, detail=str(exc))
