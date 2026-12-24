@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Flag, Moon, Pencil, Sunrise, Timer, Trash2 } from 'lucide-react';
+import { Check, Flag, Moon, Pencil, SlidersHorizontal, Sunrise, Timer, Trash2 } from 'lucide-react';
 import { api } from '../utils/api';
 import { PageHeader, Panel, Button, EmptyState, Field, IconButton, Segmented, fieldClass } from './ui';
 import HabitDetailPanel from './HabitDetailPanel';
@@ -47,6 +47,88 @@ function dateKey(value) {
  * check-in is worth the same whatever kind of week it has been — so this is
  * the only thing on the row that does.
  */
+/**
+ * Changing a habit you already keep.
+ *
+ * The same fields in the same order as making one, because they are the
+ * same questions — a second form here is how the library came to make
+ * habits the habits screen could not. Keyed on the habit in the caller, so
+ * opening a different one starts from ITS values rather than the last.
+ */
+function EditDialog({ habit, onClose, onSaved }) {
+  // A habit working through a book counts what the book counts. The server
+  // refuses to change it; showing it fixed is the UI doing its half of the
+  // same rule, rather than offering a choice that will be rejected.
+  const form = useHabitForm({ habit, lockedUnit: habit.working_through ? habit.unit : null });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.updateHabit(habit.id, form.editPayload());
+      await onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Could not save that.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4
+         bg-black/70 backdrop-blur-md" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={`Edit "${habit.name}"`}
+           data-testid="habit-edit-dialog"
+           className="w-full max-w-md max-h-[88dvh] overflow-y-auto pb-safe
+             rounded-t-2xl sm:rounded-card
+             bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line-strong
+             shadow-lift animate-rise-in"
+           onClick={(e) => e.stopPropagation()}>
+        <div className="p-4 space-y-3.5 text-xs">
+          <div className="mx-auto mb-1 h-1 w-10 rounded-full bg-bat-line sm:hidden" />
+          <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted">
+            This ritual
+          </h3>
+
+          {error && (
+            <div role="alert" data-testid="habit-edit-error"
+                 className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30
+                   px-3 py-2 text-[11px] text-signal-late">{error}</div>
+          )}
+
+          <HabitFields form={form} idPrefix="habit-edit" />
+
+          {habit.working_through && (
+            <p className="text-[10px] leading-relaxed text-ink-faint">
+              Working through {habit.working_through}, so it counts {habit.unit}.
+              Unlink it in the library to count something else.
+            </p>
+          )}
+
+          {/* What a change does NOT do. Said once, here, because the
+              alternative is somebody raising a goal and wondering whether
+              they have just lost three weeks. */}
+          <p className="text-[10px] leading-relaxed text-ink-faint">
+            Days already recorded keep what they earned. A new goal counts
+            from now on.
+          </p>
+
+          <div className="flex gap-2">
+            <Button size="sm" tone="self" onClick={save} disabled={busy || !form.valid}
+                    data-testid="habit-edit-save">
+              {busy ? 'Saving...' : 'Save'}
+            </Button>
+            <Button size="sm" tone="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AmountDialog({ habit, onClose, onSubmit }) {
   // Pre-filled with what is already logged, in `set` mode: the commonest
   // reason to open this box is that the number in it is wrong, and
@@ -149,7 +231,7 @@ function AmountDialog({ habit, onClose, onSubmit }) {
   );
 }
 
-function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, onFocusOn, onOpenDetail, onLogAmount }) {
+function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, onFocusOn, onOpenDetail, onLogAmount, onEdit }) {
   const want = target(habit);
   const quantified = habit.goal > 0;
   const resting = habit.resting_today === true;
@@ -313,6 +395,14 @@ function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, o
                 onClick={() => onFocusOn(habit.id)}
               />
             )}
+            {/* Not a Pencil: the one beside the check-in button already
+                means "write a number into today". This changes the habit
+                itself. */}
+            <IconButton
+              label={`Edit "${habit.name}"`}
+              icon={SlidersHorizontal}
+              onClick={() => onEdit?.(habit)}
+            />
             <IconButton
               label={resting ? `Back on "${habit.name}"` : `Take a rest day on "${habit.name}"`}
               icon={resting ? Sunrise : Moon}
@@ -369,6 +459,8 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
   const openDetail = (id, name) => setDetail({ id, name });
   // Which habit is having an amount typed into it, if any.
   const [logging, setLogging] = useState(null);
+  // Which habit is being changed, if any.
+  const [editing, setEditing] = useState(null);
 
   useEffect(() => {
     if (!flash) return;
@@ -542,7 +634,7 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
                   key={habit.id}
                   habit={habit}
                   kept={false}
-                  onCheckIn={handleCheckIn} onLogAmount={setLogging}
+                  onCheckIn={handleCheckIn} onLogAmount={setLogging} onEdit={setEditing}
                   onDelete={handleDelete}
                   onSetTargetDate={handleSetTargetDate}
                   onRest={handleRest} onFocusOn={onFocusOn}
@@ -560,7 +652,7 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
               <div className="space-y-2 mt-2">
                 {notDueToday.map((habit) => (
                   <HabitRow key={habit.id} habit={habit} kept
-                    onCheckIn={handleCheckIn} onLogAmount={setLogging} onDelete={handleDelete}
+                    onCheckIn={handleCheckIn} onLogAmount={setLogging} onEdit={setEditing} onDelete={handleDelete}
                     onSetTargetDate={handleSetTargetDate} onRest={handleRest} onFocusOn={onFocusOn}
                     onOpenDetail={openDetail} />
                 ))}
@@ -583,7 +675,7 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
               <div className="space-y-2 mt-1 opacity-60">
                 {finished.map((habit) => (
                   <HabitRow key={habit.id} habit={habit} kept
-                    onCheckIn={handleCheckIn} onLogAmount={setLogging} onDelete={handleDelete}
+                    onCheckIn={handleCheckIn} onLogAmount={setLogging} onEdit={setEditing} onDelete={handleDelete}
                     onSetTargetDate={handleSetTargetDate} onRest={handleRest} onFocusOn={onFocusOn}
                     onOpenDetail={openDetail} />
                 ))}
@@ -604,7 +696,7 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
                     key={habit.id}
                     habit={habit}
                     kept
-                    onCheckIn={handleCheckIn} onLogAmount={setLogging}
+                    onCheckIn={handleCheckIn} onLogAmount={setLogging} onEdit={setEditing}
                     onDelete={handleDelete}
                     onSetTargetDate={handleSetTargetDate}
                     onRest={handleRest} onFocusOn={onFocusOn}
@@ -616,6 +708,20 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
           )}
         </div>
       </div>
+
+      {editing && (
+        <EditDialog
+          // Keyed on the habit, so opening a different one starts from ITS
+          // values rather than reusing the first one's state.
+          key={editing.id}
+          habit={habits.find((h) => h.id === editing.id) || editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            await onRefreshHabits();
+            setFlash(`Saved "${editing.name}"`);
+          }}
+        />
+      )}
 
       {logging && (
 

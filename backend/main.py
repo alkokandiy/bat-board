@@ -384,6 +384,9 @@ class BatHabitSchema(BatHabitBase):
     # How far into the goal this occasion is, and null on a plain habit —
     # "nothing logged" and "nothing to log" are different sentences.
     amount_this_period: Optional[float] = None
+    # The material this habit moves, by name, or null. Its unit is then the
+    # material's and cannot be edited here.
+    working_through: Optional[str] = None
     last_completed: Optional[datetime] = None
     focus_minutes: int = 0
     target_date: Optional[datetime] = None

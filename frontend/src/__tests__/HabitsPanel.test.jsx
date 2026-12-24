@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import HabitsPanel from '../components/HabitsPanel';
 import { api } from '../utils/api';
 
@@ -764,5 +764,151 @@ describe('a habit that has reached its end date', () => {
   it('leaves a habit with no end date alone', () => {
     render(<HabitsPanel habits={[habit({ id: 9 })]} onRefreshHabits={() => {}} />);
     expect(screen.queryByTestId('habits-finished')).not.toBeInTheDocument();
+  });
+});
+
+// Every choice made when a habit was created could only be unmade by
+// deleting it — and a habit linked to a book cannot be deleted without
+// unlinking first, so the run went with it. The server could always change
+// any of this; the website only ever sent the end date.
+describe('changing a habit you already keep', () => {
+  // The "New ritual" form on the same page asks the same questions, so
+  // every query below is scoped to the dialog rather than the document.
+  const open = (over = {}) => {
+    const r = renderPanel([habit(over)]);
+    fireEvent.click(screen.getByRole('button', { name: /edit "fifty press-ups"/i }));
+    return { ...r, dialog: screen.getByTestId('habit-edit-dialog') };
+  };
+
+  it('opens on the values the habit already has', () => {
+    const { dialog } = open({ cue: 'After I wake', minimum_viable: 'Ten',
+      frequency: 'interval', interval_days: 3, description: 'Shoulders' });
+    expect(within(dialog).getByLabelText('Habit name')).toHaveValue('Fifty press-ups');
+    expect(within(dialog).getByLabelText(/trigger/i)).toHaveValue('After I wake');
+    expect(within(dialog).getByLabelText(/on a bad day/i)).toHaveValue('Ten');
+    expect(within(dialog).getByLabelText(/how often/i)).toHaveValue('interval');
+    expect(within(dialog).getByLabelText(/every how many days/i)).toHaveValue(3);
+    expect(within(dialog).getByLabelText(/notes/i)).toHaveValue('Shoulders');
+  });
+
+  it('opens a counting habit on its own counting choices', () => {
+    const { dialog } = open({ goal: 19, unit: 'pages', step: 1, entry_mode: 'manual' });
+    expect(screen.getByTestId('habit-edit-goal')).toHaveValue(19);
+    expect(screen.getByTestId('habit-edit-unit')).toHaveValue('pages');
+    expect(within(dialog).getByRole('button', { name: 'Type it' }))
+      .toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('saves the change and refreshes', async () => {
+    const { onRefreshHabits } = open({ goal: 19, unit: 'pages', step: 19 });
+    fireEvent.change(screen.getByTestId('habit-edit-step'), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('habit-edit-save'));
+
+    await waitFor(() => expect(api.updateHabit).toHaveBeenCalled());
+    const [id, body] = api.updateHabit.mock.calls[0];
+    expect(id).toBe(1);
+    expect(body.step).toBe(1);
+    expect(body.goal).toBe(19);
+    await waitFor(() => expect(onRefreshHabits).toHaveBeenCalled());
+  });
+
+  // Every Optional on the server means "leave this alone", so a field the
+  // person emptied has to travel as the value that clears it. Sending null
+  // would quietly do nothing and the trigger would still be there.
+  it('sends the empty string for a trigger that was cleared', async () => {
+    const { dialog } = open({ cue: 'After I wake' });
+    fireEvent.change(within(dialog).getByLabelText(/trigger/i), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('habit-edit-save'));
+
+    await waitFor(() => expect(api.updateHabit).toHaveBeenCalled());
+    expect(api.updateHabit.mock.calls[0][1].cue).toBe('');
+  });
+
+  it('sends zero to turn a counting habit back into a tick', async () => {
+    open({ goal: 19, unit: 'pages', step: 1 });
+    fireEvent.click(screen.getByTestId('habit-edit-counts'));
+    fireEvent.click(screen.getByTestId('habit-edit-save'));
+
+    await waitFor(() => expect(api.updateHabit).toHaveBeenCalled());
+    expect(api.updateHabit.mock.calls[0][1].goal).toBe(0);
+  });
+
+  // Switching away from "N times a week" must clear the number, or the
+  // server keeps the old one and refuses both answers at once.
+  it('clears the number of times when days are chosen instead', async () => {
+    const { dialog } = open({ frequency: 'weekly', times_per_period: 3 });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Certain days' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mon' }));
+    fireEvent.click(screen.getByTestId('habit-edit-save'));
+
+    await waitFor(() => expect(api.updateHabit).toHaveBeenCalled());
+    const body = api.updateHabit.mock.calls[0][1];
+    expect(body.weekdays).toBe('0');
+    expect(body.times_per_period).toBe(1);
+  });
+
+  // Two different promises, and the form must open on the one that was
+  // made. A habit kept three times a week opening on "certain days" shows
+  // the wrong question, with no days ticked under it.
+  it('opens a weekly habit on the promise it actually made', () => {
+    const times = open({ frequency: 'weekly', times_per_period: 3 }).dialog;
+    expect(within(times).getByRole('button', { name: 'N times a week' }))
+      .toHaveAttribute('aria-pressed', 'true');
+    expect(within(times).getByLabelText(/how many times a week/i)).toHaveValue(3);
+    cleanup();
+
+    const days = open({ frequency: 'weekly', weekdays: '0,3' }).dialog;
+    expect(within(days).getByRole('button', { name: 'Certain days' }))
+      .toHaveAttribute('aria-pressed', 'true');
+    expect(within(days).getByRole('button', { name: 'Mon' }))
+      .toHaveAttribute('aria-pressed', 'true');
+    expect(within(days).getByRole('button', { name: 'Thu' }))
+      .toHaveAttribute('aria-pressed', 'true');
+    expect(within(days).getByRole('button', { name: 'Tue' }))
+      .toHaveAttribute('aria-pressed', 'false');
+  });
+
+  // "".split(',') is [""], and Number("") is 0, so a weekly habit with no
+  // chosen days opened with Monday already ticked — and saving it would
+  // have quietly committed a day the person never picked.
+  it('opens a weekly habit with no chosen days with none ticked', () => {
+    const { dialog } = open({ frequency: 'weekly', weekdays: null });
+    for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']) {
+      expect(within(dialog).getByRole('button', { name: day }))
+        .toHaveAttribute('aria-pressed', 'false');
+    }
+  });
+
+  it('clears the days when a number of times is chosen instead', async () => {
+    const { dialog } = open({ frequency: 'weekly', weekdays: '0,3' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'N times a week' }));
+    fireEvent.click(screen.getByTestId('habit-edit-save'));
+
+    await waitFor(() => expect(api.updateHabit).toHaveBeenCalled());
+    expect(api.updateHabit.mock.calls[0][1].weekdays).toBe('');
+  });
+
+  // The server refuses to change the unit of a habit that is working
+  // through a book. Offering the choice anyway would be a form that lies.
+  it('will not let a linked habit stop counting what the book counts', () => {
+    open({ goal: 19, unit: 'pages', step: 1, working_through: 'Nightfall' });
+    expect(screen.queryByTestId('habit-edit-counts')).toBeNull();
+    expect(screen.queryByTestId('habit-edit-unit')).toBeNull();
+    expect(screen.getByTestId('habit-edit-unit-fixed')).toHaveTextContent('pages');
+    expect(screen.getByTestId('habit-edit-dialog')).toHaveTextContent(/Nightfall/);
+  });
+
+  it('shows the server sentence when it refuses', async () => {
+    const refusal = "'Read' is working through 'Nightfall', which is counted in pages.";
+    api.updateHabit.mockRejectedValue(new Error(refusal));
+    open();
+    fireEvent.click(screen.getByTestId('habit-edit-save'));
+    expect(await screen.findByTestId('habit-edit-error')).toHaveTextContent(refusal);
+  });
+
+  it('says plainly that a new goal does not rewrite the past', () => {
+    open({ goal: 19, unit: 'pages' });
+    expect(screen.getByTestId('habit-edit-dialog'))
+      .toHaveTextContent(/keep what they earned/i);
   });
 });
