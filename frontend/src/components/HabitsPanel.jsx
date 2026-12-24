@@ -3,10 +3,9 @@ import { Check, Flag, Moon, Pencil, Sunrise, Timer, Trash2 } from 'lucide-react'
 import { api } from '../utils/api';
 import { PageHeader, Panel, Button, EmptyState, Field, IconButton, Segmented, fieldClass } from './ui';
 import HabitDetailPanel from './HabitDetailPanel';
+import HabitFields, { useHabitForm } from './HabitFields';
 
 const FREQUENCY_LABEL = { daily: 'daily', weekly: 'weekly', monthly: 'monthly' };
-
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const PERIOD_WORD = { daily: 'today', weekly: 'this week', monthly: 'this month' };
 
@@ -48,26 +47,6 @@ function dateKey(value) {
  * check-in is worth the same whatever kind of week it has been — so this is
  * the only thing on the row that does.
  */
-function Adherence({ habit }) {
-  const window = habit.adherence_window || 0;
-  const done = habit.adherence_done || 0;
-  if (!window) return null;
-  const rate = done / window;
-  const tone = rate >= 0.7 ? 'bg-signal-good' : rate >= 0.4 ? 'bg-signal-warn' : 'bg-bat-line-strong';
-
-  return (
-    <div className="flex items-center gap-2 mt-2">
-      <div className="h-1 w-full max-w-[90px] shrink rounded-full bg-bat-surface overflow-hidden">
-        <div className={`h-full rounded-full transition-all duration-300 ease-soft ${tone}`}
-             style={{ width: `${Math.round(rate * 100)}%` }} />
-      </div>
-      <span className="text-[10px] font-mono text-ink-muted tabular-nums whitespace-nowrap">
-        {done} of your last {window}
-      </span>
-    </div>
-  );
-}
-
 function AmountDialog({ habit, onClose, onSubmit }) {
   // Pre-filled with what is already logged, in `set` mode: the commonest
   // reason to open this box is that the number in it is wrong, and
@@ -258,7 +237,6 @@ function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, o
             </div>
           )}
 
-          <Adherence habit={habit} />
 
           <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-[10px] font-mono text-ink-faint mt-1.5">
             {habit.streak > 0 && <span>{habit.streak} in a row</span>}
@@ -378,28 +356,9 @@ function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, o
 }
 
 export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAccount, onFocusOn }) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [frequency, setFrequency] = useState('daily');
-  // The when-and-where. Naming a trigger that already happens is the
-  // strongest lever there is for a habit actually sticking.
-  const [cue, setCue] = useState('');
-  const [minimumViable, setMinimumViable] = useState('');
-  const [weekdays, setWeekdays] = useState([]);
-  // Particular days, or a number of times — the two are different promises
-  // and the server refuses both at once, so the form has to make you choose.
-  const [weeklyMode, setWeeklyMode] = useState('days');
-  const [timesPerWeek, setTimesPerWeek] = useState('3');
-  // A goal turns the habit from a tick into a count. Off by default and
-  // deliberately so: `minimum_viable` is the better half of the same idea,
-  // and the evidence says shrinking a goal beats tracking fractions of it.
-  const [counts, setCounts] = useState(false);
-  const [goal, setGoal] = useState('');
-  const [unit, setUnit] = useState('');
-  const [step, setStep] = useState('');
-  const [entryMode, setEntryMode] = useState('auto');
-  const [dayOfMonth, setDayOfMonth] = useState('');
-  const [intervalDays, setIntervalDays] = useState('');
+  // Every field, and the payload, come from the one form the library
+  // uses too. See HabitFields.
+  const form = useHabitForm();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -419,53 +378,15 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!form.valid) return;
 
     setLoading(true);
     setError(null);
+    const made = form.values.name.trim();
     try {
-      await api.createHabit({
-        name,
-        description: description.trim() || null,
-        frequency,
-        cue: cue.trim() || null,
-        minimum_viable: minimumViable.trim() || null,
-        weekdays: frequency === 'weekly' && weeklyMode === 'days' && weekdays.length
-          ? weekdays.sort((a, b) => a - b).join(',')
-          : null,
-        // Exactly one of the two ever leaves here. Sending both is a 400,
-        // and rightly so: naming the days already says how many.
-        times_per_period: frequency === 'weekly' && weeklyMode === 'times' && timesPerWeek
-          ? Number(timesPerWeek)
-          : null,
-        day_of_month: frequency === 'monthly' && dayOfMonth ? Number(dayOfMonth) : null,
-        interval_days: frequency === 'interval' && intervalDays ? Number(intervalDays) : null,
-        // All four or none. A unit with nothing to count, or a step with no
-        // goal, are fields that would reappear attached to a different
-        // number later.
-        ...(counts && Number(goal) > 0 ? {
-          goal: Number(goal),
-          unit: unit.trim() || null,
-          step: entryMode === 'auto' && Number(step) > 0 ? Number(step) : null,
-          entry_mode: entryMode,
-        } : {}),
-      });
-      setFlash(`Tracking "${name.trim()}"`);
-      setName('');
-      setDescription('');
-      setCue('');
-      setMinimumViable('');
-      setWeekdays([]);
-      setWeeklyMode('days');
-      setTimesPerWeek('3');
-      setDayOfMonth('');
-      setIntervalDays('');
-      setCounts(false);
-      setGoal('');
-      setUnit('');
-      setStep('');
-      setEntryMode('auto');
-      setFrequency('daily');
+      await api.createHabit(form.payload());
+      setFlash(`Tracking "${made}"`);
+      form.reset();
       await onRefreshHabits();
       await onRefreshAccount();
     } catch (err) {
@@ -595,219 +516,9 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
           )}
 
           <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-            <Field label="What is it">
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Fifty press-ups"
-                className={fieldClass}
-                required
-              />
-            </Field>
+            <HabitFields form={form} />
 
-            <Field label="Trigger" hint="Tie it to something that already happens. It is the single biggest thing that makes a habit stick.">
-              <input
-                type="text"
-                value={cue}
-                onChange={(e) => setCue(e.target.value)}
-                placeholder="After I put the kettle on"
-                maxLength={200}
-                className={fieldClass}
-              />
-            </Field>
-
-            <Field label="On a bad day" hint="The two-minute version. Doing it still counts — a habit you can keep on the worst day survives the weeks the full one would not.">
-              <input
-                type="text"
-                value={minimumViable}
-                onChange={(e) => setMinimumViable(e.target.value)}
-                placeholder="Five of them"
-                maxLength={200}
-                className={fieldClass}
-              />
-            </Field>
-
-            {/* Off unless asked for. Most habits are better as a tick, and
-                the field above is the stronger version of the same idea —
-                so this reads as an option, never as the next question. */}
-            <div className="pt-0.5">
-              <label className="inline-flex items-center gap-2 cursor-pointer text-[11px] text-ink-muted">
-                <input
-                  type="checkbox"
-                  checked={counts}
-                  onChange={(e) => setCounts(e.target.checked)}
-                  data-testid="habit-counts"
-                  className="accent-signal-self w-3.5 h-3.5"
-                />
-                Count an amount, not just a tick
-              </label>
-            </div>
-
-            {counts && (
-              <div className="space-y-3.5 rounded-tile bg-bat-surface/60 ring-1 ring-bat-line p-3">
-                <div className="grid grid-cols-2 gap-2">
-                  <Field label="How much">
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={goal}
-                      onChange={(e) => setGoal(e.target.value)}
-                      placeholder="5"
-                      data-testid="habit-goal"
-                      className={fieldClass}
-                    />
-                  </Field>
-                  <Field label="Of what">
-                    <input
-                      type="text"
-                      value={unit}
-                      onChange={(e) => setUnit(e.target.value)}
-                      placeholder="pages"
-                      maxLength={20}
-                      data-testid="habit-unit"
-                      className={fieldClass}
-                    />
-                  </Field>
-                </div>
-
-                <Field label="Adding it up" hint="Partial progress is kept either way — but it earns nothing and keeps nothing until it reaches the goal.">
-                  <Segmented
-                    value={entryMode}
-                    onChange={setEntryMode}
-                    options={[
-                      { value: 'auto', label: 'A tap at a time' },
-                      { value: 'manual', label: 'Type it' },
-                      { value: 'all', label: 'All at once' },
-                    ]}
-                  />
-                </Field>
-
-                {entryMode === 'auto' && (
-                  <Field label="One tap adds" hint="Leave it empty and a tap logs the whole goal.">
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={step}
-                      onChange={(e) => setStep(e.target.value)}
-                      placeholder="1"
-                      data-testid="habit-step"
-                      className={fieldClass}
-                    />
-                  </Field>
-                )}
-              </div>
-            )}
-
-            <Field label="How often">
-              <select value={frequency} onChange={(e) => setFrequency(e.target.value)} className={fieldClass}>
-                <option value="daily">Every day</option>
-                <option value="weekly">On certain days</option>
-                <option value="monthly">Once a month, on a date</option>
-                <option value="interval">Every few days</option>
-              </select>
-            </Field>
-
-            {/* "Every week" used to mean "some day, who knows". Saying which
-                days is the whole point of choosing it. */}
-            {/* A labelled group, not a Field: a <label> may wrap one form
-                control, not seven buttons. Inside one, each button's
-                accessible name is computed from the whole label rather than
-                its own text, so a screen reader announces the same thing
-                seven times. */}
-            {/* Two different promises. Three named days is the stricter one
-                and more than most people can keep; "three times, you pick"
-                is the version that survives a bad Tuesday. The server
-                refuses both at once, so the form makes you choose. */}
-            {frequency === 'weekly' && (
-              <div>
-                <span className="mb-1.5 block text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted">
-                  How you want to keep it
-                </span>
-                <Segmented
-                  label="How you want to keep it"
-                  value={weeklyMode}
-                  onChange={setWeeklyMode}
-                  options={[
-                    { value: 'days', label: 'Certain days' },
-                    { value: 'times', label: 'N times a week' },
-                  ]}
-                />
-              </div>
-            )}
-
-            {frequency === 'weekly' && weeklyMode === 'times' && (
-              <Field label="How many times a week" hint="Whichever days they land on. The week counts as kept once you reach the number.">
-                <input
-                  type="number"
-                  min={1}
-                  max={7}
-                  value={timesPerWeek}
-                  onChange={(e) => setTimesPerWeek(e.target.value)}
-                  className={fieldClass}
-                />
-              </Field>
-            )}
-
-            {frequency === 'weekly' && weeklyMode === 'days' && (
-              <div role="group" aria-label="Which days">
-                <span className="mb-1.5 block text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted">
-                  Which days
-                </span>
-                <div className="flex flex-wrap gap-1">
-                  {WEEKDAYS.map((label, i) => {
-                    const on = weekdays.includes(i);
-                    return (
-                      <button
-                        key={label}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() => setWeekdays(on ? weekdays.filter((d) => d !== i) : [...weekdays, i])}
-                        className={`px-2 py-1 rounded-chip text-[10px] font-mono uppercase tracking-wider
-                          transition-all duration-200 ease-soft active:scale-[0.94]
-                          focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60 ${
-                          on ? 'bg-signal-self text-bat-bg font-bold' : 'bg-bat-raised text-ink-faint ring-1 ring-bat-line hover:text-ink-muted'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <span className="mt-1.5 block text-[10px] leading-snug text-ink-faint">
-                  Leave all unticked for "any day that week".
-                </span>
-              </div>
-            )}
-
-            {frequency === 'monthly' && (
-              <Field label="Which date" hint="The 31st happens on the last day of shorter months.">
-                <input type="number" min={1} max={31} value={dayOfMonth}
-                  onChange={(e) => setDayOfMonth(e.target.value)}
-                  placeholder="1" className={fieldClass} />
-              </Field>
-            )}
-
-            {frequency === 'interval' && (
-              <Field label="Every how many days" hint="Counted from today.">
-                <input type="number" min={1} max={365} value={intervalDays}
-                  onChange={(e) => setIntervalDays(e.target.value)}
-                  placeholder="3" className={fieldClass} />
-              </Field>
-            )}
-
-            <Field label="Notes">
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Anything you'll want to remember."
-                className={`${fieldClass} h-16 resize-none`}
-              />
-            </Field>
-
-            <Button type="submit" tone="self" disabled={loading} className="w-full py-2.5">
+            <Button type="submit" tone="self" disabled={loading || !form.valid} className="w-full py-2.5">
               {loading ? 'Saving...' : 'Start tracking'}
             </Button>
           </form>

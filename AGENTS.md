@@ -71,8 +71,13 @@ Never run a dev server to "check" something; run the tests.
    `habit_service.HABIT_REWARD`** — never scaled by the consecutive streak,
    which punished a missed day twice over, and no longer scaled by adherence
    either: the adherence figure already says how it is going, and pricing the
-   points by it made the number argue with the person. `best_streak` must
-   never be reset.
+   points by it made the number argue with the person. **`best_streak` is the
+   longest run the record still holds**, replayed in
+   `habit_service._rebuild_run`. A missed day never costs it, and neither
+   does an edit elsewhere — those completions are still there and the replay
+   finds them again. But a run the record no longer contains is not claimed:
+   tapping a habit by accident and taking it back used to leave "best 1"
+   standing over an empty record. Nothing else may lower it.
 5. **Money earns no Bat Points.** A track that is not the person earns none,
    and money has a sharper reason still: paying for logging rewards logging
    over accuracy, and paying

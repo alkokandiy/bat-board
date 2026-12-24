@@ -12,8 +12,8 @@ a partial miss read as total failure, and the whole thing abandoned.
   shoes on.
 
 Neither touches what a check-in earns — a kept occasion is a flat
-HABIT_REWARD whatever kind of week it has been — and `best_streak` is still
-never reset.
+HABIT_REWARD whatever kind of week it has been — and a missed day still
+never costs `best_streak`.
 """
 
 from datetime import datetime, timedelta, timezone

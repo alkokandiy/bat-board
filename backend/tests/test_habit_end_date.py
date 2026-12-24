@@ -6,7 +6,7 @@ forever while the label above it still said "until" a date in the past.
 
 Finished is not failed and not deleted. The end date arriving is the habit
 doing exactly what it was told, so nothing is taken back: the points are
-earned, `best_streak` is never reset, and the days before the end still
+earned, `best_streak` is untouched, and the days before the end still
 count for and against it exactly as they did.
 """
 

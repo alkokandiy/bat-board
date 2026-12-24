@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, Pencil, Plus, Trash2, Unlink } from 'lucide-react';
 import { api } from '../utils/api';
+import HabitFields, { useHabitForm } from './HabitFields';
 import { Button, EmptyState, Field, IconButton, PageHeader, Picker, fieldClass } from './ui';
 
 /**
@@ -194,9 +195,11 @@ function HabitControl({ material, habits, onChanged }) {
   // on the screen where you cannot.
   const [mode, setMode] = useState(null);
   const [picked, setPicked] = useState(null);
-  const [name, setName] = useState('');
-  const [goal, setGoal] = useState('');
-  const [frequency, setFrequency] = useState('daily');
+  // The same form the habits screen uses, with the unit already decided.
+  // A shorter one here was the bug: it never asked how a tap adds up, so
+  // a habit made from a book logged its whole goal in one press and there
+  // was no way to enter the pages actually read.
+  const form = useHabitForm({ lockedUnit: material.unit });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -227,22 +230,24 @@ function HabitControl({ material, habits, onChanged }) {
 
   const link = () => picked && run(() => api.linkMaterialHabit(material.id, picked));
 
-  const make = () => run(() => api.createMaterialHabit(material.id, {
-    name: name.trim(),
-    goal: Number(goal),
-    frequency,
-    // No unit: it is the material's. Sending one from here is how the two
-    // come to disagree about what they are counting.
-  }));
+  const make = () => run(() => {
+    // The unit is dropped on the way out rather than left out of the form:
+    // the server takes the material's, and a second copy could only ever
+    // come to disagree with it.
+    const { unit, ...body } = form.payload();
+    return api.createMaterialHabit(material.id, body);
+  });
 
-  const canMake = name.trim() && Number(goal) > 0;
+  // `counts` is never ticked here, because a material is always counted —
+  // so the goal is checked on its own rather than through form.valid.
+  const canMake = form.values.name.trim() && Number(form.values.goal) > 0;
 
   return (
     <div className="mt-3 space-y-2">
       {mode === null && (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" tone="self"
-                  onClick={() => { setMode('make'); setName(suggestedName(material)); }}
+                  onClick={() => { setMode('make'); form.reset(); form.set('name', suggestedName(material)); }}
                   data-testid={`material-make-habit-${material.id}`}>
             <Plus size={12} /> Make a habit
           </Button>
@@ -256,37 +261,42 @@ function HabitControl({ material, habits, onChanged }) {
       )}
 
       {mode === 'make' && (
-        <div className="space-y-2" data-testid={`material-make-form-${material.id}`}>
-          <Field label="What is it">
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)}
-                   className={fieldClass} aria-label="Habit name" />
-          </Field>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label={`How many ${material.unit}`}>
-              <input type="number" min="0" step="any" value={goal}
-                     onChange={(e) => setGoal(e.target.value)}
-                     placeholder="10" className={fieldClass}
-                     aria-label={`How many ${material.unit} each time`} />
-            </Field>
-            <Field label="How often">
-              <select value={frequency} onChange={(e) => setFrequency(e.target.value)}
-                      className={fieldClass} aria-label="How often">
-                <option value="daily">Every day</option>
-                <option value="weekly">Every week</option>
-                <option value="monthly">Every month</option>
-              </select>
-            </Field>
-          </div>
-          <p className="text-[10px] leading-relaxed text-ink-faint">
-            It counts {material.unit}, like this does, and appears under Habits
-            with everything else.
-          </p>
-          <div className="flex gap-2">
-            <Button size="sm" tone="self" onClick={make} disabled={busy || !canMake}
-                    data-testid={`material-make-save-${material.id}`}>
-              {busy ? 'Making...' : 'Make it'}
-            </Button>
-            <Button size="sm" tone="ghost" disabled={busy} onClick={close}>Cancel</Button>
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4
+             bg-black/70 backdrop-blur-md" onClick={close}>
+          <div role="dialog" aria-modal="true"
+               aria-label={`Make a habit for ${material.title}`}
+               data-testid={`material-make-form-${material.id}`}
+               className="w-full max-w-md max-h-[88dvh] overflow-y-auto pb-safe
+                 rounded-t-2xl sm:rounded-card
+                 bg-gradient-to-b from-bat-surface to-bat-bg ring-1 ring-bat-line-strong
+                 shadow-lift animate-rise-in"
+               onClick={(e) => e.stopPropagation()}>
+            <div className="p-4 space-y-3.5 text-xs">
+              <div className="mx-auto mb-1 h-1 w-10 rounded-full bg-bat-line sm:hidden" />
+              <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted">
+                A habit for {material.title}
+              </h3>
+
+              {error && (
+                <div role="alert" data-testid={`material-make-error-${material.id}`}
+                     className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30
+                       px-3 py-2 text-[11px] text-signal-late">{error}</div>
+              )}
+
+              <HabitFields form={form} idPrefix="material-habit" />
+
+              <p className="text-[10px] leading-relaxed text-ink-faint">
+                It counts {material.unit}, like this does, and appears under Habits
+                with everything else.
+              </p>
+              <div className="flex gap-2">
+                <Button size="sm" tone="self" onClick={make} disabled={busy || !canMake}
+                        data-testid={`material-make-save-${material.id}`}>
+                  {busy ? 'Making...' : 'Make it'}
+                </Button>
+                <Button size="sm" tone="ghost" disabled={busy} onClick={close}>Cancel</Button>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -314,7 +324,7 @@ function HabitControl({ material, habits, onChanged }) {
         </>
       )}
 
-      {error && (
+      {error && mode !== 'make' && (
         <div role="alert" data-testid={`material-link-error-${material.id}`}
              className="text-[11px] text-signal-late">{error}</div>
       )}
@@ -612,25 +622,25 @@ function MaterialDialog({ material, onSaved, onClose }) {
   );
 }
 
-export default function LibraryPanel() {
+export default function LibraryPanel({ habits = [], onRefreshHabits }) {
   const [materials, setMaterials] = useState(null);
-  const [habits, setHabits] = useState([]);
   const [dialog, setDialog] = useState(null);   // { material } or { material: null }
 
+  // The app's list, not a second copy fetched here. A copy was why a habit
+  // made from a book did not show up under Habits until the browser was
+  // reloaded: the two lists were never the same list.
   const load = async () => {
     try {
       setMaterials(await api.getMaterials());
     } catch {
       setMaterials([]);
     }
+    // Making, linking or unlinking a habit changes both screens, so both
+    // are refreshed by the one call every card already makes.
+    if (onRefreshHabits) await onRefreshHabits();
   };
 
-  useEffect(() => {
-    load();
-    api.getHabits()
-      .then((list) => setHabits(Array.isArray(list) ? list : []))
-      .catch(() => setHabits([]));
-  }, []);
+  useEffect(() => { load(); }, []);
 
   return (
     <div data-testid="library-panel">
