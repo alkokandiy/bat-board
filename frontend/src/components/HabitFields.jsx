@@ -33,10 +33,44 @@ const EMPTY = {
  *   and not only to the markup: the payload has to know too, or the goal is
  *   dropped on the way out and the habit arrives as a tick.
  */
-export function useHabitForm({ lockedUnit = null } = {}) {
-  const [values, setValues] = React.useState(EMPTY);
+/** Fill the form from a habit the server already has. */
+export function valuesOf(habit) {
+  if (!habit) return EMPTY;
+  // Split BEFORE converting, and drop the empties first: "".split(',') is
+  // [""], and Number("") is 0, so a habit with no chosen days opened with
+  // Monday already ticked.
+  const weekdays = (habit.weekdays || '')
+    .split(',')
+    .map((d) => d.trim())
+    .filter(Boolean)
+    .map(Number)
+    .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+  return {
+    ...EMPTY,
+    name: habit.name || '',
+    description: habit.description || '',
+    frequency: habit.frequency || 'daily',
+    cue: habit.cue || '',
+    minimumViable: habit.minimum_viable || '',
+    weekdays,
+    // Which of the two weekly promises this habit made. Stored as the one
+    // that is set, so the form opens on the answer already given.
+    weeklyMode: habit.times_per_period > 1 ? 'times' : 'days',
+    timesPerWeek: String(habit.times_per_period || 3),
+    counts: habit.goal > 0,
+    goal: habit.goal > 0 ? String(habit.goal) : '',
+    unit: habit.unit || '',
+    step: habit.step > 0 ? String(habit.step) : '',
+    entryMode: habit.entry_mode || 'auto',
+    dayOfMonth: habit.day_of_month ? String(habit.day_of_month) : '',
+    intervalDays: habit.interval_days ? String(habit.interval_days) : '',
+  };
+}
+
+export function useHabitForm({ lockedUnit = null, habit = null } = {}) {
+  const [values, setValues] = React.useState(() => valuesOf(habit));
   const set = (key, value) => setValues((v) => ({ ...v, [key]: value }));
-  const reset = () => setValues(EMPTY);
+  const reset = () => setValues(valuesOf(habit));
   const counts = lockedUnit ? true : values.counts;
 
   // The whole contract, in one place. Callers send this and nothing else.
@@ -67,9 +101,34 @@ export function useHabitForm({ lockedUnit = null } = {}) {
     } : {}),
   });
 
+  // An edit is not a creation with fewer fields. Every Optional on the
+  // server means "leave this alone", so a field the person emptied has to
+  // travel as the value that CLEARS it — "" for the words, 1 for a count
+  // that is no longer a count — or emptying anything would silently do
+  // nothing. Measured against the service, not assumed.
+  const editPayload = () => {
+    const weekly = values.frequency === 'weekly';
+    return {
+      ...payload(),
+      description: values.description.trim(),
+      cue: values.cue.trim(),
+      minimum_viable: values.minimumViable.trim(),
+      // "" is the empty set of days; 1 is stored as "no number was given".
+      weekdays: weekly && values.weeklyMode === 'days'
+        ? [...values.weekdays].sort((a, b) => a - b).join(',')
+        : '',
+      times_per_period: weekly && values.weeklyMode === 'times' && values.timesPerWeek
+        ? Number(values.timesPerWeek)
+        : 1,
+      // 0 is the documented way back out of counting, and it takes the
+      // step and the unit with it.
+      goal: counts && Number(values.goal) > 0 ? Number(values.goal) : 0,
+    };
+  };
+
   const valid = Boolean(values.name.trim()) && (!counts || Number(values.goal) > 0);
 
-  return { values, set, reset, payload, valid, lockedUnit, counts };
+  return { values, set, reset, payload, editPayload, valid, lockedUnit, counts };
 }
 
 export default function HabitFields({ form, idPrefix = 'habit' }) {

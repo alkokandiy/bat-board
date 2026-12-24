@@ -553,3 +553,75 @@ class TestAHabitForSomebodyElsesMaterial:
         # how it is going.
         assert r.status_code == 404
         assert "finished" not in r.json()["detail"].lower()
+
+
+class TestEditingALinkedHabit:
+    """A link is a promise about shape, and an edit must not break it.
+
+    Both conditions are checked on the way IN to a link: the habit counts,
+    and it counts the material's unit. Without the same check on the way
+    through `update_habit`, an edit could walk a linked habit out of that
+    shape — a tick pointed at a book it has no amount to move, or pages
+    renamed to chapters while the book is still counted in pages. Unlinking
+    is the way out, because unlinking banks the progress first and an edit
+    cannot.
+    """
+
+    def test_the_unit_cannot_be_changed_while_linked(self, client, auth_headers):
+        h = auth_headers("lib_edit_1")
+        m = _material(client, h, title="Nightfall", unit="pages")
+        made = _make_habit(client, h, m["id"]).json()
+
+        r = client.put(f"/api/habits/{made['habit']['id']}", headers=h,
+                       json={"unit": "chapters"})
+        assert r.status_code == 400
+        assert "Nightfall" in r.json()["detail"]
+        assert "pages" in r.json()["detail"]
+
+    def test_the_goal_cannot_be_cleared_while_linked(self, client, auth_headers):
+        h = auth_headers("lib_edit_2")
+        m = _material(client, h, title="Nightfall", unit="pages")
+        made = _make_habit(client, h, m["id"]).json()
+
+        r = client.put(f"/api/habits/{made['habit']['id']}", headers=h,
+                       json={"goal": 0})
+        assert r.status_code == 400
+        assert "Nightfall" in r.json()["detail"]
+
+    def test_the_amount_and_the_step_can_still_be_changed(self, client, auth_headers):
+        """The point is the SHAPE, not the numbers. Deciding to read
+        twenty pages a day instead of ten is exactly what editing is for."""
+        h = auth_headers("lib_edit_3")
+        m = _material(client, h, title="Nightfall", unit="pages")
+        made = _make_habit(client, h, m["id"], goal=10).json()
+
+        r = client.put(f"/api/habits/{made['habit']['id']}", headers=h,
+                       json={"goal": 20, "step": 5})
+        assert r.status_code == 200, r.text
+        assert r.json()["goal"] == 20
+        assert r.json()["step"] == 5
+        assert r.json()["unit"] == "pages"
+
+    def test_an_unlinked_habit_may_become_a_tick_again(self, client, auth_headers):
+        h = auth_headers("lib_edit_4")
+        m = _material(client, h, title="Nightfall", unit="pages")
+        made = _make_habit(client, h, m["id"]).json()
+        habit_id = made["habit"]["id"]
+
+        client.delete(f"/api/library/materials/{m['id']}/habit", headers=h)
+        r = client.put(f"/api/habits/{habit_id}", headers=h, json={"goal": 0})
+        assert r.status_code == 200, r.text
+        assert not r.json().get("goal")
+
+    def test_a_habit_says_what_it_is_working_through(self, client, auth_headers):
+        """The screen needs it to know the unit is not its to offer."""
+        h = auth_headers("lib_edit_5")
+        m = _material(client, h, title="Nightfall", unit="pages")
+        _make_habit(client, h, m["id"])
+
+        habits = client.get("/api/habits", headers=h).json()
+        assert [x["working_through"] for x in habits] == ["Nightfall"]
+
+        other = _habit(client, h, name="Walk", goal=None)
+        habits = client.get("/api/habits", headers=h).json()
+        assert next(x for x in habits if x["id"] == other["id"])["working_through"] is None

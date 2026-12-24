@@ -297,6 +297,10 @@ def attach_adherence(db: Session, current_user: models.BatAccount,
         done, window = _met_and_window(habit, counts, skipped, today, days)
         habit.adherence_done = done
         habit.adherence_window = window
+        # What the habit is working through, if anything. The screen needs
+        # it to know the unit is not its to change — the server refuses,
+        # and a form that offers the choice anyway is a form that lies.
+        habit.working_through = habit.material.title if habit.material else None
         # Computed here so the API and the screen never re-derive the
         # schedule and disagree with the service about it.
         habit.due_today = habit_schedule.is_due_on(habit, today)
@@ -584,6 +588,26 @@ def update_habit(
         # last_completed, which is the same calendar fact read the new way.
         habit.last_met_period = None
     if any(v is not _NOT_SET for v in (goal, step, unit, entry_mode)):
+        # A linked habit counts the material's unit, and only a counting
+        # habit can move one at all. Both are checked on the way IN to a
+        # link; without the same check here, an edit could walk a linked
+        # habit out of the shape the link requires — a tick pointed at a
+        # book it cannot move, or pages renamed to chapters while the book
+        # is still counted in pages. The link is the thing to undo first,
+        # because unlinking banks the progress; this cannot.
+        if habit.material_id is not None:
+            material = db.get(models.BatMaterial, habit.material_id)
+            where = f"'{material.title}'" if material else "something in your library"
+            if unit is not _NOT_SET and (unit or "") != (habit.unit or ""):
+                raise ValueError(
+                    f"'{habit.name}' is working through {where}, which is "
+                    f"counted in {habit.unit}. Unlink it first to count "
+                    f"something else.")
+            if goal is not _NOT_SET and not goal:
+                raise ValueError(
+                    f"'{habit.name}' is working through {where}, and a tick "
+                    f"has no amount to move it by. Unlink it first to make "
+                    f"it a tick.")
         # Validated and applied as a SET, like the schedule above: a goal
         # cleared must take its step and unit with it, or they would
         # reappear attached to a different number later.
