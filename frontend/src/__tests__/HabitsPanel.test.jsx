@@ -64,11 +64,20 @@ describe('the honest measure leads', () => {
   // The screen used to show only the consecutive run, plus an "ON FIRE" badge
   // above three — the chain framing this codebase bans, and the reason one
   // blameless missed day reads as total failure.
-  it('shows recent adherence, not only the streak', () => {
+  it('shows the run and the best, without a card full of numbers', () => {
     renderPanel([habit({ adherence_done: 9, streak: 2, best_streak: 11 })]);
-    expect(screen.getByText('9 of your last 14')).toBeTruthy();
     expect(screen.getByText('2 in a row')).toBeTruthy();
     expect(screen.getByText('best 11')).toBeTruthy();
+  });
+
+  // Adherence still decides whether a gap is forgiven; it is just not a
+  // figure on every card. On a habit made this morning it read "0 of your
+  // last 14" — thirteen of those days being before the habit existed — so
+  // the one number meant to be kinder than a chain opened by reporting a
+  // fortnight of failure.
+  it('does not print a fortnight of adherence on the card', () => {
+    renderPanel([habit({ adherence_done: 9, adherence_window: 14 })]);
+    expect(screen.queryByText(/of your last/i)).toBeNull();
   });
 
   it('has no "on fire" badge any more', () => {

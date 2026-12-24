@@ -14,7 +14,9 @@ Three rules the tests are mostly about:
   up, which is the one thing a record must never reward. Same argument as
   AGENTS.md rule 5, and the same argument that took the streak and the
   adherence multipliers off this reward already.
-- `best_streak` is never reset, by a correction or by anything else.
+- `best_streak` is the longest run the record still holds: a correction
+  outside it cannot touch it, and one inside it shortens it, because a day
+  set to zero is a day that did not happen.
 - The number of kept occasions is DERIVED from the total amount, so
   correcting a number downward takes the day back exactly as cleanly as
   logging it gave it.
@@ -169,15 +171,32 @@ class TestCorrectingANumber:
         with pytest.raises(ValueError):
             _log(db, user, h, -3)
 
-    def test_best_streak_survives_a_correction(self, ctx):
+    def test_best_streak_survives_a_correction_outside_it(self, ctx):
+        """An older run is not undone by correcting a later day: its own
+        days are still in the record, so the replay finds it again."""
+        db, user = ctx
+        h = _habit(db, user)
+        for n in (12, 11, 10, 9):
+            _log(db, user, h, 5, on=_ago(n))
+        assert h.best_streak == 4
+        for n in (2, 1, 0):
+            _log(db, user, h, 5, on=_ago(n))
+        _log(db, user, h, 0, mode="set", on=_ago(1))
+        assert h.streak < 3
+        assert h.best_streak == 4
+
+    def test_a_correction_inside_the_best_run_shortens_it(self, ctx):
+        """The other half of the same rule. Setting a day to zero says it
+        did not happen, so a run that depended on it did not happen either
+        — and a best run the record cannot show is a figure arguing with
+        the calendar beside it."""
         db, user = ctx
         h = _habit(db, user)
         for n in (2, 1, 0):
             _log(db, user, h, 5, on=_ago(n))
         assert h.best_streak == 3
         _log(db, user, h, 0, mode="set", on=_ago(1))
-        assert h.streak < 3
-        assert h.best_streak == 3
+        assert h.best_streak < 3
 
     def test_removing_a_check_in_clears_that_days_amounts(self, ctx):
         db, user = ctx

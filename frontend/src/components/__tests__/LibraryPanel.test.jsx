@@ -46,11 +46,13 @@ const habit = (over = {}) => ({
   ...over,
 });
 
-async function mount(materials, habits = []) {
+// The habits list is the app's and arrives as a prop. The panel used to
+// fetch its own, which is why a habit made here did not reach the habits
+// screen until the browser was reloaded.
+async function mount(materials, habits = [], onRefreshHabits = () => {}) {
   api.getMaterials.mockResolvedValue(materials);
-  api.getHabits.mockResolvedValue(habits);
   await act(async () => {
-    render(<LibraryPanel />);
+    render(<LibraryPanel habits={habits} onRefreshHabits={onRefreshHabits} />);
   });
   return screen.findByTestId('library-panel');
 }
@@ -106,15 +108,11 @@ describe('a finished material', () => {
 
 describe('linking a habit', () => {
   it('excludes habits whose unit does not match or that have no goal', async () => {
-    api.getMaterials.mockResolvedValue([material({ done: 0, percent: 0 })]);
-    api.getHabits.mockResolvedValue([
+    await mount([material({ done: 0, percent: 0 })], [
       habit({ id: 10, name: 'Pages habit', goal: 10, unit: 'Pages' }),
       habit({ id: 11, name: 'Running habit', goal: 5, unit: 'km' }),
       habit({ id: 12, name: 'Tick habit', goal: null, unit: 'pages' }),
     ]);
-    await act(async () => {
-      render(<LibraryPanel />);
-    });
 
     const card = await screen.findByTestId('material-1');
     fireEvent.click(within(card).getByTestId('material-link-1'));
@@ -128,14 +126,10 @@ describe('linking a habit', () => {
   });
 
   it('surfaces the server sentence if linking is refused', async () => {
-    api.getMaterials.mockResolvedValue([material({ done: 0, percent: 0 })]);
-    api.getHabits.mockResolvedValue([habit()]);
     api.linkMaterialHabit.mockRejectedValue(new Error(
       "'Read before bed' is already working through 'Another Book'. Unlink it first.",
     ));
-    await act(async () => {
-      render(<LibraryPanel />);
-    });
+    await mount([material({ done: 0, percent: 0 })], [habit()]);
 
     const card = await screen.findByTestId('material-1');
     fireEvent.click(within(card).getByTestId('material-link-1'));
@@ -223,6 +217,80 @@ describe('making a habit from the library', () => {
     // The unit is the material's. Sending one is how the two disagree.
     expect(body).not.toHaveProperty('unit');
     expect(api.linkMaterialHabit).not.toHaveBeenCalled();
+  });
+
+  // The bug this closes: the library had a form of its own with three
+  // fields. A habit made from a book arrived with no step and no entry
+  // mode, so one tap logged the whole goal — 19 pages at a press, and no
+  // way to enter the ten actually read.
+  it('asks everything the habits screen asks', async () => {
+    await mount([material({ id: 7, title: 'Nightfall', unit: 'pages', habit: null })]);
+    fireEvent.click(await screen.findByTestId('material-make-habit-7'));
+
+    expect(screen.getByLabelText(/trigger/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/on a bad day/i)).toBeInTheDocument();
+    expect(screen.getByTestId('material-habit-step')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Type it' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'All at once' }).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText(/notes/i)).toBeInTheDocument();
+  });
+
+  it('carries the step and the entry mode it was given', async () => {
+    api.createMaterialHabit.mockResolvedValue({});
+    await mount([material({ id: 7, title: 'Nightfall', unit: 'pages', habit: null })]);
+
+    fireEvent.click(await screen.findByTestId('material-make-habit-7'));
+    fireEvent.change(screen.getByTestId('material-habit-goal'), { target: { value: '10' } });
+    fireEvent.change(screen.getByTestId('material-habit-step'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText(/trigger/i), { target: { value: 'After fajr' } });
+    fireEvent.click(screen.getByTestId('material-make-save-7'));
+
+    await waitFor(() => expect(api.createMaterialHabit).toHaveBeenCalled());
+    const [, body] = api.createMaterialHabit.mock.calls[0];
+    expect(body.step).toBe(1);
+    expect(body.entry_mode).toBe('auto');
+    expect(body.cue).toBe('After fajr');
+  });
+
+  // 'auto' is the default, so a test that only ever sends the default
+  // cannot tell the entry mode being carried from it being hard-coded.
+  it('carries an entry mode that is not the default', async () => {
+    api.createMaterialHabit.mockResolvedValue({});
+    await mount([material({ id: 7, title: 'Nightfall', unit: 'pages', habit: null })]);
+
+    fireEvent.click(await screen.findByTestId('material-make-habit-7'));
+    fireEvent.change(screen.getByTestId('material-habit-goal'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Type it' }));
+    fireEvent.click(screen.getByTestId('material-make-save-7'));
+
+    await waitFor(() => expect(api.createMaterialHabit).toHaveBeenCalled());
+    expect(api.createMaterialHabit.mock.calls[0][1].entry_mode).toBe('manual');
+  });
+
+  // The bug: the habit was made, and the habits screen did not know until
+  // the browser was reloaded. The panel holds no habits of its own, so the
+  // app's list has to be told.
+  it('tells the app to refresh its habits', async () => {
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    api.createMaterialHabit.mockResolvedValue({});
+    await mount([material({ id: 7, title: 'Nightfall', unit: 'pages', habit: null })], [], refresh);
+    refresh.mockClear();
+
+    fireEvent.click(await screen.findByTestId('material-make-habit-7'));
+    fireEvent.change(screen.getByTestId('material-habit-goal'), { target: { value: '10' } });
+    fireEvent.click(screen.getByTestId('material-make-save-7'));
+
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+  });
+
+  // Counting is not a choice here: a book is pages whatever anyone ticks.
+  it('never offers to make it a tick', async () => {
+    await mount([material({ id: 7, title: 'Nightfall', unit: 'pages', habit: null })]);
+    fireEvent.click(await screen.findByTestId('material-make-habit-7'));
+
+    expect(screen.queryByTestId('material-habit-counts')).toBeNull();
+    expect(screen.queryByTestId('material-habit-unit')).toBeNull();
+    expect(screen.getByTestId('material-habit-unit-fixed')).toHaveTextContent('pages');
   });
 
   it('will not make one without a name and an amount', async () => {

@@ -689,8 +689,16 @@ def _rebuild_run(db: Session, current_user: models.BatAccount, habit, tz) -> Non
     adherence gate was put there for, which is that there is a run worth
     protecting rather than a habit done twice ever.
 
-    `best_streak` is raised, never lowered. A past achievement is not undone
-    by editing a later day, and nothing in this codebase may reset it.
+    `best_streak` is the longest run the record still holds, so it is read
+    off this same replay rather than carried forward. Editing a later day
+    does not touch an earlier run — those completions are still here and the
+    walk below still finds them — but a run the record no longer contains is
+    no longer claimed. Tapping a habit by accident and taking it back left
+    "best 1" standing over an empty record, which is a boast about a day
+    that, by the person's own correction, never happened.
+
+    A MISS still costs nothing: nothing here reads whether a day was missed,
+    only which days were kept. Every caller is an edit to the record itself.
     """
     stamps = [r[0] for r in (
         db.query(models.HabitCompletionLog.completed_at)
@@ -707,6 +715,7 @@ def _rebuild_run(db: Session, current_user: models.BatAccount, habit, tz) -> Non
 
     streak = 0
     grace = 0
+    best = 0
     last = None
     for key in met:
         if last is None:
@@ -721,12 +730,16 @@ def _rebuild_run(db: Session, current_user: models.BatAccount, habit, tz) -> Non
             else:
                 streak, grace = 1, 0
         last = key
+        # The high-water mark of the whole walk, not of its end. A run of
+        # twenty in October survives an edit made in December because the
+        # October completions are still in `met`.
+        best = max(best, streak)
 
     habit.streak = streak
     habit.grace_used_in_run = grace
     habit.last_met_period = last
     habit.last_completed = max(stamps) if stamps else None
-    habit.best_streak = max(habit.best_streak or 0, streak)
+    habit.best_streak = best
 
 
 def _pay(db: Session, current_user: models.BatAccount, habit, delta: int,

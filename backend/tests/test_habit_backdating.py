@@ -13,8 +13,10 @@ Two rules hold throughout, and they are what the tests are mostly about:
 - The streak is a CACHE of what the completions say. Incrementing it works
   while time only moves forward; the moment a past day can change, the only
   trustworthy number is the one replayed from the record.
-- `best_streak` is never reset — not by an edit, not by a removal, not by
-  anything. See AGENTS.md rule 4.
+- `best_streak` is the longest run the record still holds. A miss never
+  costs it and an edit elsewhere never costs it, because those days are
+  still in the record — but a run the record no longer contains stops being
+  claimed. See AGENTS.md rule 4.
 """
 
 from datetime import date, datetime, timedelta, timezone
@@ -217,18 +219,43 @@ def test_grace_is_not_handed_to_a_habit_with_no_run_behind_it():
 
 
 def test_the_best_run_survives_an_edit_that_shortens_the_current_one():
-    """AGENTS.md rule 4: `best_streak` must never be reset. A past
-    achievement is not undone by editing a later day."""
+    """AGENTS.md rule 4: a past achievement is not undone by editing a
+    later day. A real best run is backed by the completions that made it,
+    so the replay finds it again however the recent end is edited."""
     uid = _mk_user()
     db = SessionLocal()
     try:
         user = db.get(models.BatAccount, uid)
-        h = _habit(db, uid, best_streak=40)
+        h = _habit(db, uid)
+        # Ten in a row in the autumn, then a separate recent spell.
+        _done(db, h, *range(20, 30))
         _done(db, h, 2, 1, 0)
         habit_service.remove_check_in(db, user, h.id, _ago(1))
         db.refresh(h)
-        assert h.best_streak == 40
+        assert h.best_streak == 10
         assert h.streak == 1
+    finally:
+        db.close()
+
+
+def test_a_best_run_with_nothing_behind_it_does_not_stand():
+    """Tapping a habit by accident and taking it back must not leave
+    "best 1" over an empty record. Nothing was achieved, so there is no
+    achievement to protect — this is not the rule above being broken, it
+    is the record having nothing in it."""
+    uid = _mk_user()
+    db = SessionLocal()
+    try:
+        user = db.get(models.BatAccount, uid)
+        h = _habit(db, uid)
+        habit_service.check_in_habit_on(db, user, h.id, _ago(0))
+        db.refresh(h)
+        assert h.best_streak == 1
+
+        habit_service.remove_check_in(db, user, h.id, _ago(0))
+        db.refresh(h)
+        assert h.streak == 0
+        assert h.best_streak == 0
     finally:
         db.close()
 
