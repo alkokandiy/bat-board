@@ -62,7 +62,7 @@ def _txn_response(db: Session, user: models.BatAccount,
         from_account_name=src.name if src else None,
         to_account_name=dst.name if dst else None,
         category_name=cat.name if cat else None,
-        category_icon=(cat.icon if cat else None) or (parent.icon if parent else None),
+        category_icon=cat.shown_icon if cat else None,
         parent_category_name=parent.name if parent else None,
         attachment_count=attachment_count,
     )

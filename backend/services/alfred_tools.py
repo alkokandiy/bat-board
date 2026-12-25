@@ -728,6 +728,7 @@ WRITE_TOOLS = [
          "unit": {"type": "string", "description": "What is being counted, in their own word: pages, km, glasses, minutes. Short, lower case, no number in it."},
          "entry_mode": {"type": "string", "enum": ["auto", "manual", "all"], "description": "How they add to it: auto (a tap adds one step), manual (they type the amount), all (a tap logs the whole goal at once). Defaults to auto."},
          "target_date": {"type": "string", "description": "ISO datetime."},
+         "clear_target_date": {"type": "boolean", "description": "Take the end date off, so the habit carries on."},
               "weekdays": {"type": "string", "description": "weekly only: which days, e.g. 'Mon,Thu' or '0,3' (Mon=0). ASK which days rather than leaving it out — 'every week' with no day means the habit shows as outstanding all seven days until it is ticked once, which is almost never what someone means."},
          "day_of_month": {"type": "integer", "description": "monthly only: 1-31. The 31st is clamped to the month's last day, so it still happens in February."},
          "interval_days": {"type": "integer", "description": "interval only: every N days, counted from the day the habit was created."},
@@ -1957,7 +1958,11 @@ def execute_tool(
             # off a habit he was merely renaming.
             **{f: args[f] for f in ("goal", "step", "unit", "entry_mode")
                if f in args},
-            target_date=_parse_dt(args.get("target_date"), "target_date") if args.get("target_date") else None)
+            # The same rule for the end date: None takes it off, so it is
+            # only ever sent when he was asked to.
+            **({"target_date": None} if args.get("clear_target_date")
+               else {"target_date": _parse_dt(args["target_date"], "target_date")}
+               if args.get("target_date") else {}))
         if h is None:
             return {"error": "Habit not found"}
         return {"habit": _habit_dict(h)}

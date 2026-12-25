@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
+import { iconOf } from './IconTile';
 
 /**
  * Picking a category by tapping it, not by hunting through a dropdown.
@@ -69,19 +70,18 @@ export default function CategoryPicker({ categories, value, onChange, label = 'C
         {open ? (
           <button type="button" aria-label="Back to all categories"
                   onClick={() => setOpenId(null)}
-                  className="flex items-center gap-1 text-[10px] font-mono uppercase
-                    tracking-[0.14em] text-ink-muted hover:text-ink transition-colors">
-            <ChevronLeft size={12} /> {open.icon} {open.name}
+                  className="flex items-center gap-1 text-xs text-ink-muted hover:text-ink transition-colors">
+            <ChevronLeft size={12} /> {iconOf(open)} {open.name}
           </button>
         ) : (
-          <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
+          <span className="text-xs text-ink-faint">
             {label}
           </span>
         )}
         {selected && (
-          <span className="ml-auto text-[10px] font-mono text-ink-muted"
+          <span className="ml-auto text-xs text-ink-muted"
                 data-testid="category-picker-chosen">
-            {selected.icon} {selected.name}
+            {iconOf(selected)} {selected.name}
           </span>
         )}
       </div>
@@ -132,14 +132,14 @@ function Tile({ cat, chosen, hasKids, onClick, hint }) {
       data-testid={`category-tile-${cat.id}`}
       data-haskids={hasKids || undefined}
       title={cat.name}
-      className={`relative flex flex-col items-center justify-center gap-0.5 rounded-tile
-        px-1 py-2 min-h-[3.75rem] ring-1 transition-colors
+      className={`relative flex flex-col items-center justify-center gap-1.5 rounded-tile
+        px-1 py-2 min-h-[4.5rem] ring-1 transition-colors
         ${chosen
           ? 'bg-bat-raised ring-signal-late text-ink'
           : 'bg-bat-surface ring-bat-line text-ink-muted hover:text-ink hover:ring-bat-line-strong'}`}
     >
-      <span className="text-base leading-none" aria-hidden>{cat.icon || '•'}</span>
-      <span className="w-full truncate text-center text-[9px] leading-tight">
+      <span className="text-2xl leading-none" aria-hidden>{iconOf(cat)}</span>
+      <span className="w-full truncate text-center text-[11px] leading-tight">
         {hint ? `${cat.name}` : cat.name}
       </span>
       {hasKids && (

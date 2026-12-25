@@ -70,7 +70,7 @@ const dayNumber = (dateStr) => Number(dateStr.slice(8, 10));
 // somebody who did it anyway is entitled to say so.
 const isEditable = (day) => day.editable === true;
 
-export default function HabitDetailPanel({ habitId, habitName, onClose, onChanged }) {
+export default function HabitDetailPanel({ habitId, habitName, habit = null, onClose, onChanged }) {
   const [month, setMonth] = useState(() => toMonthString(new Date()));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -355,6 +355,13 @@ export default function HabitDetailPanel({ habitId, habitName, onClose, onChange
                 })}
               </div>
             </div>
+          )}
+
+          {(habit?.description || habit?.focus_minutes > 0) && (
+            <p className="text-xs leading-relaxed text-ink-muted">
+              {[habit.description, habit.focus_minutes > 0 && `${habit.focus_minutes} minutes of focus on it so far.`]
+                .filter(Boolean).join(' · ')}
+            </p>
           )}
 
           <div data-testid="habit-figures" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">

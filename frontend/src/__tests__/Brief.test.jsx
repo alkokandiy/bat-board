@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, act } from '@testing-library/react';
 import Brief from '../components/Brief';
 import { buildCommands } from '../components/CommandLine';
 import { addDays, dayKey } from '../utils/today';
@@ -136,5 +136,43 @@ describe('what a typed line could mean', () => {
   });
   it('and falls back to adding when there is no such thing', () => {
     expect(build('focus on zebras').map((c) => c.kind)).toEqual(['add', 'ask']);
+  });
+});
+
+describe('an empty board', () => {
+  it('offers three things to do, each of which starts it', async () => {
+    const { onOpen, onGo } = await show();
+    await click(/one small habit/i);
+    expect(onOpen).toHaveBeenCalledWith('habit', 'new');
+    await click(/work on something/i);
+    expect(onGo).toHaveBeenCalledWith('focus');
+    await click(/one thing you have to do/i);
+    expect(screen.getByLabelText('Add a mission')).toHaveFocus();
+  });
+
+  it('stops offering once there is anything on it', async () => {
+    await show({ habits: [habit()] });
+    expect(screen.queryByText(/three ways to start/i)).toBeNull();
+  });
+});
+
+describe('closing the day', () => {
+  const at = async (hour, props) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 10, 20, hour) });
+    try { return await show(props); } finally { vi.useRealTimers(); }
+  };
+  it('is offered in the evening', async () => {
+    const { onGo } = await at(19, { habits: [habit()] });
+    await click(/close the day/i);
+    expect(onGo).toHaveBeenCalledWith('debrief');
+  });
+  it('is not offered in the morning, or on an empty board', async () => {
+    await at(9, { habits: [habit()] });
+    expect(screen.queryByText(/close the day/i)).toBeNull();
+    // Yesterday is still worth a look before six, so the way there stays.
+    expect(screen.getByRole('button', { name: /look back/i })).toBeTruthy();
+    cleanup();
+    await at(19);
+    expect(screen.queryByText(/close the day/i)).toBeNull();
   });
 });

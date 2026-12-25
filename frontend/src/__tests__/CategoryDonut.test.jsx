@@ -36,7 +36,7 @@ describe('the ring', () => {
     render(<CategoryDonut categories={[cat(1, 'Food', 50000)]}
                           total={50000} currency="UZS" label="Spent" />);
     expect(screen.getByTestId('finance-donut')).toBeTruthy();
-    expect(screen.getByText('500,00')).toBeTruthy();
+    expect(screen.getByText('500')).toBeTruthy();
     expect(screen.getByText('Spent')).toBeTruthy();
   });
 
@@ -57,7 +57,7 @@ describe('the ring', () => {
   it('gives each wedge its share of the circle', () => {
     render(<CategoryDonut categories={[cat(1, 'Food', 750), cat(2, 'Taxi', 250)]}
                           total={1000} currency="UZS" label="Spent" />);
-    const circumference = 2 * Math.PI * 66;
+    const circumference = 2 * Math.PI * 82;
     const [len] = screen.getByTestId('finance-donut-slice-1')
       .getAttribute('stroke-dasharray').split(' ').map(Number);
     // Three quarters of the ring, less the gap that keeps two fills from

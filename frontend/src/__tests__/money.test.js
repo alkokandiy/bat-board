@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { GROUP_SEPARATOR, evaluateAmount, formatCompact, formatMinor, formatMoney, groupAmount, hasArithmetic,
+import { GROUP_SEPARATOR, evaluateAmount, formatCompact, formatPlain, formatTiny, formatMinor, formatMoney, groupAmount, hasArithmetic,
   parseToMinor, exponent, monthWindow, toDateString } from '../utils/money';
 
 describe('formatting minor units', () => {
@@ -236,11 +236,31 @@ describe('arithmetic in the amount field', () => {
   });
 });
 
+describe('formatTiny', () => {
+  it('fits a square of the calendar, and never rounds up to a wrong unit', () => {
+    expect(formatTiny(28800000, 'UZS')).toBe('288k');
+    expect(formatTiny(-1850000, 'UZS')).toBe('-19k');
+    expect(formatTiny(900000, 'UZS')).toBe('9\u202f000');
+    expect(formatTiny(99999900, 'UZS')).toBe('999\u202f999');
+    expect(formatTiny(120000000, 'UZS')).toBe('1,2M');
+  });
+});
+
+describe('formatPlain', () => {
+  it('drops cents that are not there and keeps the ones that are', () => {
+    expect(formatPlain(4500000, 'UZS')).toBe('45\u202f000');
+    expect(formatPlain(1250, 'USD')).toBe('12,50');
+    expect(formatPlain(1200, 'JPY')).toBe('1\u202f200');
+    expect(formatPlain(0, 'UZS')).toBe('0');
+    expect(formatPlain(100, 'USD', { sign: true })).toBe('+1');
+  });
+});
+
 describe('formatCompact', () => {
   it('leaves anything under a million alone', () => {
     // "9,4K" is a worse way to say a number that was already short.
-    expect(formatCompact(94000000, 'UZS')).toBe(formatMinor(94000000, 'UZS'));
-    expect(formatCompact(99999999, 'UZS')).toBe(formatMinor(99999999, 'UZS'));
+    expect(formatCompact(94000000, 'UZS')).toBe('940\u202f000');
+    expect(formatCompact(99999999, 'UZS')).toBe('999\u202f999');
   });
 
   it('shortens the big ones', () => {
@@ -262,12 +282,12 @@ describe('formatCompact', () => {
   it('counts in minor units, not whole ones', () => {
     // 1 000 000 minor units of a two-decimal currency is ten thousand, which
     // is not a million of anything and must not be abbreviated.
-    expect(formatCompact(1000000, 'USD')).toBe(formatMinor(1000000, 'USD'));
+    expect(formatCompact(1000000, 'USD')).toBe('10\u202f000');
     // The same integer in a zero-decimal currency IS a million.
     expect(formatCompact(1000000, 'JPY')).toBe('1M');
   });
 
   it('says nothing for nothing', () => {
-    expect(formatCompact(0, 'UZS')).toBe(formatMinor(0, 'UZS'));
+    expect(formatCompact(0, 'UZS')).toBe('0');
   });
 });

@@ -63,14 +63,15 @@ document you had open. Its content is at the end of this file under
 | 48 | Quiet rows — a mission is a line, not a slab | done (2026-12-25) |
 | 49 | Nothing on screen that is not true | done (2026-12-25) |
 | 50 | One failed request is not a dead app | done (2026-12-25) |
-| 51 | Quiet habits, and focus modes with names | open |
+| 51 | Quiet habits, and focus modes with names | done (2026-12-25) |
 | 52 | The signal — push to the phone, rationed | open |
-| 53 | The debrief — closing the day, and the week | open |
+| 53 | The debrief — closing the day, and the week | done (2026-12-25) |
 | 54 | It works in the lift — offline reading and queued capture | open |
-| 55 | The first ten minutes — a new board that teaches itself | open |
+| 55 | The first ten minutes — a new board that teaches itself | done (2026-12-25) |
 | 56 | Money from the line — "3000+5000 lunch cash" | open |
+| 57 | Money you can read at a glance — a picture on everything | done (2026-12-25) |
 
-**39 done, 6 open, 4 parked, 9 dropped.** 45 onward is the
+**43 done, 3 open, 4 parked, 9 dropped.** 45 onward is the
 master plan of 2026-12-25, at the end of the numbered phases.
 
 ---
@@ -1871,7 +1872,8 @@ not is named, with a retry.
 
 **51 — Quiet habits, named faces.** Phase 48 applied to habits: the row says
 what is asked and how far along it is, the form opens when asked for, and the
-clock faces get their names.
+clock faces get their names. An end date can now be taken off as well as
+set; clearing it used to be ignored without a word.
 
 **52 — The signal.** Web push to the installed app, for the reminders and
 briefings that today only Telegram can deliver. Goes through the existing
@@ -1880,7 +1882,9 @@ in the environment and a decision about which messages prefer which channel.
 
 **53 — The debrief.** One screen at the end of the day: what was done, what
 was left, and one tap to move each leftover to tomorrow, a day, or nowhere.
-Weekly, the same over seven days. Reports the record; never grades it.
+Weekly, the same over seven days. Reports the record; never grades it. A
+habit promised so many times a week has not missed any particular day, so a
+single day says nothing of it. "Tomorrow" is the server's, never the device's.
 
 **54 — Offline.** The last board readable without a connection, and captures
 queued until there is one. Capture only: an offline edit to money or a habit
@@ -1892,6 +1896,12 @@ instead of a column of zeros.
 **56 — Money from the line.** An amount typed first is a spend, through
 `finance_service.resolve_posting` like every other writer, shown in full
 before it is saved.
+
+**57 — Money at a glance.** Every record, category and account has a picture,
+large enough to find by. One nobody chose is worked out from the name, then
+from the parent, then a plain tag (`services/category_icons.py`), and is never
+stored: theirs always wins. Cents are shown only when there are any, a sign
+says in or out as well as the colour, and the week figures have headings.
 
 **The order.** 45–50 together, because the brief, the line and the addresses
 are one change to how the app is held. Then 51, 53, 55, 56, and 52 and 54 last,

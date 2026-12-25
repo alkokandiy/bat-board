@@ -308,6 +308,7 @@ export const api = {
   getFocusStats: (period = 'week') => request(`/stats/focus?period=${encodeURIComponent(period)}`),
   getFocusTrend: (granularity = 'day') =>
     request(`/stats/focus/trend?granularity=${encodeURIComponent(granularity)}`),
+  getDebrief: (span, day) => request(`/debrief?span=${span}${day ? `&day=${day}` : ''}`),
   getDayStats: (day) => request(`/stats/day?day=${encodeURIComponent(day)}`),
   getFocusSessionLog: (limit = 20, offset = 0) =>
     request(`/stats/focus/sessions?limit=${limit}&offset=${offset}`),

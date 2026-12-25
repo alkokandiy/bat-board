@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { formatMinor } from '../utils/money';
+import { formatPlain } from '../utils/money';
 
 /**
  * A month's spending as a ring.
@@ -48,8 +48,8 @@ export function sliceUp(categories) {
   }];
 }
 
-const SIZE = 180;
-const RADIUS = 66;
+const SIZE = 200;
+const RADIUS = 82;
 const THICKNESS = 20;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 // A gap in the surface colour between wedges. Two touching fills read as one
@@ -90,18 +90,18 @@ export default function CategoryDonut({ categories = [], total, currency, label 
               strokeDasharray={`${a.length} ${CIRCUMFERENCE - a.length}`}
               strokeDashoffset={-a.offset}
             >
-              <title>{`${a.name} — ${formatMinor(a.amount_minor, currency)} (${Math.round(a.share * 100)}%)`}</title>
+              <title>{`${a.name} — ${formatPlain(a.amount_minor, currency)} (${Math.round(a.share * 100)}%)`}</title>
             </circle>
           ))}
         </g>
         {/* The figure goes in the hole. A ring with an empty middle wastes
             the one place on the chart the eye lands first. */}
         <text x={SIZE / 2} y={SIZE / 2 - 4} textAnchor="middle"
-              className="fill-ink font-mono text-[15px] tabular-nums">
-          {formatMinor(total, currency)}
+              className="fill-ink font-mono text-[17px] font-semibold tabular-nums">
+          {formatPlain(total, currency)}
         </text>
-        <text x={SIZE / 2} y={SIZE / 2 + 13} textAnchor="middle"
-              className="fill-ink-faint font-mono text-[9px] uppercase tracking-[0.14em]">
+        <text x={SIZE / 2} y={SIZE / 2 + 15} textAnchor="middle"
+              className="fill-ink-muted text-xs">
           {label}
         </text>
       </svg>

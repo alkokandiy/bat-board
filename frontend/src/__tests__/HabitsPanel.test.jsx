@@ -51,6 +51,17 @@ const renderPanel = (habits) => {
   return { onRefreshHabits, onRefreshAccount };
 };
 
+// The form opens when it is asked for, so these ask for it.
+const renderForm = () => {
+  const r = renderPanel([]);
+  fireEvent.click(screen.getByRole('button', { name: 'New habit' }));
+  return r;
+};
+const pick = (item, name = 'Fifty press-ups') => {
+  fireEvent.click(screen.getByRole('button', { name: `More for "${name}"` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   api.createHabit.mockResolvedValue({});
@@ -64,10 +75,12 @@ describe('the honest measure leads', () => {
   // The screen used to show only the consecutive run, plus an "ON FIRE" badge
   // above three — the chain framing this codebase bans, and the reason one
   // blameless missed day reads as total failure.
-  it('shows the run and the best, without a card full of numbers', () => {
-    renderPanel([habit({ adherence_done: 9, streak: 2, best_streak: 11 })]);
-    expect(screen.getByText('2 in a row')).toBeTruthy();
-    expect(screen.getByText('best 11')).toBeTruthy();
+  // The longest run, both totals of minutes and the last date were on every
+  // row every day. They are in the record, one tap away.
+  it('says what is asked and the run, and leaves the rest to the record', () => {
+    renderPanel([habit({ streak: 2, best_streak: 11, focus_minutes: 500, last_completed: '2026-11-02T08:00:00Z',
+      done_this_period: 0 })]);
+    expect(screen.getByTestId('habit-card-1').textContent).toBe('Fifty press-ups2 in a rowCheck in');
   });
 
   // Adherence still decides whether a gap is forgiven; it is just not a
@@ -83,12 +96,6 @@ describe('the honest measure leads', () => {
   it('has no "on fire" badge any more', () => {
     renderPanel([habit({ streak: 9 })]);
     expect(screen.queryByText(/on fire/i)).toBeNull();
-  });
-
-  it('keeps the best run visible when the current one is gone', () => {
-    renderPanel([habit({ streak: 0, best_streak: 31 })]);
-    expect(screen.getByText('best 31')).toBeTruthy();
-    expect(screen.queryByText('0 in a row')).toBeNull();
   });
 });
 
@@ -123,13 +130,16 @@ describe('keeping a habit', () => {
 describe('the delete control', () => {
   it('names the habit it would remove', () => {
     renderPanel([habit()]);
-    expect(screen.getByRole('button', { name: 'Delete "Fifty press-ups"' })).toBeTruthy();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    pick('Delete');
+    expect(confirmSpy.mock.calls[0][0]).toContain('"Fifty press-ups"');
+    confirmSpy.mockRestore();
   });
 
   it('asks before removing the history with it', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     renderPanel([habit()]);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete "Fifty press-ups"' }));
+    pick('Delete');
     expect(confirmSpy).toHaveBeenCalled();
     expect(api.deleteHabit).not.toHaveBeenCalled();
     confirmSpy.mockRestore();
@@ -138,7 +148,7 @@ describe('the delete control', () => {
 
 describe('the form', () => {
   it('creates with the trigger, which is the point of it', async () => {
-    renderPanel([]);
+    renderForm();
     fireEvent.change(screen.getByLabelText('What is it'), { target: { value: 'Stretch' } });
     fireEvent.change(screen.getByLabelText(/^Trigger/), { target: { value: 'After the kettle' } });
     fireEvent.click(screen.getByRole('button', { name: /start tracking/i }));
@@ -161,33 +171,23 @@ describe('the bad-day version', () => {
   // A target repeatedly missed is a target set too high for the days it has
   // to survive. Doing the small version still starts the cue and closes the
   // reward, which is the loop being built.
-  // The form's own label uses the same words, deliberately — so count the
-  // occurrences rather than matching the phrase and hoping.
-  const badDayMentions = () => screen.getAllByText(/On a bad day/).length;
-
   it('is shown on the row when there is one', () => {
     renderPanel([habit({ minimum_viable: 'five of them' })]);
-    expect(screen.getByText('five of them')).toBeTruthy();
-    expect(badDayMentions()).toBe(2);        // the field label, and the row
+    expect(screen.getByText('On a bad day: five of them')).toBeTruthy();
   });
 
   it('is not invented when there is none', () => {
     renderPanel([habit()]);
-    expect(badDayMentions()).toBe(1);        // the field label only
+    expect(screen.queryByText(/On a bad day/)).toBeNull();
   });
 
   it('can be set when creating the habit', async () => {
-    renderPanel([]);
+    renderForm();
     fireEvent.change(screen.getByLabelText('What is it'), { target: { value: 'Run' } });
     fireEvent.change(screen.getByLabelText(/^On a bad day/), { target: { value: 'put the shoes on' } });
     fireEvent.click(screen.getByRole('button', { name: /start tracking/i }));
     await waitFor(() => expect(api.createHabit).toHaveBeenCalled());
     expect(api.createHabit.mock.calls[0][0].minimum_viable).toBe('put the shoes on');
-  });
-
-  it('counts the ones still missing it, so the gap is visible', () => {
-    renderPanel([habit({ id: 1 }), habit({ id: 2, minimum_viable: 'one page' })]);
-    expect(screen.getByText(/with no bad-day version/)).toBeTruthy();
   });
 });
 
@@ -197,7 +197,7 @@ describe('saying which days a habit is for', () => {
   // It was: nothing in the record knew, so a weekly habit sat in "still to
   // keep" all seven days until ticked once.
   it('offers a day picker once the schedule needs one', () => {
-    renderPanel([]);
+    renderForm();
     expect(screen.queryByRole('button', { name: 'Mon' })).toBeNull();
     fireEvent.change(screen.getByLabelText('How often'), { target: { value: 'weekly' } });
     // A labelled group, not a <label> wrapping seven buttons — inside one,
@@ -209,7 +209,7 @@ describe('saying which days a habit is for', () => {
   });
 
   it('sends the chosen days', async () => {
-    renderPanel([]);
+    renderForm();
     fireEvent.change(screen.getByLabelText('What is it'), { target: { value: 'Gym' } });
     fireEvent.change(screen.getByLabelText('How often'), { target: { value: 'weekly' } });
     fireEvent.click(screen.getByRole('button', { name: 'Mon' }));
@@ -220,13 +220,13 @@ describe('saying which days a habit is for', () => {
   });
 
   it('asks for a date when the habit is monthly', () => {
-    renderPanel([]);
+    renderForm();
     fireEvent.change(screen.getByLabelText('How often'), { target: { value: 'monthly' } });
     expect(screen.getByLabelText(/^Which date/)).toBeTruthy();
   });
 
   it('asks for a number of days when the habit is an interval', async () => {
-    renderPanel([]);
+    renderForm();
     fireEvent.change(screen.getByLabelText('What is it'), { target: { value: 'Plants' } });
     fireEvent.change(screen.getByLabelText('How often'), { target: { value: 'interval' } });
     fireEvent.change(screen.getByLabelText(/^Every how many days/), { target: { value: '3' } });
@@ -243,7 +243,9 @@ describe('saying which days a habit is for', () => {
   it('keeps a habit that is not due today out of "still to keep"', () => {
     renderPanel([habit({ due_today: false, schedule_label: 'every Mon, Thu' })]);
     expect(screen.getByText(/^Not due today \(1\)$/)).toBeTruthy();
-    expect(screen.getByText('All kept — come back tomorrow')).toBeTruthy();
+    expect(screen.getByText('Nothing left to keep today')).toBeTruthy();
+    // And is not called kept, which is what the row used to say.
+    expect(screen.queryByText(/^kept$/i)).toBeNull();
   });
 
   it('still shows an unscheduled habit as due, so nothing vanishes', () => {
@@ -283,7 +285,7 @@ describe('Three times a week', () => {
 
   it('submits a count and no weekdays, never both', async () => {
     api.createHabit.mockResolvedValue({ name: 'Gym' });
-    renderPanel([]);
+    renderForm();
     fireEvent.change(screen.getByPlaceholderText(/fifty press-ups/i),
       { target: { value: 'Gym' } });
     fireEvent.change(screen.getByLabelText(/how often/i),
@@ -304,7 +306,7 @@ describe('Three times a week', () => {
     // say "three times", submit. The server returns 400 for that, and
     // rightly — naming the days already says how many.
     api.createHabit.mockResolvedValue({ name: 'Gym' });
-    renderPanel([]);
+    renderForm();
     fireEvent.change(screen.getByPlaceholderText(/fifty press-ups/i),
       { target: { value: 'Gym' } });
     fireEvent.change(screen.getByLabelText(/how often/i),
@@ -324,7 +326,7 @@ describe('Three times a week', () => {
 
   it('and drops a count already typed when you change back', async () => {
     api.createHabit.mockResolvedValue({ name: 'Gym' });
-    renderPanel([]);
+    renderForm();
     fireEvent.change(screen.getByPlaceholderText(/fifty press-ups/i),
       { target: { value: 'Gym' } });
     fireEvent.change(screen.getByLabelText(/how often/i),
@@ -344,7 +346,7 @@ describe('Three times a week', () => {
 
   it('still submits weekdays and no count in the other mode', async () => {
     api.createHabit.mockResolvedValue({ name: 'Gym' });
-    renderPanel([]);
+    renderForm();
     fireEvent.change(screen.getByPlaceholderText(/fifty press-ups/i),
       { target: { value: 'Gym' } });
     fireEvent.change(screen.getByLabelText(/how often/i),
@@ -378,7 +380,7 @@ describe('Resting is not failing', () => {
   it('takes a rest day', async () => {
     api.restHabit.mockResolvedValue({ resting: true });
     const { onRefreshHabits } = renderPanel([habit({ id: 7 })]);
-    fireEvent.click(screen.getByRole('button', { name: /take a rest day/i }));
+    pick('Rest today');
     await waitFor(() => expect(api.restHabit).toHaveBeenCalledWith(7, {}));
     await waitFor(() => expect(onRefreshHabits).toHaveBeenCalled());
   });
@@ -386,14 +388,14 @@ describe('Resting is not failing', () => {
   it('comes back off one', async () => {
     api.unrestHabit.mockResolvedValue({ was_resting: true });
     renderPanel([habit({ id: 9, resting_today: true })]);
-    fireEvent.click(screen.getByRole('button', { name: /back on/i }));
+    pick('Back on today');
     await waitFor(() => expect(api.unrestHabit).toHaveBeenCalledWith(9));
   });
 
   it('reports a failure rather than swallowing it', async () => {
     api.restHabit.mockRejectedValue(new Error('nope'));
     renderPanel([habit({ id: 3 })]);
-    fireEvent.click(screen.getByRole('button', { name: /take a rest day/i }));
+    pick('Rest today');
     expect(await screen.findByText(/nope/i)).toBeInTheDocument();
   });
 });
@@ -416,7 +418,7 @@ describe('Focus on this', () => {
 
   it('hands back the habit id', () => {
     const { onFocusOn } = withFocus([habit({ id: 12 })]);
-    fireEvent.click(screen.getByRole('button', { name: /focus on "fifty press-ups"/i }));
+    pick('Focus on it');
     expect(onFocusOn).toHaveBeenCalledWith(12);
   });
 
@@ -424,17 +426,18 @@ describe('Focus on this', () => {
     // Three groups render HabitRow. Missing the prop on one of them would
     // make the button vanish from a whole section, silently.
     withFocus([habit({ due_today: false })]);
-    expect(screen.getByRole('button', { name: /focus on/i })).toBeInTheDocument();
+    pick('Focus on it');
   });
 
   it('is there on one already kept today', () => {
     withFocus([habit({ last_completed: new Date().toISOString() })]);
-    expect(screen.getByRole('button', { name: /focus on/i })).toBeInTheDocument();
+    pick('Focus on it');
   });
 
   it('is absent when nothing is wired to it', () => {
     renderPanel([habit()]);
-    expect(screen.queryByRole('button', { name: /focus on/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^more for/i }));
+    expect(screen.queryByRole('menuitem', { name: /focus/i })).toBeNull();
   });
 
   // The calendar chip was made to mean "focus" and stopped meaning anything
@@ -450,7 +453,7 @@ describe('Focus on this', () => {
   it('did not take over the rest day', async () => {
     api.restHabit.mockResolvedValue({ resting: true });
     const { onFocusOn } = withFocus([habit({ id: 12 })]);
-    fireEvent.click(screen.getByRole('button', { name: /take a rest day/i }));
+    pick('Rest today');
     await waitFor(() => expect(api.restHabit).toHaveBeenCalledWith(12, {}));
     expect(onFocusOn).not.toHaveBeenCalled();
   });
@@ -464,7 +467,7 @@ describe('Time spent on a habit', () => {
 
   it('says it in the habit\'s own period, not always "today"', () => {
     renderPanel([habit({ focus_minutes_period: 45, frequency: 'weekly' })]);
-    expect(screen.getByText('45m this week')).toBeInTheDocument();
+    expect(screen.getByText(/45m this week/)).toBeInTheDocument();
   });
 
   it('shows nothing when nothing has gone into it yet', () => {
@@ -472,12 +475,16 @@ describe('Time spent on a habit', () => {
     expect(screen.queryByText(/m today/)).not.toBeInTheDocument();
   });
 
-  it('keeps the lifetime total, but says which is which', () => {
-    // Both on the row would be two bare numbers that look like a
-    // contradiction; the labels are what stop that.
-    renderPanel([habit({ focus_minutes_period: 26, focus_minutes: 500 })]);
-    expect(screen.getByText('26m today')).toBeInTheDocument();
-    expect(screen.getByText('500m all told')).toBeInTheDocument();
+  it('keeps the lifetime total in the record, off the row', async () => {
+    api.getHabitHistory.mockResolvedValue({
+      habit_id: 1, name: 'x', month: '2026-11', days: [{ date: '2026-11-01', state: 'done', count: 1, editable: true }],
+      due_so_far: 1, done_this_month: 1, rested_this_month: 0, missed_this_month: 0,
+      check_in_rate: 100, total_check_ins: 1, streak: 1, best_streak: 1,
+    });
+    renderPanel([habit({ focus_minutes: 500, focus_minutes_period: 26 })]);
+    expect(screen.queryByText(/500/)).toBeNull();
+    fireEvent.click(screen.getByLabelText('Open the record for "Fifty press-ups"'));
+    expect(await screen.findByText(/500 minutes of focus/)).toBeInTheDocument();
   });
 
   it('a period total with no lifetime total still shows', () => {
@@ -522,12 +529,9 @@ describe('opening a habit record from its card', () => {
     await waitFor(() => expect(api.getHabitHistory).toHaveBeenCalledWith(2, expect.any(String)));
   });
 
-  it('opens from the keyboard, since the card is not a real button', async () => {
-    api.getHabitHistory.mockResolvedValue(history);
-    render(<HabitsPanel habits={[habit()]} onRefreshHabits={vi.fn()} onRefreshAccount={vi.fn()} />);
-
-    fireEvent.keyDown(screen.getByTestId('habit-card-1'), { key: 'Enter' });
-    await waitFor(() => expect(api.getHabitHistory).toHaveBeenCalledWith(1, expect.any(String)));
+  it('is a real button, so the keyboard opens it too', () => {
+    renderPanel([habit()]);
+    expect(screen.getByLabelText('Open the record for "Fifty press-ups"').tagName).toBe('BUTTON');
   });
 
   it('opens as a dialog over the page, not a panel below it', async () => {
@@ -683,12 +687,12 @@ describe('a habit that counts', () => {
 
 describe('asking for a goal when making one', () => {
   it('is off unless asked for', () => {
-    renderPanel([]);
+    renderForm();
     expect(screen.queryByTestId('habit-goal')).toBeNull();
   });
 
   it('sends the goal as a set', async () => {
-    renderPanel([]);
+    renderForm();
     fireEvent.change(screen.getByPlaceholderText(/fifty press-ups|read|what/i) || screen.getAllByRole('textbox')[0],
       { target: { value: 'Four pages' } });
     fireEvent.click(screen.getByTestId('habit-counts'));
@@ -705,7 +709,7 @@ describe('asking for a goal when making one', () => {
   });
 
   it('sends no goal fields at all when it is left off', async () => {
-    renderPanel([]);
+    renderForm();
     fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'Plain' } });
     fireEvent.submit(screen.getAllByRole('textbox')[0].closest('form'));
     await waitFor(() => expect(api.createHabit).toHaveBeenCalled());
@@ -724,9 +728,7 @@ describe('a habit that has reached its end date', () => {
                                          is_over: true, due_today: false })]}
                         onRefreshHabits={() => {}} />);
     expect(screen.getByTestId('habits-finished')).toHaveTextContent('Finished (1)');
-    // The "Still to keep" panel heading always renders; what matters is that
-    // nothing is waiting in it, which the stats line reports.
-    expect(screen.getByText('all kept')).toBeInTheDocument();
+    expect(screen.getByText('Nothing left to keep today')).toBeInTheDocument();
   });
 
   it('is not counted among the habits being tracked', () => {
@@ -734,14 +736,7 @@ describe('a habit that has reached its end date', () => {
       habit({ id: 9, name: 'Over', is_over: true, due_today: false }),
       habit({ id: 10, name: 'Live' }),
     ]} onRefreshHabits={() => {}} />);
-    // One live habit, not two: a finished one is no longer being kept.
-    const stat = screen.getByText('tracked').parentElement.textContent;
-    expect(stat).toMatch(/1 tracked/);
-    expect(stat).not.toMatch(/2 tracked/);
-    // The same reasoning as `tracked`: a finished habit is not missing a
-    // trigger or a bad-day version, it is done.
-    expect(stat).not.toMatch(/2 without a trigger/);
-    expect(stat).not.toMatch(/2 with no bad-day version/);
+    expect(screen.getByText('still to keep').textContent).toMatch(/^1 /);
   });
 
   it('appears once, not in a live group as well', () => {
@@ -776,7 +771,7 @@ describe('changing a habit you already keep', () => {
   // every query below is scoped to the dialog rather than the document.
   const open = (over = {}) => {
     const r = renderPanel([habit(over)]);
-    fireEvent.click(screen.getByRole('button', { name: /edit "fifty press-ups"/i }));
+    pick('Edit');
     return { ...r, dialog: screen.getByTestId('habit-edit-dialog') };
   };
 
@@ -910,5 +905,57 @@ describe('changing a habit you already keep', () => {
     open({ goal: 19, unit: 'pages' });
     expect(screen.getByTestId('habit-edit-dialog'))
       .toHaveTextContent(/keep what they earned/i);
+  });
+});
+
+describe('an end date', () => {
+  const open = (over) => { const r = renderPanel([habit(over)]); pick('Edit'); return r; };
+
+  it('is set from the edit form', async () => {
+    open();
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2027-03-01' } });
+    fireEvent.click(screen.getByTestId('habit-edit-save'));
+    await waitFor(() => expect(api.updateHabit.mock.calls[0][1].target_date).toBe('2027-03-01'));
+  });
+
+  // Emptying the box used to be read as "leave it alone", so a date could
+  // never be taken off.
+  it('is taken off by emptying it, and left alone otherwise', async () => {
+    open({ target_date: '2027-03-01T00:00:00Z' });
+    fireEvent.click(screen.getByTestId('habit-edit-save'));
+    await waitFor(() => expect(api.updateHabit).toHaveBeenCalledTimes(1));
+    expect(api.updateHabit.mock.calls[0][1]).not.toHaveProperty('target_date');
+    await waitFor(() => expect(screen.queryByTestId('habit-edit-dialog')).toBeNull());
+
+    pick('Edit');
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('habit-edit-save'));
+    await waitFor(() => expect(api.updateHabit).toHaveBeenCalledTimes(2));
+    expect(api.updateHabit.mock.calls[1][1].target_date).toBeNull();
+  });
+});
+
+describe('making one', () => {
+  it('closes and says so', async () => {
+    const { onRefreshHabits } = renderForm();
+    fireEvent.change(screen.getByLabelText('What is it'), { target: { value: 'Stretch' } });
+    fireEvent.click(screen.getByRole('button', { name: /start tracking/i }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Tracking "Stretch"');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onRefreshHabits).toHaveBeenCalled();
+  });
+
+  it('keeps what was typed when it does not save', async () => {
+    api.createHabit.mockRejectedValue(new Error('No signal'));
+    renderForm();
+    fireEvent.change(screen.getByLabelText('What is it'), { target: { value: 'Stretch' } });
+    fireEvent.click(screen.getByRole('button', { name: /start tracking/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No signal');
+    expect(screen.getByLabelText('What is it')).toHaveValue('Stretch');
+  });
+
+  it('opens straight away when home asked for a new one', () => {
+    render(<HabitsPanel habits={[]} openHabit={{ id: 'new', at: 1 }} onRefreshHabits={vi.fn()} onRefreshAccount={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: 'New habit' })).toBeTruthy();
   });
 });

@@ -53,3 +53,14 @@ describe('the phone bar', () => {
       new Set([...everything, 'More', 'Close', 'Sign out']));
   });
 });
+
+it('starts each screen at its top, not where the last one was left', () => {
+  const at = (view) => <DashboardLayout account={account} currentView={view}><div /></DashboardLayout>;
+  const { container, rerender } = render(at('debrief'));
+  const main = container.querySelector('main');
+  main.scrollTop = 300;
+  rerender(at('debrief'));
+  expect(main.scrollTop).toBe(300);
+  rerender(at('focus'));
+  expect(main.scrollTop).toBe(0);
+});

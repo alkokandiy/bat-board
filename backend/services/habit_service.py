@@ -534,7 +534,7 @@ def update_habit(
     name: Optional[str] = None,
     description: Optional[str] = None,
     frequency: Optional[str] = None,
-    target_date: Optional[datetime] = None,
+    target_date=_NOT_SET,
     cue: Optional[str] = None,
     minimum_viable: Optional[str] = None,
     weekdays=None,
@@ -619,7 +619,9 @@ def update_habit(
         ).items():
             setattr(habit, field, value)
 
-    if target_date is not None:
+    # None CLEARS it. It used to mean "leave alone", so an end date could be
+    # set and moved and never taken off again, with nothing said.
+    if target_date is not _NOT_SET:
         habit.target_date = target_date
 
     db.flush()

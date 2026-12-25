@@ -363,9 +363,9 @@ class TestCategories:
         h = auth_headers("fin_cat3")
         cash, _, food, _ = _setup(client, h)
         lunch = client.post("/api/finance/categories", headers=h, json={
-            "name": "Lunch", "kind": "expense", "parent_id": food["id"]}).json()
+            "name": "Somsa", "kind": "expense", "parent_id": food["id"]}).json()
         txn = _expense(client, h, cash["id"], lunch["id"], 60_000).json()
-        assert txn["category_name"] == "Lunch"
+        assert txn["category_name"] == "Somsa"
         assert txn["parent_category_name"] == "Food"
         assert txn["category_icon"] == "🍜"
 

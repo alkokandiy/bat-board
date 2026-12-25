@@ -40,6 +40,7 @@ from routers.admin import router as admin_router
 from routers.lists import router as lists_router
 from routers.finance import router as finance_router
 from routers.attachments import router as attachments_router
+from routers.debrief import router as debrief_router
 from routers.library import router as library_router
 from routers.sections import router as sections_router
 from services import telegram_service
@@ -182,6 +183,7 @@ app.include_router(sections_router)
 app.include_router(finance_router)
 app.include_router(attachments_router)
 app.include_router(library_router)
+app.include_router(debrief_router)
 
 # NOTE: calculate_bat_level / auto_log_event now live in services/common.py
 # (imported above) so services can use them without a circular import.

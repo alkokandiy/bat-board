@@ -639,26 +639,26 @@ export default function BatFocusTimer({
     return (
       <div className="flex items-center gap-1.5">
         {[
-          { id: 'N', label: 'N', title: 'Normal' },
-          { id: 'F', label: 'F', title: 'Flip Clock' },
-          { id: 'B', label: 'B', title: 'Bat-Signal' },
-          { id: 'M', label: 'M', title: 'Batmobile' },
+          { id: 'N', label: 'Plain', title: 'Normal' },
+          { id: 'F', label: 'Flip', title: 'Flip Clock' },
+          { id: 'B', label: 'Signal', title: 'Bat-Signal' },
+          { id: 'M', label: 'Batmobile', title: 'Batmobile' },
         ].map((m) => {
           const isActive = mode === m.id;
           return (
             <button
               key={m.id}
               title={m.title}
+              aria-pressed={isActive}
               onClick={() => setMode(m.id)}
               style={{
-                width: isSmall ? '24px' : '28px',
-                height: isSmall ? '24px' : '28px',
+                minHeight: isSmall ? '32px' : '40px',
+                padding: isSmall ? '0 10px' : '0 12px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: '11px',
-                fontFamily: "'Share Tech Mono', monospace",
-                fontWeight: isActive ? '700' : '400',
+                fontSize: isSmall ? '12px' : '13px',
+                fontWeight: isActive ? '700' : '500',
                 borderRadius: '4px',
                 cursor: 'pointer',
                 background: isActive ? '#FFD700' : 'transparent',
@@ -1001,7 +1001,7 @@ export default function BatFocusTimer({
       {globalStyles}
 
       {/* Top Bar in Panel View: Mode Selector */}
-      <div className="flex items-center justify-between w-full mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 w-full mb-4">
         <div className="flex items-center gap-2 select-none">
           <svg width="16" height="10" viewBox="0 0 24 14" fill="#FFD700">
             <path d="M 12 0 C 10.5 2 7 2 4 0 C 2 2 0 6 0 9 C 3 9 6 7 8 5 C 9 8 11 12 12 14 C 13 12 15 8 16 5 C 18 7 21 9 24 9 C 24 6 22 2 20 0 C 17 2 13.5 2 12 0 Z" />

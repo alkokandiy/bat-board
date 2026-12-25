@@ -52,6 +52,9 @@ export function placesFor(financeEnabled) {
     { id: 'calendar', label: 'Calendar', also: ['Events'] },
     { id: 'notes', label: 'Notes' },
     { id: 'profile', label: 'Profile', also: ['Settings', 'Telegram'] },
+    // `aside`: reached from home and the command line. Once a day is not
+    // often enough to earn a place in the nav.
+    { id: 'debrief', label: 'Debrief', also: ['Review', 'Look back', 'Week'], aside: true },
   ];
 }
 
@@ -79,10 +82,14 @@ export default function DashboardLayout({ account, currentView, onViewChange = (
 
   const glowTimeoutRef = useRef(null);
 
-  const navItems = placesFor(financeEnabled);
+  const navItems = placesFor(financeEnabled).filter((p) => !p.aside);
   const barItems = navItems.filter((i) => ON_THE_BAR.includes(i.id));
   const moreItems = navItems.filter((i) => !ON_THE_BAR.includes(i.id));
   const inMore = moreItems.some((i) => i.id === currentView);
+
+  // A new screen starts at its top, not where the last one was left.
+  const mainRef = useRef(null);
+  useEffect(() => { if (mainRef.current) mainRef.current.scrollTop = 0; }, [currentView]);
 
   useEffect(() => {
     if (!moreOpen) return undefined;
@@ -303,7 +310,7 @@ export default function DashboardLayout({ account, currentView, onViewChange = (
 
         {/* Tighter padding on a phone: 24px a side on a 390px screen is an
             eighth of the width given to nothing. */}
-        <main className={`flex-1 min-h-0 bg-bat-bg overflow-y-auto
+        <main ref={mainRef} className={`flex-1 min-h-0 bg-bat-bg overflow-y-auto
           ${focusMode ? 'p-0' : 'p-4 sm:p-6 md:p-8'}`}>
           {children}
         </main>

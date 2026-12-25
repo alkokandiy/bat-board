@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Camera, ChevronLeft, ChevronRight, FileUp, Paperclip, Pencil, Plus,
          Tags, Trash2, X } from 'lucide-react';
 import { api } from '../utils/api';
-import { Button, EmptyState, IconButton, Panel } from './ui';
+import { Button, EmptyState, IconButton, Panel, RowMenu } from './ui';
+import IconTile from './IconTile';
 import TransactionForm from './TransactionForm';
 import LedgerImport from './LedgerImport';
 import CategoryDonut, { sliceUp } from './CategoryDonut';
@@ -10,7 +11,7 @@ import CategoryManager from './CategoryManager';
 import AccountManager from './AccountManager';
 import ReceiptsDialog from './ReceiptsDialog';
 import GoalsSection from './GoalsSection';
-import { formatCompact, formatMinor, monthWindow, toDateString } from '../utils/money';
+import { formatCompact, formatPlain, formatTiny, monthWindow, toDateString } from '../utils/money';
 
 /**
  * The ledger screen: one month, four ways of looking at it.
@@ -39,8 +40,12 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const SHORT_DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const GROUP_LABELS = {
-  cash: 'Cash', bank: 'Accounts', card: 'Card', savings: 'Savings',
+  cash: 'Cash', bank: 'Bank', card: 'Card', savings: 'Savings',
   investment: 'Investments', loan: 'Loans', insurance: 'Insurance', other: 'Other',
+};
+const GROUP_ICONS = {
+  cash: '💵', bank: '🏦', card: '💳', savings: '🐖',
+  investment: '📈', loan: '🤝', insurance: '🛡️', other: '👛',
 };
 // What a positive balance means you owe rather than hold.
 const LIABILITY_GROUPS = ['card', 'loan'];
@@ -172,7 +177,7 @@ export default function FinancePanel({ onRefreshAccount }) {
             <Button tone="ghost" size="sm" onClick={() => setImporting(true)}>
               <FileUp size={14} /> Import
             </Button>
-            <Button tone="primary" size="sm" onClick={() => setAdding((v) => !v)}>
+            <Button tone="self" size="sm" onClick={() => setAdding((v) => !v)}>
               <Plus size={14} /> {adding ? 'Close' : 'Add'}
             </Button>
           </div>
@@ -192,9 +197,9 @@ export default function FinancePanel({ onRefreshAccount }) {
         {/* The three figures. They never move. */}
         <div data-testid="finance-totals"
              className="grid grid-cols-3 divide-x divide-white/[0.04] border-b border-white/[0.04]">
-          <Figure label="Income" value={totals.income_minor} currency={currency} tone="in" />
-          <Figure label="Exp." value={totals.expense_minor} currency={currency} tone="out" />
-          <Figure label="Total" value={totals.net_minor} currency={currency} tone="net" />
+          <Figure id="income" label="Earned" value={totals.income_minor} currency={currency} tone="in" />
+          <Figure id="expense" label="Spent" value={totals.expense_minor} currency={currency} tone="out" />
+          <Figure id="net" label="Difference" value={totals.net_minor} currency={currency} tone="net" />
         </div>
 
         {/* Five tabs, all five reachable. It scrolled before, with nothing
@@ -207,8 +212,7 @@ export default function FinancePanel({ onRefreshAccount }) {
               onClick={() => setView(v.id)}
               aria-pressed={view === v.id}
               data-testid={`finance-view-${v.id}`}
-              className={`px-1 sm:px-3 py-2.5 text-[10px] sm:text-[11px] font-mono uppercase
-                tracking-tight sm:tracking-widest whitespace-nowrap
+              className={`px-1 sm:px-3 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap
                 border-b-2 transition-colors ${view === v.id
                   ? 'border-signal-late text-ink'
                   : 'border-transparent text-ink-faint hover:text-ink-muted'}`}
@@ -396,9 +400,9 @@ function DayDialog({ date, rows, currency, accounts, categories,
         <div className="p-4 space-y-4">
           <div className="grid grid-cols-3 divide-x divide-white/[0.04]
             rounded-tile bg-bat-surface ring-1 ring-bat-line">
-            <Figure label="Income" value={Math.round(income)} currency={currency} tone="in" />
-            <Figure label="Exp." value={Math.round(expense)} currency={currency} tone="out" />
-            <Figure label="Total" value={Math.round(income - expense)}
+            <Figure id="income" label="Earned" value={Math.round(income)} currency={currency} tone="in" />
+            <Figure id="expense" label="Spent" value={Math.round(expense)} currency={currency} tone="out" />
+            <Figure id="net" label="Difference" value={Math.round(income - expense)}
                     currency={currency} tone="net" />
           </div>
 
@@ -454,7 +458,7 @@ function useNarrow() {
   return narrow;
 }
 
-function Figure({ label, value, currency, tone }) {
+function Figure({ id, label, value, currency, tone }) {
   // The net is NEVER coloured by its sign. Blue means money in and red means
   // money out, so a red total would be saying "this is spending", which it is
   // not — it is the answer. The minus sign already says which way it went,
@@ -463,11 +467,11 @@ function Figure({ label, value, currency, tone }) {
     : tone === 'out' ? 'text-signal-late'
     : 'text-ink';
   const narrow = useNarrow();
-  const full = formatMinor(value, currency);
+  const full = formatPlain(value, currency);
   return (
     <div className="px-1.5 sm:px-3 py-3 text-center min-w-0"
-         data-testid={`finance-figure-${label.toLowerCase().replace(/ /g, '-')}`}>
-      <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.1em] sm:tracking-[0.14em] text-ink-faint">{label}</div>
+         data-testid={`finance-figure-${id}`}>
+      <div className="text-xs text-ink-muted">{label}</div>
       {/* These are the headline. Spelled out in full, a month in som
           runs to eleven characters, and three of those across 375px forced
           them down to 11px — smaller than the row amounts underneath, so
@@ -475,7 +479,7 @@ function Figure({ label, value, currency, tone }) {
           phone, they can be the size they deserve; the full figure stays on
           the element, and the exact arithmetic is in the rows below. */}
       <div className={`mt-1 font-mono tabular-nums whitespace-nowrap
-        ${narrow ? 'text-base' : 'text-sm'} ${colour}`}
+        text-lg font-semibold ${colour}`}
            title={full}>
         {narrow ? formatCompact(value, currency) : full}
       </div>
@@ -509,19 +513,16 @@ function DailyView({ rows, currency, onDelete, onEdit, onReceipts }) {
           <div key={date} data-testid={`finance-day-${date}`}>
             <div className="flex items-center gap-2 px-1 py-2 border-b border-white/[0.06]">
               <span className="font-mono text-lg tabular-nums text-ink">{d.getDate()}</span>
-              <span className="rounded-chip bg-bat-raised px-1.5 py-0.5 text-[9px] font-mono
-                uppercase tracking-widest text-ink-muted">
-                {SHORT_DAY[d.getDay()]}
-              </span>
+              <span className="text-xs text-ink-muted">{SHORT_DAY[d.getDay()]}</span>
               <span className="ml-auto flex items-center gap-2 min-w-0">
                 {income > 0 && (
-                  <span className="font-mono text-[11px] tabular-nums text-sky-400 whitespace-nowrap">
-                    {formatMinor(Math.round(income), currency)}
+                  <span className="font-mono text-xs tabular-nums text-sky-400 whitespace-nowrap">
+                    {formatPlain(Math.round(income), currency, { sign: true })}
                   </span>
                 )}
                 {expense > 0 && (
-                  <span className="font-mono text-[11px] tabular-nums text-signal-late whitespace-nowrap">
-                    {formatMinor(Math.round(expense), currency)}
+                  <span className="font-mono text-xs tabular-nums text-signal-late whitespace-nowrap">
+                    {formatPlain(-Math.round(expense), currency)}
                   </span>
                 )}
               </span>
@@ -538,88 +539,73 @@ function DailyView({ rows, currency, onDelete, onEdit, onReceipts }) {
 
 function Row({ row, currency, onDelete, onEdit, onReceipts }) {
   const transfer = row.kind === 'transfer';
+  const income = row.kind === 'income';
   const count = row.attachment_count || 0;
-  const amountColour = transfer ? 'text-ink-muted'
-    : row.kind === 'income' ? 'text-sky-400' : 'text-signal-late';
+  const what = row.note || 'this record';
 
   const category = transfer ? 'Transfer'
-    : `${row.category_icon || ''} ${row.parent_category_name || row.category_name || 'Other'}`.trim();
+    : [row.parent_category_name, row.category_name].filter(Boolean).join(' › ') || 'No category';
   const account = transfer ? '' : (row.from_account_name || row.to_account_name || '');
-  // On a phone the category gives up its own column and joins the account
-  // on the second line. Held side by side it took a quarter of the width
-  // and squeezed the note — the one part of the row only you wrote — down
-  // to "Gro…", which is not a record of anything.
-  const subtitle = [category, account].filter(Boolean).join(' · ');
-
-  // Three 44pt targets plus the amount do not fit across 375px. The height
-  // is the full 44; the width is what a row this dense can give.
-  const action = 'shrink-0 flex items-center justify-center min-h-[44px] min-w-[36px]';
+  const title = transfer
+    ? `${row.from_account_name} → ${row.to_account_name}`
+    : (row.note || row.category_name || 'No category');
+  // Without a note the category is already the title, so it is not repeated.
+  const subtitle = [
+    transfer || row.note || row.parent_category_name ? category : '', account,
+  ].filter(Boolean).join(' · ');
 
   return (
-    <div className="group flex items-center gap-2 sm:gap-3 px-1 py-1 sm:py-2.5 border-b border-white/[0.03]"
+    <div className="flex items-center border-b border-white/[0.03]"
          data-testid={`finance-row-${row.id}`} data-kind={row.kind}>
-      <div className="hidden sm:block w-24 shrink-0 min-w-0">
-        <div className="truncate text-[11px] text-ink-muted">{category}</div>
-        {!transfer && row.parent_category_name && (
-          <div className="truncate text-[10px] text-ink-faint">{row.category_name}</div>
-        )}
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm text-ink">
-          {transfer
-            ? `${row.from_account_name} → ${row.to_account_name}`
-            : (row.note || row.category_name || '—')}
-        </div>
-        <div className="truncate text-[11px] text-ink-faint">
-          <span className="sm:hidden">{subtitle}</span>
-          <span className="hidden sm:inline">{account}</span>
-        </div>
-      </div>
-
-      <div className={`shrink-0 font-mono text-sm tabular-nums ${amountColour}`}>
-        {formatMinor(row.amount_minor, row.currency || currency)}
-      </div>
-
-      {/* A correction, not a retype. Deleting the row and typing it again
-          takes the receipt photo with it and loses the import key, so the
-          next import of the same file puts the old version back. */}
+      {/* The row is the way in to correcting it. A correction, not a retype:
+          deleting and typing again loses the receipt and the import key, so
+          the next import of the same file puts the old version back. */}
       <button
         type="button"
         onClick={() => onEdit?.(row)}
-        aria-label={`Correct ${row.note || 'this record'}`}
+        aria-label={`Correct ${what}`}
         data-testid={`finance-edit-${row.id}`}
-        className={`${action} can-hover:opacity-0 can-hover:group-hover:opacity-100
-          focus:opacity-100 text-ink-faint hover:text-ink transition-opacity`}
+        className="flex-1 min-w-0 flex items-center gap-3 px-1 py-2 text-left rounded-tile
+          can-hover:hover:bg-white/[0.03] transition-colors
+          focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60"
       >
-        <Pencil size={15} />
+        <IconTile icon={transfer ? '🔁' : row.category_icon} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm text-ink">{title}</span>
+          <span className="block truncate text-xs text-ink-faint">{subtitle}</span>
+        </span>
+        {/* The sign says it as well as the colour. A transfer has neither:
+            it is not money gained or lost. */}
+        <span className={`shrink-0 font-mono text-[15px] tabular-nums
+          ${transfer ? 'text-ink-muted' : income ? 'text-sky-400' : 'text-signal-late'}`}>
+          {formatPlain(income || transfer ? row.amount_minor : -row.amount_minor,
+            row.currency || currency, { sign: income })}
+        </span>
       </button>
 
-      <button
-        type="button"
-        onClick={() => onReceipts?.(row)}
-        aria-label={count
-          ? `${count} receipt${count === 1 ? '' : 's'} for ${row.note || 'this record'}`
-          : `Add a receipt to ${row.note || 'this record'}`}
-        data-testid={`finance-receipts-${row.id}`}
-        data-count={count || undefined}
-        className={`${action} gap-0.5 transition-opacity
-          ${count ? 'text-ink-muted hover:text-ink'
-                  : 'can-hover:opacity-0 can-hover:group-hover:opacity-100 focus:opacity-100 text-ink-faint hover:text-ink'}`}
-      >
-        {count ? <Paperclip size={15} /> : <Camera size={15} />}
-        {count > 1 && <span className="font-mono text-[9px]">{count}</span>}
-      </button>
+      {count > 0 && (
+        <button
+          type="button"
+          onClick={() => onReceipts?.(row)}
+          aria-label={`${count} receipt${count === 1 ? '' : 's'} for ${what}`}
+          data-testid={`finance-receipts-${row.id}`}
+          data-count={count}
+          className="touch-target shrink-0 flex items-center justify-center gap-0.5
+            text-ink-muted hover:text-ink transition-colors"
+        >
+          <Paperclip size={15} />
+          {count > 1 && <span className="font-mono text-[11px]">{count}</span>}
+        </button>
+      )}
 
-      <button
-        type="button"
-        onClick={() => onDelete(row.id)}
-        aria-label={`Delete ${row.note || 'this record'}`}
-        className={`${action} can-hover:opacity-0 can-hover:group-hover:opacity-100
-          focus:opacity-100 text-ink-faint hover:text-signal-late transition-opacity`}
-      >
-        <Trash2 size={15} />
-      </button>
+      <RowMenu
+        label={`More for ${what}`}
+        items={[
+          { text: 'Correct it', icon: Pencil, onSelect: () => onEdit?.(row) },
+          { text: count ? 'Receipts' : 'Add a receipt', icon: Camera, onSelect: () => onReceipts?.(row) },
+          { text: 'Delete', label: `Delete ${what}`, icon: Trash2, tone: 'danger', onSelect: () => onDelete(row.id) },
+        ]}
+      />
     </div>
   );
 }
@@ -651,6 +637,8 @@ function CalendarView({ rows, window, currency, onPickDay }) {
   }, [window.start, window.end]);
 
   const blanks = days.length ? weekdayIndex(days[0]) : 0;
+  // A seventh of a phone holds "1,2M" and not "1 200 000".
+  const say = useNarrow() ? formatTiny : formatPlain;
   // The local day, not UTC — toISOString() would mark the wrong square for
   // anyone east of UTC late in the evening.
   const today = toDateString(new Date());
@@ -659,7 +647,7 @@ function CalendarView({ rows, window, currency, onPickDay }) {
     <div data-testid="finance-calendar">
       <div className="grid grid-cols-7 gap-px mb-px">
         {WEEKDAYS.map((w) => (
-          <div key={w} className="text-center text-[9px] font-mono uppercase tracking-widest text-ink-faint py-1">
+          <div key={w} className="text-center text-[11px] text-ink-faint py-1">
             {w}
           </div>
         ))}
@@ -688,23 +676,23 @@ function CalendarView({ rows, window, currency, onPickDay }) {
                   ? 'bg-bat-raised ring-1 ring-signal-self'
                   : 'bg-bat-surface/40'}`}
             >
-              <div className={`text-[10px] font-mono tabular-nums
+              <div className={`text-xs font-mono tabular-nums
                 ${isToday ? 'text-signal-self font-bold' : 'text-ink-muted'}`}>
                 {Number(date.slice(8, 10))}
               </div>
               {entry?.income > 0 && (
-                <div className="text-[9px] font-mono tabular-nums text-sky-400 truncate">
-                  {formatMinor(Math.round(entry.income), currency)}
+                <div className="text-[10px] sm:text-[11px] font-mono tabular-nums text-sky-400 truncate">
+                  {say(Math.round(entry.income), currency)}
                 </div>
               )}
               {entry?.expense > 0 && (
-                <div className="text-[9px] font-mono tabular-nums text-signal-late truncate">
-                  {formatMinor(Math.round(entry.expense), currency)}
+                <div className="text-[10px] sm:text-[11px] font-mono tabular-nums text-signal-late truncate">
+                  {say(Math.round(entry.expense), currency)}
                 </div>
               )}
               {entry && entry.income > 0 && entry.expense > 0 && (
-                <div className="text-[9px] font-mono tabular-nums text-ink truncate">
-                  {formatMinor(Math.round(net), currency)}
+                <div className="text-[10px] sm:text-[11px] font-mono tabular-nums text-ink truncate">
+                  {say(Math.round(net), currency)}
                 </div>
               )}
             </div>
@@ -743,31 +731,34 @@ function MonthlyView({ rows, window, currency }) {
     return out;
   }, [rows, window.start, window.end]);
 
-  const fmt = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  const say = useNarrow() ? formatTiny : formatPlain;
+  const month = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { month: 'short' });
+  const range = (w) => {
+    const [a, b] = [Number(w.s.slice(8)), Number(w.e.slice(8))];
+    const from = month(w.s) === month(w.e) ? a : `${a} ${month(w.s)}`;
+    return a === b && w.s === w.e ? `${a} ${month(w.s)}` : `${from} – ${b} ${month(w.e)}`;
+  };
+  const cols = 'grid grid-cols-[1.3fr_1fr_1fr_1fr] gap-2 px-2';
 
   return (
     <div className="divide-y divide-white/[0.04]" data-testid="finance-monthly">
-      {weeks.map((w) => {
-        const net = w.income - w.expense;
-        return (
-          <div key={w.s} data-testid={`finance-week-${w.s}`}
-               className={`flex items-center gap-3 px-2 py-3 ${net < 0 ? 'bg-signal-late/[0.07]' : ''}`}>
-            <span className="font-mono text-[11px] tabular-nums text-ink-muted">
-              {fmt(w.s)} ~ {fmt(w.e)}
-            </span>
-            <span className="ml-auto font-mono text-[11px] tabular-nums text-sky-400">
-              {formatMinor(w.income, currency)}
-            </span>
-            <span className="w-28 text-right font-mono text-[11px] tabular-nums text-signal-late">
-              {formatMinor(w.expense, currency)}
-            </span>
-            <span className={`w-28 text-right font-mono text-[11px] tabular-nums
-              ${net < 0 ? 'text-signal-late' : 'text-ink'}`}>
-              {formatMinor(net, currency)}
-            </span>
-          </div>
-        );
-      })}
+      <div className={`${cols} py-2 text-xs text-ink-faint text-right`}>
+        <span className="text-left">Week</span>
+        <span>Earned</span><span>Spent</span><span>Difference</span>
+      </div>
+      {weeks.map((w) => (
+        <div key={w.s} data-testid={`finance-week-${w.s}`}
+             className={`${cols} py-3 text-right text-xs sm:text-sm font-mono tabular-nums`}>
+          <span className="text-left font-sans text-ink-muted">{range(w)}</span>
+          {[[w.income, 'text-sky-400'], [w.expense, 'text-signal-late'], [w.income - w.expense, 'text-ink']]
+            .map(([value, colour], i) => (
+              // A dash, so the weeks with something in them stand out.
+              <span key={i} className={value ? colour : 'text-ink-faint'}>
+                {value ? say(value, currency) : '–'}
+              </span>
+            ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -801,19 +792,17 @@ function SummaryView({ accounts, currency, onManage }) {
   return (
     <div className="space-y-5" data-testid="finance-summary">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" data-testid="finance-networth">
-        <Figure label="On hand" value={onHand} currency={currency} tone="net" />
-        <Figure label="Assets" value={assets} currency={currency} tone="in" />
-        <Figure label="Liabilities" value={liabilities} currency={currency} tone="out" />
-        <Figure label="Net" value={assets - liabilities} currency={currency} tone="net" />
+        <Figure id="on-hand" label="On hand" value={onHand} currency={currency} tone="net" />
+        <Figure id="assets" label="You own" value={assets} currency={currency} tone="in" />
+        <Figure id="liabilities" label="You owe" value={liabilities} currency={currency} tone="out" />
+        <Figure id="net" label="All together" value={assets - liabilities} currency={currency} tone="net" />
       </div>
 
       {/* Named. The three figures above are balances; the list below is the
           accounts they came from, and until it said so the screen offered
           two unlabelled stacks of numbers and left you to tell them apart. */}
       <div className="flex items-center gap-2 px-1 pt-1">
-        <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted">
-          Accounts
-        </span>
+        <span className="text-sm font-semibold text-ink">Accounts</span>
         <Button tone="ghost" size="sm" className="ml-auto" onClick={onManage}
                 data-testid="finance-manage-accounts">
           <Pencil size={11} /> Manage
@@ -822,16 +811,17 @@ function SummaryView({ accounts, currency, onManage }) {
 
       {groups.map(([group, list]) => (
         <div key={group}>
-          <div className="px-1 pb-1 text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
+          <div className="px-1 pb-1 text-xs text-ink-faint">
             {GROUP_LABELS[group] || group}
           </div>
           {list.map((a) => (
             <div key={a.id} data-testid={`finance-account-${a.id}`}
                  className="px-1 py-2 border-b border-white/[0.03]">
               <div className="flex items-center gap-3">
+                <IconTile icon={GROUP_ICONS[a.group]} />
                 <span className="truncate text-sm text-ink">{a.name}</span>
-                <span className="ml-auto font-mono text-sm tabular-nums text-ink">
-                  {a.currency} {formatMinor(a.balance_minor, a.currency)}
+                <span className="ml-auto whitespace-nowrap font-mono text-[15px] tabular-nums text-ink">
+                  {a.currency} {formatPlain(a.balance_minor, a.currency)}
                 </span>
               </div>
               {a.statement && (
@@ -840,17 +830,17 @@ function SummaryView({ accounts, currency, onManage }) {
                    different dates, and adding them makes a card look overdue
                    the day after you clear it. */
                 <div data-testid={`finance-statement-${a.id}`}
-                     className="mt-1 flex flex-wrap gap-x-3 text-[10px] text-ink-faint">
+                     className="mt-1 ml-[3.25rem] flex flex-wrap gap-x-3 text-xs text-ink-faint">
                   <span>
                     Payable{' '}
                     <span className="font-mono tabular-nums text-ink-muted">
-                      {formatMinor(a.statement.payable_minor, a.currency)}
+                      {formatPlain(a.statement.payable_minor, a.currency)}
                     </span>
                   </span>
                   <span>
                     Since {a.statement.statement_on}{' '}
                     <span className="font-mono tabular-nums text-ink-muted">
-                      {formatMinor(a.statement.since_minor, a.currency)}
+                      {formatPlain(a.statement.since_minor, a.currency)}
                     </span>
                   </span>
                 </div>
@@ -913,14 +903,14 @@ function StatsView({ window, currency }) {
   return (
     <div className="space-y-5" data-testid="finance-stats">
       <div className="flex gap-1">
-        {[['expense', 'Out'], ['income', 'In']].map(([id, label]) => (
+        {[['expense', 'Spent'], ['income', 'Earned']].map(([id, label]) => (
           <button
             key={id}
             type="button"
             onClick={() => { setKind(id); setOpen({}); }}
             aria-pressed={kind === id}
             data-testid={`finance-stats-${id}`}
-            className={`rounded-chip px-3 py-1.5 text-[10px] font-mono uppercase tracking-widest
+            className={`rounded-chip px-4 py-2 text-sm font-semibold
               transition-colors ${kind === id
                 ? 'bg-bat-raised text-ink ring-1 ring-bat-line-strong'
                 : 'text-ink-faint hover:text-ink-muted'}`}
@@ -928,9 +918,9 @@ function StatsView({ window, currency }) {
             {label}
           </button>
         ))}
-        <span className="ml-auto self-center font-mono text-sm tabular-nums text-ink"
+        <span className="ml-auto self-center font-mono text-lg font-semibold tabular-nums text-ink"
               data-testid="finance-stats-total">
-          {formatMinor(side.total_minor, currency)}
+          {formatPlain(side.total_minor, currency)}
         </span>
       </div>
 
@@ -946,7 +936,7 @@ function StatsView({ window, currency }) {
             currency={currency}
             label={kind === 'expense' ? 'Spent' : 'Earned'}
           />
-          <div className="px-1 pt-4 pb-1 text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
+          <div className="px-1 pt-4 pb-1 text-sm font-semibold text-ink">
             {kind === 'expense' ? 'Where it went' : 'Where it came from'}
           </div>
           {side.categories.map((c) => {
@@ -965,34 +955,32 @@ function StatsView({ window, currency }) {
                     disabled:cursor-default enabled:hover:bg-white/[0.02] transition-colors"
                 >
                   <div className="flex items-center gap-3">
-                    {/* The swatch ties the row to its wedge. Without it the
-                        ring is a decoration you have to decode. */}
-                    <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                          style={{ backgroundColor: colour || 'transparent',
-                                   outline: colour ? 'none' : '1px solid #3a3a46' }} />
-                    <span className="w-11 shrink-0 rounded-chip bg-bat-raised px-1.5 py-0.5
-                      text-center text-[10px] font-mono tabular-nums text-ink-muted">
-                      {c.share}%
+                    {/* Ringed in its slice's colour, which ties the row to
+                        the chart without a separate swatch to decode. */}
+                    <IconTile icon={c.icon} colour={colour || '#3a3a46'} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline gap-2">
+                        <span className="truncate text-sm text-ink">{c.name}</span>
+                        {expandable && (
+                          <ChevronRight size={13} aria-hidden
+                            className={`shrink-0 self-center text-ink-faint transition-transform
+                              ${isOpen ? 'rotate-90' : ''}`} />
+                        )}
+                        <span className="ml-auto whitespace-nowrap font-mono text-[15px] tabular-nums text-ink">
+                          {formatPlain(c.amount_minor, currency)}
+                        </span>
+                      </span>
+                      <span className="mt-1.5 flex items-center gap-2">
+                        <span className="h-2 flex-1 rounded-full bg-white/[0.05]">
+                          <span className="block h-full rounded-full"
+                                style={{ width: `${Math.min(100, c.share)}%`,
+                                         backgroundColor: colour || '#3a3a46' }} />
+                        </span>
+                        <span className="w-10 text-right font-mono text-xs tabular-nums text-ink-muted">
+                          {Math.round(c.share)}%
+                        </span>
+                      </span>
                     </span>
-                    <span className="truncate text-sm text-ink">
-                      {c.icon} {c.name}
-                      {expandable && (
-                        <ChevronRight size={12} aria-hidden
-                          className={`inline-block ml-1 text-ink-faint transition-transform
-                            ${isOpen ? 'rotate-90' : ''}`} />
-                      )}
-                    </span>
-                    <span className="ml-auto font-mono text-sm tabular-nums text-ink">
-                      {formatMinor(c.amount_minor, currency)}
-                    </span>
-                  </div>
-                  {/* Was a half-pixel line at 4% opacity, which is to say
-                      invisible. Same bar, in the row's own colour, at a
-                      height the eye can actually compare. */}
-                  <div className="mt-2 ml-[4.75rem] h-1.5 rounded-full bg-white/[0.05]">
-                    <div className="h-full rounded-full"
-                         style={{ width: `${Math.min(100, c.share)}%`,
-                                  backgroundColor: colour || '#3a3a46' }} />
                   </div>
                 </button>
 
@@ -1000,11 +988,12 @@ function StatsView({ window, currency }) {
                   <div data-testid={`finance-cat-${key}-children`} className="bg-white/[0.015]">
                     {c.children.map((kid) => (
                       <div key={kid.category_id ?? `${key}-direct`}
-                           className="flex items-center gap-3 pl-14 pr-1 py-1.5
+                           className="flex items-center gap-3 pl-6 pr-1 py-1.5
                              border-b border-white/[0.03]">
-                        <span className="truncate text-xs text-ink-muted">{kid.name}</span>
-                        <span className="ml-auto font-mono text-xs tabular-nums text-ink-muted">
-                          {formatMinor(kid.amount_minor, currency)}
+                        <IconTile icon={kid.icon} size="sm" />
+                        <span className="truncate text-sm text-ink-muted">{kid.name}</span>
+                        <span className="ml-auto font-mono text-sm tabular-nums text-ink-muted">
+                          {formatPlain(kid.amount_minor, currency)}
                         </span>
                       </div>
                     ))}
@@ -1020,8 +1009,7 @@ function StatsView({ window, currency }) {
           answers a question worth asking once a quarter, and it was sitting
           above the one this screen is opened for: where did this month go. */}
       <details data-testid="finance-trend" className="pt-2 border-t border-white/[0.04]">
-        <summary className="cursor-pointer list-none px-1 py-1 text-[10px] font-mono
-          uppercase tracking-[0.14em] text-ink-faint hover:text-ink-muted">
+        <summary className="cursor-pointer list-none px-1 py-1 text-xs text-ink-faint hover:text-ink-muted">
           Last {months.length} months
         </summary>
         <div className="pt-2">
@@ -1029,7 +1017,7 @@ function StatsView({ window, currency }) {
           {months.map((m) => (
             <div key={`${m.year}-${m.month}`} data-testid={`finance-trend-${m.year}-${m.month}`}
                  className="flex-1 flex flex-col justify-end items-center gap-1 group"
-                 title={`${monthLabel(m.year, m.month - 1)} — in ${formatMinor(m.income_minor, currency)}, out ${formatMinor(m.expense_minor, currency)}`}>
+                 title={`${monthLabel(m.year, m.month - 1)} — in ${formatPlain(m.income_minor, currency)}, out ${formatPlain(m.expense_minor, currency)}`}>
               <div className="flex items-end justify-center gap-0.5 w-full h-20">
                 <div className="w-1/2 max-w-[10px] rounded-t-sm bg-sky-400/70"
                      style={{ height: `${(m.income_minor / peak) * 100}%` }} />

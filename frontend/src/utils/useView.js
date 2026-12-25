@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export const VIEWS = ['dashboard', 'missions', 'habits', 'library', 'finance',
-  'focus', 'calendar', 'notes', 'profile'];
+  'focus', 'calendar', 'notes', 'profile', 'debrief'];
 
 function fromAddress() {
   const id = window.location.hash.replace(/^#\/?/, '');
