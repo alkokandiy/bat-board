@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Ban, Check, ChevronDown, ChevronRight, Copy, MapPin, Pencil, Pin, Plus, Target, Timer, Trash2, X } from 'lucide-react';
+import { Ban, Check, ChevronDown, ChevronRight, Clock, Copy, MapPin, Pencil, Pin, Plus, Target, Timer, Trash2, X } from 'lucide-react';
 import { api } from '../utils/api';
-import { PageHeader, Panel, Button, EmptyState, Field, IconButton, Segmented, fieldClass } from './ui';
+import { dayLabel } from '../utils/today';
+import { PageHeader, Panel, Button, EmptyState, Field, IconButton, RowMenu, Segmented, fieldClass } from './ui';
 
 const priorityWeight = { critical: 4, high: 3, medium: 2, low: 1 };
 
@@ -18,11 +19,6 @@ function fmtMins(mins) {
 // directly so they never shift a day in timezones behind UTC.
 function dueDateKey(due) {
   return due ? String(due).slice(0, 10) : '';
-}
-
-function formatDueDate(due) {
-  const [y, m, d] = dueDateKey(due).split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString();
 }
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -226,7 +222,7 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
 
   return (
     <div
-      className={`group relative rounded-tile bg-bat-raised ring-1 p-3.5
+      className={`group relative rounded-tile bg-bat-raised ring-1 px-3.5 py-2.5
         transition-all duration-200 ease-soft hover:shadow-lift
         ${isCompleted
           ? 'ring-bat-line opacity-50'
@@ -264,9 +260,13 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
                 {mission.title}
               </h3>
               {mission.is_pinned && <Pin size={11} className="text-signal-self" aria-label="Pinned" />}
-              <span className={`text-[9px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded-chip ring-1 ${PRIORITY_CHIP[mission.priority] || PRIORITY_CHIP.low}`}>
-                {mission.priority}
-              </span>
+              {/* Medium is what everything is until somebody says otherwise,
+                  so a chip for it marks nothing. */}
+              {mission.priority !== 'medium' && (
+                <span className={`text-[9px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded-chip ring-1 ${PRIORITY_CHIP[mission.priority] || PRIORITY_CHIP.low}`}>
+                  {mission.priority}
+                </span>
+              )}
               {/* Which list it is filed under, only when it has one — the
                   Inbox is "no list yet", so it gets no chip. */}
               {list && (
@@ -297,7 +297,7 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
             <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-[10px] font-mono text-ink-faint mt-1.5">
               {mission.due_date && (
                 <span className={`inline-flex items-center gap-1 ${overdue ? 'text-signal-late' : ''}`}>
-                  <Target size={10} /> {formatDueDate(mission.due_date)}{overdue ? ' · overdue' : ''}
+                  <Target size={10} /> {dayLabel(mission.due_date)}
                 </span>
               )}
               {mission.location && (
@@ -313,45 +313,10 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
           </div>
         </div>
 
-      </div>
-
-      {/* ONE row on a phone: the time chips on the left, the same controls
-          on the right. Separately they were two rows of chrome around one
-          line of text, which is what made every card a slab. Always
-          rendered, because a completed mission still needs its controls
-          even though it is offered no more time chips.
-
-          Recording time used to mean remembering to start a clock BEFORE
-          the work. That is a record which is empty precisely on the
-          busiest days. An hour is still an hour if nothing was running. */}
-      <div className="mt-1 sm:mt-2 ml-0 sm:ml-8 flex items-center flex-wrap gap-1.5">
-        {!isCompleted && onLogTime && (
-          <>
-          <span className="hidden sm:inline text-[10px] font-mono uppercase tracking-[0.14em] text-ink-faint">
-            Did some
-          </span>
-          {[15, 30, 60].map((mins) => (
-            <button
-              key={mins}
-              type="button"
-              onClick={() => onLogTime(mission, mins)}
-              aria-label={`Log ${mins} minutes on "${mission.title}"`}
-              className="px-3 sm:px-2 py-2 sm:py-0.5 min-h-[36px] sm:min-h-0
-                rounded-chip text-[11px] sm:text-[10px] font-mono text-ink-faint
-                ring-1 ring-bat-line hover:text-ink hover:ring-bat-line-strong
-                transition-all duration-200 ease-soft active:scale-[0.94]
-                focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60"
-            >
-              +{mins < 60 ? `${mins}m` : '1h'}
-            </button>
-          ))}
-          </>
-        )}
-
-        <div className="flex items-center gap-0.5 ml-auto
-          sm:absolute sm:top-4 sm:right-4 sm:ml-0
-          sm:opacity-60 sm:group-hover:opacity-100 sm:focus-within:opacity-100
-          transition-opacity duration-200">
+        {/* Two that are used and one for the rest. The time chips live in the
+            menu too: recording work done without a clock still matters, but
+            not three buttons' worth on every row, every day. */}
+        <div className="flex items-center gap-0.5 shrink-0 -my-1 -mr-1.5">
           {/* Deciding what to work on and starting to work on it were two
               screens apart. The gap is where the intention went. */}
           {!isCompleted && onFocusOn && (
@@ -362,11 +327,20 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
             />
           )}
           <IconButton label={`Edit "${mission.title}"`} onClick={() => onEdit(mission)} icon={Pencil} />
-          <IconButton label={`Duplicate "${mission.title}"`} onClick={() => onDuplicate(mission)} icon={Copy} />
-          {!mission.is_dismissed && (
-            <IconButton label={`Won't do "${mission.title}"`} onClick={() => onWontDo(mission)} icon={Ban} tone="warn" />
-          )}
-          <IconButton label={`Delete "${mission.title}"`} onClick={() => onDelete(mission.id)} icon={Trash2} tone="danger" />
+          <RowMenu
+            label={`More for "${mission.title}"`}
+            items={[
+              ...(!isCompleted && onLogTime ? [15, 30, 60].map((mins) => ({
+                text: `Log ${mins < 60 ? `${mins} minutes` : 'an hour'}`,
+                label: `Log ${mins} minutes on "${mission.title}"`,
+                icon: Clock,
+                onSelect: () => onLogTime(mission, mins),
+              })) : []),
+              { text: 'Duplicate', label: `Duplicate "${mission.title}"`, icon: Copy, onSelect: () => onDuplicate(mission) },
+              !mission.is_dismissed && { text: "Won't do", label: `Won't do "${mission.title}"`, icon: Ban, onSelect: () => onWontDo(mission) },
+              { text: 'Delete', label: `Delete "${mission.title}"`, icon: Trash2, tone: 'danger', onSelect: () => onDelete(mission.id) },
+            ]}
+          />
         </div>
       </div>
 
@@ -642,6 +616,7 @@ export default function MissionsPanel({
   selectedList = null,
   sections = [],
   onRefreshSections = () => {},
+  openMission = null,
 }) {
   const [viewMode, setViewMode] = useState('list');
   const [showForm, setShowForm] = useState(false);
@@ -770,6 +745,12 @@ export default function MissionsPanel({
     setEditMission(null);
     resetForm();
   };
+
+  // Asked for by name, from the brief or the command line.
+  useEffect(() => {
+    const mission = openMission && missions.find((m) => m.id === openMission.id);
+    if (mission) openEdit(mission);
+  }, [openMission?.at]);
 
   const openEdit = (mission) => {
     setEditMission(mission);
@@ -1067,7 +1048,7 @@ export default function MissionsPanel({
 
   return (
     <div className="space-y-4">
-      <PageHeader title="TACTICAL MISSIONS" stats={missionStats} action={newMissionButton} />
+      <PageHeader title="MISSIONS" stats={missionStats} action={newMissionButton} />
 
       <div className="flex items-center flex-wrap gap-2">
         <Segmented

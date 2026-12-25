@@ -30,7 +30,7 @@ function toPayload(note) {
   };
 }
 
-export default function NotesPanel() {
+export default function NotesPanel({ openNote = null }) {
   const [notes, setNotes] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [search, setSearch] = useState('');
@@ -110,6 +110,16 @@ export default function NotesPanel() {
     flushAll();
     if (sfRef.current) clearTimeout(sfRef.current);
   }, [flushAll]);
+
+  // Asked for by name from the command line. Waits for the notes to arrive,
+  // and answers each request once — a later save must not reopen it.
+  const answeredRef = useRef(null);
+  useEffect(() => {
+    if (!openNote || answeredRef.current === openNote.at) return;
+    if (!notes.some((n) => n.id === openNote.id)) return;
+    answeredRef.current = openNote.at;
+    setSelectedId(openNote.id);
+  }, [openNote, notes]);
 
   const selectedNote = useMemo(() => notes.find(n => n.id === selectedId) || null, [notes, selectedId]);
 

@@ -213,6 +213,13 @@ def describe(habit) -> str:
     """How to say this schedule to a person."""
     frequency = getattr(habit, "frequency", "daily") or "daily"
 
+    # Before the rest: "three times a week" has no named days, so it fell
+    # through to "once a week" and contradicted the count printed beside it.
+    times = getattr(habit, "times_per_period", None) or 1
+    period = {"daily": "day", "weekly": "week", "monthly": "month"}.get(frequency)
+    if int(times) > 1 and period:
+        return f"{'twice' if int(times) == 2 else f'{int(times)} times'} a {period}"
+
     if frequency == "weekly":
         label = weekdays_label(getattr(habit, "weekdays", None))
         return f"every {label}" if label else "once a week"

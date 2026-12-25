@@ -14,8 +14,8 @@ Merging to `main` therefore ships to real users — treat it that way.
 ## Commands
 
 ```bash
-cd backend && .venv/bin/python -m pytest tests/ -q      # 1003 tests
-cd frontend && npx vitest run                           # 450 tests
+cd backend && .venv/bin/python -m pytest tests/ -q      # 1426 tests
+cd frontend && npx vitest run                           # 777 tests
 cd frontend && npm run build
 ```
 
@@ -43,7 +43,15 @@ Never run a dev server to "check" something; run the tests.
   create a real list to stand in for it, and never let a `list_id` reach a
   mission without `list_service.resolve` — it is the only thing stopping a
   mission being filed into another user's list.
-- Migrations are numbered (`037` is current head). New migration = next number,
+- **What is asking for the person today has one home**: `frontend/src/utils/today.js`.
+  Late, due today, habits still to keep — never re-derive it in a component.
+  A due date is a calendar date: read its first ten characters, never convert.
+- **Screens live in the address** (`utils/useView.js`). A new one goes in
+  `VIEWS` and in `placesFor()` in `DashboardLayout.jsx`, which feeds the
+  sidebar, the phone sheet and the command line together.
+- **The interface claims nothing it has not checked.** No decorative status
+  text; and a request that failed is said to have failed, never shown as empty.
+- Migrations are numbered (`044` is current head). New migration = next number,
   additive where possible, and must be reversible.
 - Comments explain **why**, not what — especially the non-obvious decision behind a
   line. Match the surrounding density; don't narrate the code.

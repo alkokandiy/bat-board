@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import {
   Archive, ArchiveRestore, Check, ChevronDown, Inbox, Pencil, Plus, Trash2, X,
 } from 'lucide-react';
-import { Panel, IconButton, fieldClass } from './ui';
+import { Panel, IconButton, RowMenu, fieldClass } from './ui';
 
 /**
  * The rail of lists: Inbox first (it is not a row, it is "no list yet"),
@@ -109,7 +109,6 @@ export default function ListRail({
   return (
     <Panel
       title="Lists"
-      meta="where things are filed"
       bodyClassName="p-2.5 space-y-0.5"
     >
       <button
@@ -196,25 +195,16 @@ export default function ListRail({
                   list.open_missions,
                 )}
               </div>
-              {/* Row actions stay out of the way until the row is approached. */}
-              <div className="flex items-center gap-0.5 shrink-0 can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
-                <IconButton
-                  label={`Rename "${list.name}"`}
-                  onClick={() => { setRenamingId(list.id); setRenameDraft(list.name); }}
-                  icon={Pencil}
-                />
-                <IconButton
-                  label={`Archive "${list.name}"`}
-                  onClick={() => run(() => onArchive(list.id))}
-                  icon={Archive}
-                />
-                <IconButton
-                  label={`Delete "${list.name}"`}
-                  onClick={() => setConfirmingId(list.id)}
-                  icon={Trash2}
-                  tone="danger"
-                />
-              </div>
+              {/* One button, not three. Hidden, the three still held their width,
+                  which is what cut "University" down to "Univers". */}
+              <RowMenu
+                label={`More for "${list.name}"`}
+                items={[
+                  { text: 'Rename', label: `Rename "${list.name}"`, icon: Pencil, onSelect: () => { setRenamingId(list.id); setRenameDraft(list.name); } },
+                  { text: 'Archive', label: `Archive "${list.name}"`, icon: Archive, onSelect: () => run(() => onArchive(list.id)) },
+                  { text: 'Delete', label: `Delete "${list.name}"`, icon: Trash2, tone: 'danger', onSelect: () => setConfirmingId(list.id) },
+                ]}
+              />
             </div>
           )}
         </div>

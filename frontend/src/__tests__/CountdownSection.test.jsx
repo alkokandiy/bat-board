@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import CountdownSection, { endOfWeek } from '../components/CountdownSection';
+import CountdownSection, { endOfWeek, timeLeft } from '../components/CountdownSection';
 import { api } from '../utils/api.js';
 
 vi.mock('../utils/api.js', () => ({
@@ -60,7 +60,7 @@ describe('the default tiles', () => {
   it('colour their labels with class names that can survive the build', async () => {
     render(<CountdownSection />);
     await settle();
-    for (const label of ['End of week', 'End of month', 'End of year']) {
+    for (const label of ['week', 'month', 'year']) {
       const el = screen.getByText(label);
       expect(el.className).not.toMatch(/text-\$\{/);
       expect(el.className).toMatch(/text-signal-(self|steady|warn|late)/);
@@ -74,6 +74,7 @@ describe('a personal goal', () => {
     render(<CountdownSection />);
     await settle();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Add a countdown' }));
     fireEvent.change(screen.getByLabelText('What for'), { target: { value: 'Thesis' } });
     fireEvent.change(screen.getByLabelText('When'), { target: { value: '2027-01-01T09:00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
@@ -89,6 +90,7 @@ describe('a personal goal', () => {
     render(<CountdownSection />);
     await settle();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Add a countdown' }));
     fireEvent.change(screen.getByLabelText('What for'), { target: { value: 'Thesis' } });
     fireEvent.change(screen.getByLabelText('When'), { target: { value: '2027-01-01T09:00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
@@ -107,37 +109,37 @@ describe('a personal goal', () => {
     expect(screen.queryByText('Thesis')).toBeNull();
   });
 
-  it('says "done" once the date has passed, and offers to clear it', async () => {
+  it('says "passed" once the date has passed, and offers to clear it', async () => {
     api.getCountdowns.mockResolvedValue([
       { id: 8, title: 'Last year', target_date: '2020-01-01T00:00:00Z' },
     ]);
     render(<CountdownSection />);
     await settle();
-    expect(screen.getByText('Done')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /clear it/i })).toBeTruthy();
+    expect(screen.getByText('Passed')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete "Last year"' })).toBeTruthy();
   });
 
-  it('does not shout an empty state in capitals', async () => {
+  it('keeps the form out of the way until it is asked for', async () => {
     render(<CountdownSection />);
     await settle();
-    expect(screen.getByText('Nothing of your own counting down')).toBeTruthy();
-    expect(screen.queryByText(/NO PERSONAL GOALS CONFIGURED/)).toBeNull();
+    expect(screen.queryByLabelText('What for')).toBeNull();
   });
 });
 
-describe('the clock', () => {
-  // Thirteen tiles meant thirteen setIntervals, each re-rendering alone.
-  it('ticks once for the whole screen', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+describe('how long is left', () => {
+  // These ticked in seconds, on a page whose job is to show what changed.
+  const now = new Date(2026, 11, 25, 12, 0).getTime();
+  it.each([
+    [30, '30m'], [5 * 60, '5h'], [47 * 60, '47h'], [48 * 60, '2 days'], [-1, null],
+  ])('%s minutes away reads %s', (minutes, label) => {
+    expect(timeLeft(now + minutes * 60000, now)).toBe(label);
+  });
+
+  it('sets no timer of its own', async () => {
     const spy = vi.spyOn(globalThis, 'setInterval');
-    api.getCountdowns.mockResolvedValue(
-      Array.from({ length: 6 }, (_, i) => ({
-        id: i + 1, title: `Goal ${i + 1}`, target_date: '2027-01-01T00:00:00Z',
-      })));
     render(<CountdownSection />);
-    await settle();
-    // Three defaults plus six goals, and one timer between them.
-    expect(spy.mock.calls.filter(([, ms]) => ms === 1000).length).toBe(1);
+    expect(spy.mock.calls.filter(([, ms]) => ms === 1000)).toEqual([]);
     spy.mockRestore();
+    await settle();
   });
 });

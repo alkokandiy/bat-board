@@ -26,13 +26,6 @@ function greeting(account) {
 export default function AlfredWidget({ account }) {
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
-  // A 56px circle pinned over the bottom-right corner covers whatever is
-  // in that corner — an amount in the stats list, the bin on a ledger
-  // row, the third soundtrack. It cannot be moved somewhere harmless,
-  // because every screen puts something different there. So it gets out
-  // of the way while you are reading and comes back when you stop: going
-  // DOWN a list is reading, coming back UP is looking for a control.
-  const [tucked, setTucked] = useState(false);
   const [sessions, setSessions] = useState([]);
 
   const [activeSessionId, setActiveSessionId] = useState(null);
@@ -40,22 +33,6 @@ export default function AlfredWidget({ account }) {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
 
-  // The panel scrolls `main`, not the window, so that is what to listen to.
-  useEffect(() => {
-    const el = typeof document !== 'undefined' && document.querySelector('main');
-    if (!el || typeof el.addEventListener !== 'function') return undefined;
-    let last = el.scrollTop;
-    const onScroll = () => {
-      const now = el.scrollTop;
-      // A threshold, or the button flickers on the small bounce that any
-      // tap near the edge of a list produces.
-      if (Math.abs(now - last) < 12) return;
-      setTucked(now > last && now > 80);
-      last = now;
-    };
-    el.addEventListener('scroll', onScroll, { passive: true });
-    return () => el.removeEventListener('scroll', onScroll);
-  }, []);
   const [showSidebar, setShowSidebar] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [providerStatus, setProviderStatus] = useState(null);
@@ -86,6 +63,8 @@ export default function AlfredWidget({ account }) {
       }
     } catch {
       setMessages([{ role: 'alfred', text: greeting(account) }]);
+    } finally {
+      setReady(true);
     }
   };
 
@@ -223,11 +202,33 @@ export default function AlfredWidget({ account }) {
     }
   };
 
-  const send = async () => {
-    const text = input.trim();
+  // Something typed into the command line. It waits for the conversation to
+  // finish loading: sent sooner, the history landing would wipe it off the
+  // screen while the answer was still on its way.
+  const [asked, setAsked] = useState(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const onAsk = (e) => { setAsked(e.detail); setOpen(true); setMinimized(false); };
+    const onSummon = () => { setOpen(true); setMinimized(false); };
+    window.addEventListener('alfred:ask', onAsk);
+    window.addEventListener('alfred:open', onSummon);
+    return () => {
+      window.removeEventListener('alfred:ask', onAsk);
+      window.removeEventListener('alfred:open', onSummon);
+    };
+  }, []);
+  useEffect(() => {
+    if (!asked || !ready || sending) return;
+    setAsked(null);
+    // No conversation to send it to: leave the words in the box, not nowhere.
+    if (activeSessionId) send(asked); else setInput(asked);
+  }, [asked, ready, sending, activeSessionId]);
+
+  const send = async (given) => {
+    const text = (typeof given === 'string' ? given : input).trim();
     if (!text || sending || !activeSessionId) return;
     const sessionId = activeSessionId;
-    setInput('');
+    if (typeof given !== 'string') setInput('');
     setMessages(prev => [...prev, { role: 'user', text }]);
     setSending(true);
     try {
@@ -247,36 +248,10 @@ export default function AlfredWidget({ account }) {
     }
   };
 
-  if (!open) {
-    return (
-      <button
-        onClick={() => { setOpen(true); setMinimized(false); }}
-        title="Summon Alfred"
-        aria-label="Summon Alfred"
-        className={`fixed bottom-20 mb-safe sm:bottom-6 sm:mb-0 right-4 sm:right-6 z-40
-          w-14 h-14 rounded-full bg-signal-self text-bat-bg flex items-center justify-center
-          shadow-lg hover:brightness-110 transition-all duration-300 ease-soft
-          ${tucked ? 'translate-y-28 sm:translate-y-0 opacity-0 sm:opacity-100 pointer-events-none sm:pointer-events-auto' : ''}`}
-      >
-        <Bot size={26} />
-      </button>
-    );
-  }
-
-  if (minimized) {
-    return (
-      <button
-        onClick={() => setMinimized(false)}
-        className={`fixed bottom-20 mb-safe sm:bottom-6 sm:mb-0 right-4 sm:right-6 z-40
-          px-4 py-2.5 rounded-full bg-bat-surface border border-signal-self/40
-          text-signal-self text-xs font-mono tracking-widest hover:border-signal-self
-          transition-all duration-300 ease-soft flex items-center gap-2
-          ${tucked ? 'translate-y-28 sm:translate-y-0 opacity-0 sm:opacity-100 pointer-events-none sm:pointer-events-auto' : ''}`}
-      >
-        <Bot size={16} /> ALFRED
-      </button>
-    );
-  }
+  // He is summoned from the header. A button pinned to the bottom corner sat
+  // on whatever was in it — the amount, the bin, a row's menu — and tucking
+  // it away on scroll only moved the problem to screens that do not scroll.
+  if (!open || minimized) return null;
 
   const activeSession = sessions.find(s => s.id === activeSessionId);
 
