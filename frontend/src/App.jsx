@@ -1,17 +1,19 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import DashboardLayout from './components/DashboardLayout';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import DashboardLayout, { placesFor } from './components/DashboardLayout';
+import Brief from './components/Brief';
+import CommandLine from './components/CommandLine';
+import { useView } from './utils/useView';
 import MissionsPanel from './components/MissionsPanel';
 import ListRail from './components/ListRail';
 import HabitsPanel from './components/HabitsPanel';
 import LibraryPanel from './components/LibraryPanel';
 import FocusPanel from './components/FocusPanel';
 import FinancePanel from './components/FinancePanel';
-import CountdownSection from './components/CountdownSection';
 import CalendarPanel from './components/CalendarPanel';
 import NotesPanel from './components/NotesPanel';
 import ProfileSettings from './components/ProfileSettings';
 import StatsPanel from './components/StatsPanel';
-import { PageHeader, StatTile, EmptyState, Panel } from './components/ui';
+import { Button } from './components/ui';
 import AlfredWidget from './components/AlfredWidget';
 import AudioPlayer, { trackPresets } from './components/AudioPlayer';
 import { api } from './utils/api';
@@ -50,11 +52,11 @@ function LoginScreen({ onLogin }) {
       <div className="max-w-sm w-full space-y-8">
         <div className="text-center space-y-2">
           <div className="text-signal-self text-5xl font-bold tracking-widest">BAT-BOARD</div>
-          <p className="text-xs text-ink-faint font-mono tracking-widest">SECURE GATEWAY</p>
+          <p className="text-xs text-ink-faint font-mono tracking-widest">Missions, habits, focus and money, with Alfred</p>
         </div>
         <form onSubmit={handleSubmit} className="bg-bat-surface p-6 rounded-lg border border-bat-line space-y-4">
           <h2 className="text-sm font-mono uppercase tracking-widest text-ink-muted">
-            {isRegister ? 'Establish Identity' : 'Authenticate'}
+            {isRegister ? 'Create an account' : 'Sign in'}
           </h2>
           {error && (
             <div className="p-3 bg-signal-late/10 border border-signal-late/30 rounded text-signal-late text-xs">{error}</div>
@@ -87,14 +89,14 @@ function LoginScreen({ onLogin }) {
             disabled={loading}
             className="w-full py-2.5 bg-signal-self text-bat-bg font-bold rounded hover:brightness-110 transition font-mono tracking-widest disabled:opacity-50"
           >
-            {loading ? 'AUTHORIZING...' : isRegister ? 'REGISTER IDENTITY' : 'GAIN ACCESS'}
+            {loading ? 'One moment...' : isRegister ? 'Create account' : 'Sign in'}
           </button>
           <button
             type="button"
             onClick={() => { setIsRegister(!isRegister); setError(null); }}
             className="w-full text-xs text-ink-faint hover:text-ink-muted transition font-mono tracking-wider"
           >
-            {isRegister ? 'Already have access? Sign in' : 'New operative? Register'}
+            {isRegister ? 'Have an account? Sign in' : 'New here? Create an account'}
           </button>
         </form>
       </div>
@@ -111,7 +113,6 @@ const FOCUS_DEFAULT_MINUTES = 30;
 export default function App() {
   const [account, setAccount] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [currentView, setCurrentView] = useState('dashboard');
   const [missions, setMissions] = useState([]);
   const [habits, setHabits] = useState([]);
   const [error, setError] = useState(null);
@@ -119,6 +120,13 @@ export default function App() {
   const [activeTrack, setActiveTrack] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
+  const [currentView, setCurrentView] = useView(focusMode);
+  // What did not load, by name. See fetchAllData.
+  const [missing, setMissing] = useState([]);
+  const [commandOpen, setCommandOpen] = useState(false);
+  // The one thing a screen was asked to open on arrival. `at` makes asking
+  // for the same thing twice two requests rather than one.
+  const [opening, setOpening] = useState(null);
   const [financeEnabled, setFinanceEnabled] = useState(false);
 
   // Lists (Phase 8). `selectedList` is null (All), 'inbox', or a list id —
@@ -182,6 +190,17 @@ export default function App() {
   focusOvertimeRef.current = focusOvertime;
   const focusTimerRef = useRef(null);
 
+  // One place decides what "money is off" means for the UI: hide the entry,
+  // and step out of the Money view if that is where they happen to be
+  // standing — otherwise switching it off leaves them looking at it. Money
+  // has an address now, so arriving there with it off counts too.
+  const currentViewRef = useRef(currentView);
+  currentViewRef.current = currentView;
+  const handleFinanceEnabledChange = useCallback((enabled) => {
+    setFinanceEnabled(!!enabled);
+    if (!enabled && currentViewRef.current === 'finance') setCurrentView('dashboard');
+  }, [setCurrentView]);
+
   // Lists and their open counts. Swallowed, not surfaced: lists are
   // navigation, and a failure here must leave the missions screen working
   // rather than put up an error wall. Also falls back to All when the
@@ -215,14 +234,27 @@ export default function App() {
     try {
       setLoading(true);
       setError(null);
-      const [acc, miss, habs] = await Promise.all([
+      // Settled, not all-or-nothing. One failed request of the three used to
+      // throw the other two away and put an error wall over a working board.
+      // The wall is for when nothing answered; otherwise what loaded is
+      // shown and what did not is named.
+      const [acc, miss, habs] = await Promise.allSettled([
         api.getAccount(),
         api.getMissions(),
         api.getHabits(),
       ]);
-      setAccount(acc);
-      setMissions(miss);
-      setHabits(habs);
+      const failed = [acc, miss, habs].filter((r) => r.status === 'rejected').map((r) => r.reason);
+      const expired = failed.find((err) => err?.message?.includes('Session expired'));
+      if (expired) throw expired;
+      if (failed.length === 3) throw failed[0];
+      if (acc.status === 'fulfilled') setAccount(acc.value);
+      if (miss.status === 'fulfilled') setMissions(miss.value);
+      if (habs.status === 'fulfilled') setHabits(habs.value);
+      setMissing([
+        acc.status === 'rejected' && 'your profile',
+        miss.status === 'rejected' && 'missions',
+        habs.status === 'rejected' && 'habits',
+      ].filter(Boolean));
       setIsAuthenticated(true);
 
       // Pick the clock back up. A session lives on the server; the browser
@@ -279,8 +311,8 @@ export default function App() {
       // actually started using it, because money is the most sensitive thing
       // on the board.
       api.getFinanceSettings()
-        .then((st) => setFinanceEnabled(!!st.finance_enabled))
-        .catch(() => setFinanceEnabled(false));
+        .then((st) => handleFinanceEnabledChange(st.finance_enabled))
+        .catch(() => handleFinanceEnabledChange(false));
 
       // Lists ride alongside the boot data, never in front of it.
       fetchLists();
@@ -315,7 +347,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [fetchLists, fetchSections]);
+  }, [fetchLists, fetchSections, handleFinanceEnabledChange]);
 
   useEffect(() => {
     const token = localStorage.getItem('bat_access_token');
@@ -361,6 +393,9 @@ export default function App() {
       try {
         await api.refreshToken();
       } catch {}
+      // The board too. An installed app is reopened, not reloaded, so
+      // without this the brief is yesterday's until something is tapped.
+      refreshBoardRef.current();
     };
     document.addEventListener('visibilitychange', onVisible);
 
@@ -387,15 +422,12 @@ export default function App() {
     }
   };
 
-  // One place decides what "money is off" means for the UI: hide the entry,
-  // and step out of the Money view if that is where they happen to be
-  // standing — otherwise switching it off leaves them looking at it.
-  const handleFinanceEnabledChange = useCallback((enabled) => {
-    setFinanceEnabled(!!enabled);
-    if (!enabled) {
-      setCurrentView((view) => (view === 'finance' ? 'dashboard' : view));
-    }
-  }, []);
+  const refreshBoardRef = useRef(() => {});
+  refreshBoardRef.current = () => {
+    handleRefreshMissions();
+    handleRefreshHabits();
+    handleRefreshAccount();
+  };
 
   const handleRefreshMissions = async () => {
     try {
@@ -617,7 +649,43 @@ export default function App() {
     setFocusSelectedMissionId(kind === 'mission' ? String(id) : '');
     setFocusSelectedHabitId(kind === 'habit' ? String(id) : '');
     setCurrentView('focus');
-  }, []);
+  }, [setCurrentView]);
+
+  // Open one thing, from the brief or the command line.
+  const handleOpen = useCallback((what, id) => {
+    const home = { mission: 'missions', habit: 'habits', note: 'notes', material: 'library' }[what];
+    setOpening({ what, id, at: Date.now() });
+    setCurrentView(home);
+  }, [setCurrentView]);
+  const openingFor = (what) => (opening?.what === what ? opening : null);
+
+  // The one path a typed line takes to becoming a mission, wherever it was
+  // typed. It is not caught here: whoever is holding the words needs to know
+  // they were not saved.
+  const handleCapture = async ({ title, priority, due_date: due }) => {
+    await api.createMission({
+      title, priority, due_date: due ? `${due}T00:00:00Z` : null, status: 'pending',
+    });
+    await handleRefreshMissions();
+  };
+
+  // Ctrl/Cmd+K anywhere, `/` when not typing. Not during a focus session,
+  // where the whole point of the screen is that there is nothing else.
+  useEffect(() => {
+    if (!isAuthenticated || focusMode) return undefined;
+    const onKey = (e) => {
+      const typing = e.target.closest?.('input, textarea, select, [contenteditable="true"]');
+      const palette = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k';
+      const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey
+        && !typing && !document.querySelector('[role="dialog"]');
+      if (!palette && !slash) return;
+      e.preventDefault();
+      setCommandOpen((open) => (palette ? !open : true));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isAuthenticated, focusMode]);
+
 
   const handleLogout = () => {
     api.logout();
@@ -651,78 +719,12 @@ export default function App() {
     }
   };
 
-  // --- what the dashboard actually reports -----------------------------
-  // Computed once, in one place, so the header strip and the tiles can never
-  // disagree with each other about the same board.
-  const openMissions = useMemo(
-    () => missions.filter((m) => m.status === 'pending' && !m.is_dismissed),
-    [missions]);
-
-  const overdueMissions = useMemo(() => {
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    return openMissions.filter((m) => m.due_date && new Date(m.due_date) < startOfToday);
-  }, [openMissions]);
-
-  const dueTodayMissions = useMemo(() => {
-    const d = new Date();
-    const key = d.toDateString();
-    return openMissions.filter((m) => m.due_date && new Date(m.due_date).toDateString() === key);
-  }, [openMissions]);
-
-  const bestStreak = useMemo(
-    () => habits.reduce((max, h) => Math.max(max, h.streak || 0), 0), [habits]);
-
-  // null means "no habits at all", which is a different thing from "none left".
-  const habitsLeftToday = useMemo(() => {
-    if (!habits.length) return null;
-    const today = new Date().toDateString();
-    return habits.filter(
-      (h) => !(h.last_completed && new Date(h.last_completed).toDateString() === today)).length;
-  }, [habits]);
-
-  const dashboardStats = useMemo(() => {
-    const out = [{ label: 'open', value: openMissions.length }];
-    if (overdueMissions.length) out.push({ label: 'overdue', value: overdueMissions.length, tone: 'late' });
-    if (dueTodayMissions.length) out.push({ label: 'due today', value: dueTodayMissions.length, tone: 'warn' });
-    if (habitsLeftToday) out.push({ label: 'habits left', value: habitsLeftToday, tone: 'warn' });
-    return out;
-  }, [openMissions, overdueMissions, dueTodayMissions, habitsLeftToday]);
-
-  const todayLabel = useMemo(
-    () => new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }), []);
-
-  const operationalLines = useMemo(() => {
-    const lines = [];
-    if (overdueMissions.length) {
-      lines.push({
-        dot: 'bg-signal-late',
-        text: `${overdueMissions.length} mission${overdueMissions.length === 1 ? '' : 's'} past ${overdueMissions.length === 1 ? 'its' : 'their'} date — oldest: ${overdueMissions[0].title}`,
-      });
-    }
-    if (dueTodayMissions.length) {
-      lines.push({
-        dot: 'bg-signal-warn',
-        text: `Due today: ${dueTodayMissions.slice(0, 3).map((m) => m.title).join(', ')}`,
-      });
-    }
-    if (habitsLeftToday) {
-      lines.push({ dot: 'bg-signal-warn', text: `${habitsLeftToday} habit${habitsLeftToday === 1 ? '' : 's'} still to keep today` });
-    } else if (habitsLeftToday === 0) {
-      lines.push({ dot: 'bg-signal-good', text: 'Every habit kept today' });
-    }
-    if (!overdueMissions.length && openMissions.length) {
-      lines.push({ dot: 'bg-signal-good', text: 'Nothing overdue' });
-    }
-    return lines;
-  }, [overdueMissions, dueTodayMissions, habitsLeftToday, openMissions]);
-
   if (loading && localStorage.getItem('bat_access_token')) {
     return (
       <div className="min-h-[100dvh] bg-bat-bg text-ink flex flex-col items-center justify-center font-sans">
         <div className="text-center space-y-4">
           <div className="text-signal-self text-4xl animate-pulse font-bold tracking-widest">BAT-BOARD</div>
-          <div className="text-xs text-ink-faint font-mono tracking-widest">DECRYPTING SECURITY LEDGER...</div>
+          <div className="sr-only" role="status">Loading</div>
         </div>
       </div>
     );
@@ -736,14 +738,14 @@ export default function App() {
     return (
       <div className="min-h-[100dvh] bg-bat-bg text-ink flex flex-col items-center justify-center font-sans px-4">
         <div className="max-w-md w-full bg-bat-surface p-6 rounded-lg border border-signal-late/30 text-center space-y-4">
-          <div className="text-signal-late text-3xl font-bold">BOOT CRITICAL ERROR</div>
+          <div className="text-signal-late text-3xl font-bold">The board did not load</div>
           <p className="text-sm text-ink-muted">{error}</p>
           <div className="pt-2 flex items-center justify-center gap-2">
             <button
               onClick={fetchAllData}
               className="px-4 py-2 bg-bat-raised hover:bg-bat-line-strong text-ink font-semibold rounded text-xs transition duration-200"
             >
-              RETRY BOOT SEQUENCING
+              Try again
             </button>
             {/* The way out. Not every boot failure is one a retry can fix —
                 a stored credential the server will not take puts the same
@@ -753,7 +755,7 @@ export default function App() {
               onClick={handleLogout}
               className="px-4 py-2 text-ink-muted hover:text-ink font-semibold rounded text-xs transition duration-200"
             >
-              SIGN OUT AND START AGAIN
+              Sign out
             </button>
           </div>
         </div>
@@ -791,6 +793,7 @@ export default function App() {
               selectedList={selectedList}
               sections={sections}
               onRefreshSections={fetchSections}
+              openMission={openingFor('mission')}
             />
           </div>
         );
@@ -801,6 +804,7 @@ export default function App() {
             onRefreshHabits={handleRefreshHabits}
             onRefreshAccount={handleRefreshAccount}
             onFocusOn={(id) => handleFocusOn('habit', id)}
+            openHabit={openingFor('habit')}
           />
         );
       case 'library':
@@ -811,7 +815,9 @@ export default function App() {
           />
         );
       case 'finance':
-        return (
+        // Until the setting has answered, neither the ledger nor a claim
+        // that it is off.
+        return financeEnabled && (
           <FinancePanel
             onRefreshAccount={handleRefreshAccount}
           />
@@ -860,7 +866,7 @@ export default function App() {
           />
         );
       case 'notes':
-        return <NotesPanel />;
+        return <NotesPanel openNote={openingFor('note')} />;
       case 'profile':
         return (
           <ProfileSettings
@@ -871,67 +877,18 @@ export default function App() {
         );
       default:
         return (
-          <div className="space-y-6">
-            <div>
-              {/* The header carries facts now. "Tactical overview of ongoing
-                  Gotham defense protocols" occupied the most valuable line on
-                  the screen and said nothing about the board. */}
-              <PageHeader
-                title="BATCAVE COMMAND CENTER"
-                stats={dashboardStats}
-              />
-            </div>
-            <div className={`grid grid-cols-1 gap-4 md:grid-cols-3`}>
-              {/* Only the tile that needs a decision is emphasised. Four
-                  identical tiles told the eye nothing about where to look. */}
-              <StatTile
-                label="Active Missions"
-                value={openMissions.length}
-                hint={overdueMissions.length
-                  ? `${overdueMissions.length} past their date`
-                  : 'nothing overdue'}
-                tone="late"
-                attention={overdueMissions.length > 0}
-                onClick={() => setCurrentView('missions')}
-              />
-              <StatTile
-                label="Habit Streaks"
-                value={bestStreak ? `${bestStreak}d` : '—'}
-                hint={habitsLeftToday === null
-                  ? 'no habits yet'
-                  : habitsLeftToday === 0
-                    ? 'all kept today'
-                    : `${habitsLeftToday} still to keep today`}
-                tone={habitsLeftToday ? 'warn' : 'good'}
-                attention={!!habitsLeftToday}
-                onClick={() => setCurrentView('habits')}
-              />
-              <StatTile
-                label="Bat Level"
-                value={account?.bat_level || '—'}
-                hint={account ? `${account.points} BP` : null}
-                tone="self"
-                onClick={() => setCurrentView('focus')}
-              />
-            </div>
-            <CountdownSection />
-            {/* Was a welcome blurb that never changed. It now reports the
-                day, because that is what an operational status is. */}
-            <Panel title="Operational Status" meta={todayLabel}>
-              {operationalLines.length === 0 ? (
-                <EmptyState compact>Nothing logged yet today</EmptyState>
-              ) : (
-                <ul className="space-y-1.5">
-                  {operationalLines.map((line) => (
-                    <li key={line.text} className="flex items-baseline gap-2 text-xs">
-                      <span className={`w-1 h-1 rounded-full shrink-0 translate-y-[-2px] ${line.dot}`} aria-hidden="true" />
-                      <span className="text-ink-muted">{line.text}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Panel>
-          </div>
+          <Brief
+            missions={missions}
+            habits={habits}
+            lists={lists}
+            onCapture={handleCapture}
+            onGo={setCurrentView}
+            onOpen={handleOpen}
+            onFocusOn={handleFocusOn}
+            onRefreshMissions={handleRefreshMissions}
+            onRefreshHabits={handleRefreshHabits}
+            onRefreshAccount={handleRefreshAccount}
+          />
         );
     }
   };
@@ -948,8 +905,29 @@ export default function App() {
       onTrackChange={handleTrackChange}
       focusMode={focusMode}
       financeEnabled={financeEnabled}
+      onCommand={() => setCommandOpen(true)}
     >
+      {missing.length > 0 && !focusMode && (
+        <div role="alert" className="mb-5 flex items-center justify-between gap-3 rounded-chip
+          bg-signal-late/10 ring-1 ring-signal-late/30 px-4 py-2.5 text-sm text-signal-late">
+          <span>Could not load {missing.join(' or ')}. The rest is up to date.</span>
+          <Button size="sm" onClick={fetchAllData}>Try again</Button>
+        </div>
+      )}
       {renderView()}
+      {commandOpen && !focusMode && (
+        <CommandLine
+          places={placesFor(financeEnabled)}
+          missions={missions}
+          habits={habits}
+          onClose={() => setCommandOpen(false)}
+          onGo={setCurrentView}
+          onOpen={handleOpen}
+          onFocusOn={handleFocusOn}
+          onCapture={handleCapture}
+          onAsk={(text) => window.dispatchEvent(new CustomEvent('alfred:ask', { detail: text }))}
+        />
+      )}
       <AudioPlayer
         activeTrack={activeTrack}
         isPlaying={isPlaying}

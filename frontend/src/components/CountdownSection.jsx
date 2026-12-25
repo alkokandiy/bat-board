@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { api } from '../utils/api.js';
 import { migrateOnce } from '../utils/migrateLocalStorage.js';
-import { PageHeader, Panel, Button, EmptyState, Field, IconButton, fieldClass } from './ui';
+import { Panel, Button, Field, IconButton, fieldClass } from './ui';
 
 const LEGACY_KEY = 'bat_countdown_goals';
 const MIGRATED_FLAG = 'bat_countdown_migrated';
@@ -19,75 +19,18 @@ const TONES = {
   late: 'text-signal-late',
 };
 
-function calcDiff(target, from) {
-  const diff = target.getTime() - from;
-  if (diff <= 0) return { days: 0, hours: 0, minutes: 0, seconds: 0, expired: true };
-  const totalSeconds = Math.floor(diff / 1000);
-  return {
-    days: Math.floor(totalSeconds / 86400),
-    hours: Math.floor((totalSeconds % 86400) / 3600),
-    minutes: Math.floor((totalSeconds % 3600) / 60),
-    seconds: totalSeconds % 60,
-    expired: false,
-  };
-}
-
 /**
- * One clock for the whole screen.
+ * How long is left, in the unit that means something at that distance.
  *
- * Every tile used to run its own `setInterval`, so a page with the three
- * defaults and ten goals ticked thirteen separate timers a second, each
- * re-rendering on its own schedule.
+ * These ran to the second. Nobody plans in seconds, and a page of digits
+ * that never stops moving pulls the eye off the one thing that has changed.
  */
-function useSecondTick() {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-  return now;
-}
-
-function Unit({ value, suffix }) {
-  return (
-    <div className="flex items-baseline">
-      <span className="text-2xl font-bold font-mono tabular-nums text-ink leading-none">{value}</span>
-      <span className="text-[9px] font-mono text-ink-faint ml-1">{suffix}</span>
-    </div>
-  );
-}
-
-function CountdownTile({ label, target, tone = 'self', now, onDelete, onDismiss }) {
-  const diff = calcDiff(new Date(target), now);
-
-  return (
-    <div className="group relative rounded-tile bg-bat-raised ring-1 ring-bat-line p-4
-      transition-all duration-200 ease-soft hover:ring-bat-line-strong">
-      {onDelete && !diff.expired && (
-        <div className="absolute top-1.5 right-1.5 can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
-          <IconButton label={`Delete "${label}"`} icon={Trash2} tone="danger" size={12} onClick={onDelete} />
-        </div>
-      )}
-
-      <div className={`text-[10px] font-mono uppercase tracking-[0.14em] mb-2 truncate pr-6 ${TONES[tone] || TONES.self}`}>
-        {label}
-      </div>
-
-      {diff.expired ? (
-        <div className="space-y-2">
-          <div className="text-signal-good text-sm font-bold">Done</div>
-          {onDismiss && <Button size="sm" onClick={onDismiss}>Clear it</Button>}
-        </div>
-      ) : (
-        <div className="flex items-center gap-3">
-          {diff.days > 0 && <Unit value={diff.days} suffix="d" />}
-          <Unit value={String(diff.hours).padStart(2, '0')} suffix="h" />
-          <Unit value={String(diff.minutes).padStart(2, '0')} suffix="m" />
-          <Unit value={String(diff.seconds).padStart(2, '0')} suffix="s" />
-        </div>
-      )}
-    </div>
-  );
+export function timeLeft(target, now) {
+  const minutes = Math.floor((new Date(target).getTime() - now) / 60000);
+  if (minutes < 0) return null;
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)}h`;
+  return `${Math.floor(minutes / 1440)} days`;
 }
 
 function fromServer(c) {
@@ -104,12 +47,14 @@ export function endOfWeek(from) {
   return d;
 }
 
-export default function CountdownSection() {
+export default function CountdownSection({ now: given }) {
   const [goals, setGoals] = useState([]);
   const [newLabel, setNewLabel] = useState('');
   const [newTarget, setNewTarget] = useState('');
   const [error, setError] = useState(null);
-  const now = useSecondTick();
+  const [adding, setAdding] = useState(false);
+  // Home hands down its own clock, so the page has one and not two.
+  const now = (given || new Date()).getTime();
 
   // One-time legacy migration, then load from the API.
   useEffect(() => {
@@ -147,6 +92,7 @@ export default function CountdownSection() {
       setGoals(prev => [...prev, fromServer(created)]);
       setNewLabel('');
       setNewTarget('');
+      setAdding(false);
     } catch (err) {
       // It used to fail in complete silence — you typed a goal, pressed Add,
       // and nothing happened or appeared.
@@ -166,73 +112,70 @@ export default function CountdownSection() {
   const defaults = useMemo(() => {
     const d = new Date(now);
     return [
-      { label: 'End of week', target: endOfWeek(d).toISOString(), tone: 'steady' },
-      { label: 'End of month', target: new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999).toISOString(), tone: 'warn' },
-      { label: 'End of year', target: new Date(d.getFullYear(), 11, 31, 23, 59, 59, 999).toISOString(), tone: 'late' },
+      { target: endOfWeek(d).toISOString(), short: 'week', tone: 'steady' },
+      { target: new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999).toISOString(), short: 'month', tone: 'warn' },
+      { target: new Date(d.getFullYear(), 11, 31, 23, 59, 59, 999).toISOString(), short: 'year', tone: 'late' },
     ];
-    // Recomputed only when the day changes, not every second.
+    // Recomputed only when the day changes, not every minute.
   }, [new Date(now).toDateString()]);
 
-  const live = goals.filter((g) => new Date(g.target).getTime() > now);
-  const passed = goals.filter((g) => new Date(g.target).getTime() <= now);
-  const soonest = [...live].sort((a, b) => new Date(a.target) - new Date(b.target))[0];
-
-  const stats = [
-    { label: 'goals', value: goals.length },
-    ...(soonest
-      ? [{
-          label: `until ${soonest.label.length > 22 ? soonest.label.slice(0, 21) + '…' : soonest.label}`,
-          value: `${calcDiff(new Date(soonest.target), now).days}d`,
-          tone: 'self',
-        }]
-      : []),
-    ...(passed.length ? [{ label: 'passed', value: passed.length, tone: 'good' }] : []),
-  ];
+  const ordered = [...goals].sort((a, b) => new Date(a.target) - new Date(b.target));
 
   return (
-    <div className="space-y-gutter">
-      {/* "Real-time countdown tracking for critical deadlines and personal
-          goals" described the feature to someone already using it. */}
-      <PageHeader title="COUNTDOWNS" stats={stats} />
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter">
-        {defaults.map(d => (
-          <CountdownTile key={d.label} label={d.label} target={d.target} tone={d.tone} now={now} />
-        ))}
-      </div>
-
-      <Panel title="Your own">
-        {error && (
-          <div className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30 px-3 py-2 text-[11px] text-signal-late mb-3">
-            {error}
-          </div>
-        )}
-        <div className="flex items-end gap-3">
-          <Field label="What for" className="flex-1">
+    <Panel
+      title="Counting down"
+      action={(
+        <IconButton label={adding ? 'Close' : 'Add a countdown'} icon={Plus} aria-expanded={adding}
+          className={adding ? 'rotate-45' : ''} onClick={() => setAdding((v) => !v)} />
+      )}
+      bodyClassName="py-2"
+    >
+      {adding && (
+        <div className="px-4 pb-3 pt-1 space-y-3">
+          {error && (
+            <div role="alert" className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30 px-3 py-2 text-[11px] text-signal-late">
+              {error}
+            </div>
+          )}
+          <Field label="What for">
             <input type="text" value={newLabel} onChange={e => setNewLabel(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addGoal(); } }}
-              placeholder="Thesis hand-in" className={`${fieldClass} text-xs`} />
+              placeholder="Thesis hand-in" className={fieldClass} />
           </Field>
-          <Field label="When" className="flex-1">
+          <Field label="When">
             <input type="datetime-local" value={newTarget} onChange={e => setNewTarget(e.target.value)}
-              className={`${fieldClass} text-xs font-mono`} />
+              className={fieldClass} />
           </Field>
-          <Button tone="self" onClick={addGoal} disabled={!newLabel.trim() || !newTarget} className="mb-0.5">
+          <Button tone="self" onClick={addGoal} disabled={!newLabel.trim() || !newTarget} className="w-full">
             Add
           </Button>
         </div>
-      </Panel>
-
-      {goals.length === 0 ? (
-        <EmptyState>Nothing of your own counting down</EmptyState>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter">
-          {[...live, ...passed].map(g => (
-            <CountdownTile key={g.id} label={g.label} target={g.target} now={now}
-              onDelete={() => deleteGoal(g.id)} onDismiss={() => deleteGoal(g.id)} />
-          ))}
-        </div>
       )}
-    </div>
+
+      <ul>
+        {ordered.map((g) => {
+          const left = timeLeft(g.target, now);
+          return (
+            <li key={g.id} className="flex items-center gap-2 pl-4 pr-2 py-1 text-sm">
+              <span className="flex-1 min-w-0 text-ink">{g.label}</span>
+              {left
+                ? <span className="font-mono text-xs text-signal-self tabular-nums whitespace-nowrap">{left}</span>
+                : <span className="text-xs text-signal-good">Passed</span>}
+              <IconButton label={`Delete "${g.label}"`} icon={Trash2} tone="danger" size={12}
+                onClick={() => deleteGoal(g.id)} />
+            </li>
+          );
+        })}
+      </ul>
+
+      <p className="flex flex-wrap gap-x-3 gap-y-1 px-4 py-2 text-xs">
+        <span className="text-ink-faint">Left in the</span>
+        {defaults.map((d) => (
+          <span key={d.short} className={TONES[d.tone]}>
+            {d.short} <span className="font-mono text-ink-muted tabular-nums">{timeLeft(d.target, now)}</span>
+          </span>
+        ))}
+      </p>
+    </Panel>
   );
 }

@@ -55,6 +55,18 @@ class TestNothingChangesForExistingHabits:
 
     def test_an_unscheduled_habit_describes_itself_as_before(self):
         assert hs.describe(_h("weekly")) == "once a week"
+
+    def test_several_times_a_period_is_not_called_once(self):
+        """The card read "ONCE A WEEK" beside "2 of 3 this week"."""
+        habit = _h("weekly")
+        habit.times_per_period = 3
+        assert hs.describe(habit) == "3 times a week"
+        habit.times_per_period = 2
+        assert hs.describe(habit) == "twice a week"
+        habit.times_per_period = 1
+        assert hs.describe(habit) == "once a week"
+
+    def test_plain_schedules_still_read_as_before(self):
         assert hs.describe(_h("monthly")) == "once a month"
 
 

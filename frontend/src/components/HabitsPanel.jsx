@@ -90,7 +90,7 @@ function EditDialog({ habit, onClose, onSaved }) {
         <div className="p-4 space-y-3.5 text-xs">
           <div className="mx-auto mb-1 h-1 w-10 rounded-full bg-bat-line sm:hidden" />
           <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted">
-            This ritual
+            This habit
           </h3>
 
           {error && (
@@ -129,7 +129,7 @@ function EditDialog({ habit, onClose, onSaved }) {
   );
 }
 
-function AmountDialog({ habit, onClose, onSubmit }) {
+export function AmountDialog({ habit, onClose, onSubmit }) {
   // Pre-filled with what is already logged, in `set` mode: the commonest
   // reason to open this box is that the number in it is wrong, and
   // starting from blank would make correcting a day an exercise in mental
@@ -445,7 +445,7 @@ function HabitRow({ habit, kept, onCheckIn, onDelete, onSetTargetDate, onRest, o
   );
 }
 
-export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAccount, onFocusOn }) {
+export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAccount, onFocusOn, openHabit = null }) {
   // Every field, and the payload, come from the one form the library
   // uses too. See HabitFields.
   const form = useHabitForm();
@@ -457,6 +457,11 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
   // so the panel has a title before its first fetch returns.
   const [detail, setDetail] = useState(null);
   const openDetail = (id, name) => setDetail({ id, name });
+  // Asked for by name, from the brief or the command line.
+  useEffect(() => {
+    const habit = openHabit && habits.find((h) => h.id === openHabit.id);
+    if (habit) openDetail(habit.id, habit.name);
+  }, [openHabit?.at]);
   // Which habit is having an amount typed into it, if any.
   const [logging, setLogging] = useState(null);
   // Which habit is being changed, if any.
@@ -597,10 +602,10 @@ export default function HabitsPanel({ habits = [], onRefreshHabits, onRefreshAcc
 
   return (
     <div className="space-y-4">
-      <PageHeader title="RECURRING RITUALS" stats={habitStats} />
+      <PageHeader title="HABITS" stats={habitStats} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter items-start">
-        <Panel title="New ritual" className="order-2 lg:order-1 lg:sticky lg:top-4">
+        <Panel title="New habit" className="order-2 lg:order-1 lg:sticky lg:top-4">
           {error && (
             <div className="rounded-chip bg-signal-late/10 ring-1 ring-signal-late/30 px-3 py-2 text-[11px] text-signal-late mb-3">
               {error}

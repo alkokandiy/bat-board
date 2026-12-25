@@ -138,9 +138,11 @@ describe('The rail', () => {
 
   it('archives and renames without leaving the rail', async () => {
     const { onArchive, onRename } = renderRail();
-    fireEvent.click(screen.getByRole('button', { name: 'Archive "Gotham"' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More for "Gotham"' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive "Gotham"' }));
     await waitFor(() => expect(onArchive).toHaveBeenCalledWith(5));
-    fireEvent.click(screen.getByRole('button', { name: 'Rename "Gotham"' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More for "Gotham"' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename "Gotham"' }));
     fireEvent.change(screen.getByLabelText('Rename list Gotham'), { target: { value: 'Batcave' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save name for "Gotham"' }));
     await waitFor(() => expect(onRename).toHaveBeenCalledWith(5, 'Batcave'));
@@ -148,7 +150,8 @@ describe('The rail', () => {
 
   it('deleting says where the missions go: the Inbox, not the void', async () => {
     const { onDelete } = renderRail();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete "Gotham"' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More for "Gotham"' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete "Gotham"' }));
     const note = screen.getByText(/missions move to the Inbox/i);
     expect(note).toBeTruthy();
     expect(note.textContent).toMatch(/nothing is deleted/i);
@@ -160,7 +163,8 @@ describe('The rail', () => {
 
   it('the confirmation can be declined and then nothing is sent', async () => {
     const { onDelete } = renderRail();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete "Gotham"' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More for "Gotham"' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete "Gotham"' }));
     fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
     expect(onDelete).not.toHaveBeenCalled();
     expect(screen.queryByText(/missions move to the Inbox/i)).toBeNull();

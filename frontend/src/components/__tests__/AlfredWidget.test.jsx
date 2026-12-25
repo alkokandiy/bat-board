@@ -21,7 +21,7 @@ const account = { username: 'bruce', alfred_address: 'Master Wayne' };
 async function openConversations() {
   render(<AlfredWidget account={account} />);
   await act(async () => {
-    fireEvent.click(screen.getByTitle('Summon Alfred'));
+    window.dispatchEvent(new CustomEvent('alfred:open'));
   });
   await act(async () => {
     fireEvent.click(screen.getByTitle('Conversations'));
@@ -91,5 +91,16 @@ describe('AlfredWidget conversations', () => {
     });
     expect(api.renameAlfredSession).toHaveBeenCalledWith(2, 'Asylum intel');
     expect(screen.getByText('Asylum intel')).toBeInTheDocument();
+  });
+
+  it('sends what was asked from the command line, once he is ready', async () => {
+    api.sendAlfredMessage.mockResolvedValue({ reply: 'Very good.' });
+    render(<AlfredWidget account={{ username: 'bruce' }} />);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('alfred:ask', { detail: 'what is late?' }));
+    });
+    // On screen exactly once: neither lost to the history loading over it
+    // nor sent twice.
+    expect(await screen.findAllByText('what is late?')).toHaveLength(1);
   });
 });

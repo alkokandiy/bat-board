@@ -44,6 +44,9 @@ const renderPanel = (missions) => {
   return { onRefreshMissions, onRefreshAccount };
 };
 
+const openMenu = () => fireEvent.click(
+  screen.getByRole('button', { name: 'More for "Finish the report"' }));
+
 describe('a mission row can be operated without guessing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -61,11 +64,17 @@ describe('a mission row can be operated without guessing', () => {
     for (const name of [
       /^Complete "Finish the report"$/,
       /^Edit "Finish the report"$/,
+      /^More for "Finish the report"$/,
+    ]) {
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    }
+    openMenu();
+    for (const name of [
       /^Duplicate "Finish the report"$/,
       /^Won't do "Finish the report"$/,
       /^Delete "Finish the report"$/,
     ]) {
-      expect(screen.getByRole('button', { name })).toBeTruthy();
+      expect(screen.getByRole('menuitem', { name })).toBeTruthy();
     }
   });
 
@@ -158,17 +167,19 @@ describe('logging time without a timer', () => {
 
   // "I was just working." A record that only exists if you remember to start
   // a clock beforehand is empty on exactly the days with most work in them.
-  it('offers the common lengths on the row, each named', () => {
+  it('offers the common lengths in the menu, each named', () => {
     renderPanel([mission()]);
-    for (const [label, mins] of [['+15m', 15], ['+30m', 30], ['+1h', 60]]) {
-      const btn = screen.getByRole('button', { name: `Log ${mins} minutes on "Finish the report"` });
-      expect(btn.textContent).toBe(label);
+    openMenu();
+    for (const [label, mins] of [['Log 15 minutes', 15], ['Log 30 minutes', 30], ['Log an hour', 60]]) {
+      const btn = screen.getByRole('menuitem', { name: `Log ${mins} minutes on "Finish the report"` });
+      expect(btn.textContent.trim()).toBe(label);
     }
   });
 
   it('writes a backfilled block against that mission', async () => {
     renderPanel([mission()]);
-    fireEvent.click(screen.getByRole('button', { name: /Log 30 minutes/ }));
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Log 30 minutes/ }));
     await waitFor(() => expect(api.logPastFocus).toHaveBeenCalledWith({ minutes: 30, mission_id: 1 }));
     expect(await screen.findByRole('status')).toHaveTextContent('Logged 30m');
   });
@@ -176,14 +187,18 @@ describe('logging time without a timer', () => {
   it('says so when the backend refuses, rather than silently doing nothing', async () => {
     api.logPastFocus.mockRejectedValue(new Error('Blocks may not overlap.'));
     renderPanel([mission()]);
-    fireEvent.click(screen.getByRole('button', { name: /Log 15 minutes/ }));
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Log 15 minutes/ }));
     expect(await screen.findByRole('status')).toHaveTextContent('Blocks may not overlap.');
   });
 
   it('does not offer it on something already finished', () => {
     renderPanel([mission({ status: 'completed' })]);
     fireEvent.click(screen.getByText(/^Done \(1\)$/));
-    expect(screen.queryByRole('button', { name: /Log 30 minutes/ })).toBeNull();
+    openMenu();
+    expect(screen.queryByRole('menuitem', { name: /Log 30 minutes/ })).toBeNull();
+    // Not because the menu failed to open.
+    expect(screen.getByRole('menuitem', { name: /^Delete/ })).toBeTruthy();
   });
 });
 
@@ -567,5 +582,28 @@ describe('A new mission starts dated today', () => {
     const fresh = blankMission();
     expect(fresh.priority).toBe('medium');
     expect(fresh.title).toBe('');
+  });
+});
+
+describe('the quiet row', () => {
+  it('marks a priority only when somebody chose one', () => {
+    renderPanel([mission({ priority: 'medium' }), mission({ id: 2, title: 'Loud', priority: 'high' })]);
+    const row = (title) => screen.getByRole('heading', { name: title }).parentElement;
+    expect(row('Finish the report').textContent).not.toMatch(/medium/);
+    expect(row('Loud').textContent).toMatch(/high/);
+  });
+
+  it('Escape closes the menu and gives the focus back', () => {
+    renderPanel([mission()]);
+    openMenu();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^More for/ }));
+  });
+
+  it('opens the mission it was asked for', () => {
+    render(<MissionsPanel missions={[mission()]} openMission={{ id: 1, at: 1 }}
+      onRefreshMissions={vi.fn()} onRefreshAccount={vi.fn()} />);
+    expect(screen.getByDisplayValue('Finish the report')).toBeTruthy();
   });
 });

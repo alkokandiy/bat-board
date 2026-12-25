@@ -11,10 +11,15 @@ settings = get_settings()
 
 def create_engine_from_url(database_url: str):
     if database_url.startswith("sqlite"):
+        # One shared connection is what an in-memory database needs (each new
+        # connection would open an empty one) and what a file must not have:
+        # the board loads several endpoints at once, and parallel requests on
+        # a single connection read each other's half-finished rows.
+        in_memory = database_url in ("sqlite://", "sqlite:///") or ":memory:" in database_url
         return create_engine(
             database_url,
             connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
+            **({"poolclass": StaticPool} if in_memory else {}),
         )
     return create_engine(database_url, pool_pre_ping=True, pool_recycle=300)
 

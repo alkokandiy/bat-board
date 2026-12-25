@@ -628,7 +628,7 @@ describe('Staying signed in', () => {
     await act(async () => {});
     await act(async () => { vi.advanceTimersByTime(6 * 60 * 1000); });
     await becomeVisible();
-    expect(screen.queryByText(/BOOT CRITICAL ERROR/i)).toBeNull();
+    expect(screen.queryByText(/The board did not load/i)).toBeNull();
   });
 });
 
@@ -743,10 +743,13 @@ describe('When the board cannot boot', () => {
     // A stored credential the server refuses puts the same wall up on
     // every attempt; with only Retry there is no route back to the login
     // screen to get a working one.
-    api.getAccount.mockRejectedValue(new Error('Could not refresh the session (422).'));
+    const refused = new Error('Could not refresh the session (422).');
+    api.getAccount.mockRejectedValue(refused);
+    api.getMissions.mockRejectedValue(refused);
+    api.getHabits.mockRejectedValue(refused);
     render(<App />);
-    expect(await screen.findByText(/BOOT CRITICAL ERROR/i)).toBeTruthy();
-    const out = screen.getByRole('button', { name: /sign out and start again/i });
+    expect(await screen.findByText(/The board did not load/i)).toBeTruthy();
+    const out = screen.getByRole('button', { name: /sign out/i });
     fireEvent.click(out);
     expect(api.logout).toHaveBeenCalled();
   });

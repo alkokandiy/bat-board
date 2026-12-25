@@ -57,8 +57,21 @@ document you had open. Its content is at the end of this file under
 | 42 | A day you did and forgot to tap | ✅ done 2026-12-06 |
 | 43 | A better model behind Alfred | open — waiting on paid API billing |
 | 44 | The library — finite things, moved by a habit | done (2026-12-22) |
+| 45 | The brief — home answers "what now", and you can act on it | done (2026-12-25) |
+| 46 | One line runs everything — find, go, add, ask | done (2026-12-25) |
+| 47 | Places have addresses — reload and back work | done (2026-12-25) |
+| 48 | Quiet rows — a mission is a line, not a slab | done (2026-12-25) |
+| 49 | Nothing on screen that is not true | done (2026-12-25) |
+| 50 | One failed request is not a dead app | done (2026-12-25) |
+| 51 | Quiet habits, and focus modes with names | open |
+| 52 | The signal — push to the phone, rationed | open |
+| 53 | The debrief — closing the day, and the week | open |
+| 54 | It works in the lift — offline reading and queued capture | open |
+| 55 | The first ten minutes — a new board that teaches itself | open |
+| 56 | Money from the line — "3000+5000 lunch cash" | open |
 
-**33 done, 0 open, 4 parked, 9 dropped.**
+**39 done, 6 open, 4 parked, 9 dropped.** 45 onward is the
+master plan of 2026-12-25, at the end of the numbered phases.
 
 ---
 
@@ -1792,6 +1805,97 @@ they were missed:
   history that did not.
 
 ---
+
+
+## Master plan, 2026-12-25 — phases 45 to 56
+
+Written after using the whole app as a new account: signing up, then two
+months of invented data, every screen, desktop and phone.
+
+**The verdict.** The capability is there; the operation is not. Everything
+could be done and nothing was *offered*. Home was the clearest case: three
+second-hand clocks and a set of totals, and not one thing you could act on.
+
+**What a Batcomputer would actually be like.** Not yellow, and not a costume.
+Four behaviours, and they are the test for anything added from here on:
+
+1. **It briefs you.** You sit down and it already knows what is next.
+2. **It is run from one place.** You say it; you do not go looking for the
+   screen that does it.
+3. **The signal means something.** It is lit when something is late or due
+   today, and dark otherwise. An alarm that is always on is decoration.
+4. **It never bluffs.** No "ENCRYPTED", no "SYSTEM ONLINE". The theme is in
+   how it behaves; a false readout is where it turns into fancy dress.
+
+**What the walkthrough found**
+
+| Where | What was wrong | Phase |
+|---|---|---|
+| Home | Nothing could be ticked, kept or added. Habits were counted as "left" on days they did not ask for anything | 45 |
+| Everywhere | No search, no shortcut, no way to add a thing without finding its screen first | 46 |
+| Everywhere | A reload lost your place and went home; Back left the app | 47 |
+| Missions | 13 missions rendered 156 buttons | 48 |
+| Missions | List names cut to "Univers" beside empty space | 48 |
+| Shell, sign-in | Readouts that were never true | 49 |
+| Habits | A three-times-a-week habit was labelled "once a week" | 49 |
+| Boot | One failed request of three replaced the whole app with an error wall | 50 |
+| Phone | Eight tabs in 375px, and home reachable only by knowing the wordmark is a button | 45 |
+| Local setup | Parallel requests shared one SQLite connection and corrupted each other. Production is on Postgres and was never affected | 50 |
+| Focus | The four clock faces are labelled N, F, B, M | 51 |
+| Habits | The form for making a habit takes a third of the screen permanently | 51 |
+
+**45 — The brief.** Home becomes a list of what is asking for you now: late,
+due today, habits still to keep, with the control for each on its row, and an
+undo. Beside it, today's events and your countdowns in days. The signal is lit
+or dark by rule 3. *Done when* a normal day can be run without leaving home.
+
+**46 — One line runs everything.** Ctrl/Cmd+K, `/`, or the button in the
+header. It finds missions, habits, notes and library items, goes to any
+screen, adds a mission with a date said in words, and hands the rest to
+Alfred. Words are only read as a date at the END of the line, and what was
+understood is shown before anything is saved.
+
+**47 — Places have addresses.** A hash per screen. Never lets Back walk out
+of a running focus session — including one opened straight from its address,
+where there is nothing of ours behind it to go back to.
+
+**48 — Quiet rows.** Complete, focus and edit stay on the row; the rest is
+one tap further. Nothing removed. Alfred's floating button went to the header
+for the same reason: wherever it was pinned, it covered a control.
+
+**49 — Nothing that is not true.** The false readouts go. Screens are called
+what they are.
+
+**50 — One failed request is not a dead app.** What loaded is shown; what did
+not is named, with a retry.
+
+**51 — Quiet habits, named faces.** Phase 48 applied to habits: the row says
+what is asked and how far along it is, the form opens when asked for, and the
+clock faces get their names.
+
+**52 — The signal.** Web push to the installed app, for the reminders and
+briefings that today only Telegram can deliver. Goes through the existing
+nudge budget and quiet hours; no new kinds of message. Needs a VAPID key pair
+in the environment and a decision about which messages prefer which channel.
+
+**53 — The debrief.** One screen at the end of the day: what was done, what
+was left, and one tap to move each leftover to tomorrow, a day, or nowhere.
+Weekly, the same over seven days. Reports the record; never grades it.
+
+**54 — Offline.** The last board readable without a connection, and captures
+queued until there is one. Capture only: an offline edit to money or a habit
+can conflict, and a conflict there is a wrong number.
+
+**55 — The first ten minutes.** An empty board that offers three first moves
+instead of a column of zeros.
+
+**56 — Money from the line.** An amount typed first is a spend, through
+`finance_service.resolve_posting` like every other writer, shown in full
+before it is saved.
+
+**The order.** 45–50 together, because the brief, the line and the addresses
+are one change to how the app is held. Then 51, 53, 55, 56, and 52 and 54 last,
+since both add infrastructure.
 
 ## Before phase 0 — the Alfred build (2026-10, absorbed from ROADMAP.md)
 
