@@ -186,12 +186,11 @@ describe('the bottom edge', () => {
 });
 
 describe('what a phone sees first', () => {
-  it('shows the habits before the form for adding one', () => {
-    // Stacked, the form came first, so opening Habits meant looking at an
-    // empty form and scrolling past all of it to reach your own habits.
+  it('shows the habits, and the form for a new one only when asked', () => {
+    // The form once came first, so opening Habits meant scrolling past an
+    // empty form to reach your own habits.
     const src = FILES.find(([n]) => n.endsWith('HabitsPanel.jsx'))[1];
-    expect(src).toMatch(/order-2 lg:order-1/);
-    expect(src).toMatch(/order-1 lg:order-2/);
+    expect(src).toMatch(/making && <NewDialog/);
   });
 
   it('shows one pane at a time in Notes', () => {

@@ -27,6 +27,7 @@ export default function IconButton({ label, icon: Icon, tone = 'plain', size = 1
         text-ink-faint ring-1 ring-transparent bg-transparent
         transition-all duration-200 ease-soft active:scale-[0.94]
         focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60
+        disabled:opacity-30 disabled:pointer-events-none
         ${TONES[tone] || TONES.plain} ${className}`}
       {...rest}
     >

@@ -290,12 +290,12 @@ describe('the summary', () => {
     // when the only asset is cash, and a bare text match then fails for a
     // reason that has nothing to do with the arithmetic.
     const at = (name) => within(within(networth).getByTestId(`finance-figure-${name}`));
-    expect(at('assets').getByText('30 000,00')).toBeTruthy();
-    expect(at('liabilities').getByText('2 000,00')).toBeTruthy();
-    expect(at('net').getByText('28 000,00')).toBeTruthy();
+    expect(at('assets').getByText('30 000')).toBeTruthy();
+    expect(at('liabilities').getByText('2 000')).toBeTruthy();
+    expect(at('net').getByText('28 000')).toBeTruthy();
     // Spendable cash is not net worth: the card debt is not deducted from it,
     // and a deposit would not be added to it.
-    expect(at('on-hand').getByText('30 000,00')).toBeTruthy();
+    expect(at('on-hand').getByText('30 000')).toBeTruthy();
   });
 
   it('says that the list under the figures is the accounts', async () => {
@@ -499,7 +499,7 @@ describe('where the money went', () => {
     const breakdown = await screen.findByTestId('finance-by-category');
     expect(within(breakdown).getByText('75%')).toBeTruthy();
     expect(within(breakdown).getByText('25%')).toBeTruthy();
-    expect(within(breakdown).getByText('750,00')).toBeTruthy();
+    expect(within(breakdown).getByText('750')).toBeTruthy();
   });
 
   it('ranks the categories as the server ranked them', async () => {
@@ -534,7 +534,7 @@ describe('where the money went', () => {
     const kids = await screen.findByTestId('finance-cat-10-children');
     expect(within(kids).getByText('Lunch')).toBeTruthy();
     expect(within(kids).getByText('Dinner')).toBeTruthy();
-    expect(within(kids).getByText('500,00')).toBeTruthy();
+    expect(within(kids).getByText('500')).toBeTruthy();
   });
 
   it('leads with the ring and keeps the twelve months folded away below it', async () => {
@@ -617,9 +617,8 @@ describe('receipts on a row', () => {
       txn({ id: 2, attachment_count: 2, note: 'Taxi' }),
     ]));
     render(<FinancePanel />);
-    const bare = await screen.findByTestId('finance-receipts-1');
-    const kept = screen.getByTestId('finance-receipts-2');
-    expect(bare.getAttribute('data-count')).toBeNull();
+    const kept = await screen.findByTestId('finance-receipts-2');
+    expect(screen.queryByTestId('finance-receipts-1')).toBeNull();
     expect(kept.getAttribute('data-count')).toBe('2');
     // The count is on the row itself: asking per row would be a query each.
     expect(within(kept).getByText('2')).toBeTruthy();
@@ -642,6 +641,50 @@ describe('receipts on a row', () => {
   });
 });
 
+
+describe('what is on a row', () => {
+  const menu = async (over) => {
+    api.getLedger.mockResolvedValue(ledger([txn({ note: 'Somsa', ...over })]));
+    render(<FinancePanel />);
+    fireEvent.click(await screen.findByRole('button', { name: 'More for Somsa' }));
+  };
+
+  it('adds a receipt to a record that has none, from its menu', async () => {
+    await menu({ attachment_count: 0 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add a receipt' }));
+    expect(await screen.findByTestId('receipts-dialog')).toBeTruthy();
+  });
+
+  it('deletes from the menu, and names what', async () => {
+    api.deleteTransaction.mockResolvedValue({});
+    await menu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete Somsa' }));
+    await waitFor(() => expect(api.deleteTransaction).toHaveBeenCalledWith(1));
+  });
+
+  // Red and blue alone say nothing to somebody who cannot tell them apart.
+  it('says in or out with a sign, and gives a transfer neither', async () => {
+    api.getLedger.mockResolvedValue(ledger([
+      txn({ id: 1, amount_minor: 500000 }),
+      txn({ id: 2, kind: 'income', amount_minor: 700000 }),
+      txn({ id: 3, kind: 'transfer', amount_minor: 900000, from_account_name: 'Cash', to_account_name: 'Card' }),
+    ]));
+    render(<FinancePanel />);
+    expect((await screen.findByTestId('finance-row-1')).textContent).toMatch(/-5\u202f000$/);
+    expect(screen.getByTestId('finance-row-2').textContent).toMatch(/\+7\u202f000$/);
+    expect(screen.getByTestId('finance-row-3').textContent).toMatch(/Transfer9\u202f000$/);
+  });
+
+  it('is never without a picture', async () => {
+    api.getLedger.mockResolvedValue(ledger([
+      txn({ id: 1, category_icon: null, category_name: null, category_id: null }),
+      txn({ id: 2, category_icon: '🍜' }),
+    ]));
+    render(<FinancePanel />);
+    expect((await screen.findByTestId('finance-row-1')).textContent).toContain('🏷️');
+    expect(screen.getByTestId('finance-row-2').textContent).toContain('🍜');
+  });
+});
 
 describe('correcting a record that is already there', () => {
   /**
@@ -905,8 +948,8 @@ describe("a card's statement", () => {
     const line = screen.getByTestId('finance-statement-2');
     // Two obligations with two dates. Adding them makes a card look overdue
     // the day after you clear it.
-    expect(within(line).getByText('1 500,00')).toBeTruthy();
-    expect(within(line).getByText('500,00')).toBeTruthy();
+    expect(within(line).getByText('1 500')).toBeTruthy();
+    expect(within(line).getByText('500')).toBeTruthy();
     expect(line.textContent).toMatch(/2026-10-25/);
   });
 
@@ -929,7 +972,7 @@ describe('what you can actually spend', () => {
     const at = (name) => within(within(networth).getByTestId(`finance-figure-${name}`));
     // Savings are yours, but calling them spendable is how a month's budget
     // quietly eats next year's deposit.
-    expect(at('on-hand').getByText('30 000,00')).toBeTruthy();
-    expect(at('assets').getByText('80 000,00')).toBeTruthy();
+    expect(at('on-hand').getByText('30 000')).toBeTruthy();
+    expect(at('assets').getByText('80 000')).toBeTruthy();
   });
 });

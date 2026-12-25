@@ -6,6 +6,7 @@ import { useView } from './utils/useView';
 import MissionsPanel from './components/MissionsPanel';
 import ListRail from './components/ListRail';
 import HabitsPanel from './components/HabitsPanel';
+import Debrief from './components/Debrief';
 import LibraryPanel from './components/LibraryPanel';
 import FocusPanel from './components/FocusPanel';
 import FinancePanel from './components/FinancePanel';
@@ -867,6 +868,14 @@ export default function App() {
         );
       case 'notes':
         return <NotesPanel openNote={openingFor('note')} />;
+      case 'debrief':
+        return (
+          <Debrief
+            onOpen={handleOpen}
+            onRefreshMissions={handleRefreshMissions}
+            onRefreshAccount={handleRefreshAccount}
+          />
+        );
       case 'profile':
         return (
           <ProfileSettings

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ChevronRight, Merge, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '../utils/api';
 import { Button, fieldClass } from './ui';
+import { iconOf } from './IconTile';
 
 /**
  * Shaping the category tree: adding, renaming, re-emojiing, putting away.
@@ -93,7 +94,7 @@ export default function CategoryManager({ categories, kind: initialKind = 'expen
       >
         <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-white/[0.04]">
           <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-ink-muted">
-            {open ? `${open.icon || ''} ${open.name}` : 'Categories'}
+            {open ? `${iconOf(open)} ${open.name}` : 'Categories'}
           </h2>
           <button type="button" onClick={onClose} aria-label="Close categories"
                   className="text-ink-faint hover:text-ink transition-colors">
@@ -224,7 +225,7 @@ function MergePicker({ source, choices, busy, onPick, onCancel }) {
                     onClick={() => onPick(c)}
                     className="rounded-chip bg-bat-surface ring-1 ring-bat-line px-2.5 py-1
                       text-[11px] text-ink hover:ring-bat-line-strong transition-all">
-              {c.icon || ''} {c.name}
+              {iconOf(c)} {c.name}
             </button>
           ))}
         </div>
@@ -246,9 +247,9 @@ function Row({ cat, busy, run, nested, childCount = 0, onOpen, onMerge }) {
       <div className="flex items-center gap-2">
         <button type="button" aria-label={`Emoji for ${cat.name}`}
                 onClick={() => setPicking((v) => !v)}
-                className="h-7 w-7 shrink-0 rounded-chip bg-bat-raised text-base leading-none
+                className="h-10 w-10 shrink-0 rounded-tile bg-bat-raised text-[22px] leading-none
                   hover:ring-1 hover:ring-bat-line-strong transition-all">
-          {cat.icon || '•'}
+          {iconOf(cat)}
         </button>
 
         <input
@@ -288,12 +289,12 @@ function Row({ cat, busy, run, nested, childCount = 0, onOpen, onMerge }) {
 
       {picking && (
         <div data-testid={`emoji-picker-${cat.id}`}
-             className="mt-1.5 grid grid-cols-9 gap-1">
+             className="mt-1.5 grid grid-cols-7 sm:grid-cols-9 gap-1">
           {EMOJI.map((e) => (
             <button key={e} type="button" aria-label={`Use ${e}`}
                     onClick={() => { setPicking(false);
                                      run(() => api.updateFinanceCategory(cat.id, { icon: e })); }}
-                    className="rounded-chip py-1 text-base leading-none hover:bg-bat-raised
+                    className="rounded-chip py-2 text-xl leading-none hover:bg-bat-raised
                       transition-colors">
               {e}
             </button>

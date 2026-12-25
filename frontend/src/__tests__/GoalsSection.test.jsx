@@ -44,8 +44,8 @@ describe('how far off it is', () => {
   it('shows saved against target, not just a bar', async () => {
     await mount();
     const card = screen.getByTestId('goal-7');
-    expect(within(card).getByText('450 000,00')).toBeInTheDocument();
-    expect(within(card).getByText('1 800 000,00')).toBeInTheDocument();
+    expect(within(card).getByText('450 000')).toBeInTheDocument();
+    expect(within(card).getByText('1 800 000')).toBeInTheDocument();
     expect(within(card).getByText('25%')).toBeInTheDocument();
     expect(within(card).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('25');
   });
@@ -118,7 +118,7 @@ describe('whether the date they picked is reachable', () => {
     await mount([withVerdict({ cleared_in: 2, out_of: 6 })]);
     const v = screen.getByTestId('goal-verdict-7');
     // \u202f is the narrow no-break space the money formatter groups with.
-    expect(v.textContent).toMatch(/By 2027-06-20 needs 225\u202f000,00 a month/);
+    expect(v.textContent).toMatch(/By 2027-06-20 needs 225\u202f000 a month/);
     expect(v.textContent).toMatch(/cleared in 2 of 6/);
   });
 

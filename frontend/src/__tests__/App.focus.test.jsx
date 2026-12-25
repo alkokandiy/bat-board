@@ -366,8 +366,9 @@ describe('Focus on this, from the habit list', () => {
     render(<App />);
     await act(async () => {});
     await goTo(/habits/i);
+    fireEvent.click(screen.getByRole('button', { name: 'More for "Fifty press-ups"' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /focus on "fifty press-ups"/i }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Focus on it' }));
     });
     expect(screen.getByRole('button', { name: /focus target/i }))
       .toHaveTextContent('Fifty press-ups');
@@ -377,8 +378,9 @@ describe('Focus on this, from the habit list', () => {
     render(<App />);
     await act(async () => {});
     await goTo(/habits/i);
+    fireEvent.click(screen.getByRole('button', { name: 'More for "Fifty press-ups"' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /focus on "fifty press-ups"/i }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Focus on it' }));
     });
     await act(async () => {
       fireEvent.click(screen.getByText('ENTER FOCUS'));
@@ -398,8 +400,9 @@ describe('Focus on this, from the habit list', () => {
       fireEvent.click(screen.getByRole('button', { name: /focus on "pay the invoice"/i }));
     });
     await goTo(/habits/i);
+    fireEvent.click(screen.getByRole('button', { name: 'More for "Fifty press-ups"' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /focus on "fifty press-ups"/i }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Focus on it' }));
     });
     await act(async () => {
       fireEvent.click(screen.getByText('ENTER FOCUS'));

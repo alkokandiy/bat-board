@@ -836,6 +836,14 @@ class FinanceCategory(Base):
     owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"), nullable=False, index=True)
     owner = relationship("BatAccount", back_populates="finance_categories")
     children = relationship("FinanceCategory", cascade="all, delete-orphan")
+    # For reading only; `children` is the side that writes.
+    parent = relationship("FinanceCategory", remote_side=[id], viewonly=True)
+
+    @property
+    def shown_icon(self) -> str:
+        """What to draw beside it. Never empty, unlike `icon`, which is theirs."""
+        from services import category_icons
+        return category_icons.shown(self)
 
 
 class BatMaterial(Base):

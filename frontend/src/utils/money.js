@@ -45,6 +45,17 @@ export function formatMinor(minor, currency, { sign = false } = {}) {
   return `${prefix}${text}`;
 }
 
+/**
+ * For reading, not for typing: "45 000" rather than "45 000,00".
+ *
+ * The two zeros were on every figure of a currency nobody spends the hundredth
+ * of, and a column of them is what the eye had to get past. Cents that exist
+ * are still shown.
+ */
+export function formatPlain(minor, currency, options) {
+  return formatMinor(minor, currency, options).replace(/,0+$/, '');
+}
+
 /** The same with its currency in front: "UZS 9 876 543,21". */
 export function formatMoney(minor, currency, options) {
   const amount = formatMinor(minor, currency, options);
@@ -294,7 +305,11 @@ export function formatCompact(minor, currency) {
   const exp = exponent(currency);
   const n = Number(minor || 0);
   const major = Math.abs(n) / 10 ** exp;
-  if (major < 1e6) return formatMinor(minor, currency);
+  if (major < 1e6) {
+    // Cut, not rounded: 999 999,99 must not turn into a million here.
+    const whole = major >= 1e4 ? Math.trunc(n / 10 ** exp) * 10 ** exp : minor;
+    return formatPlain(whole, currency);
+  }
 
   const prefix = n < 0 ? '-' : '';
   const [value, suffix] = major >= 1e9 ? [major / 1e9, 'B'] : [major / 1e6, 'M'];
@@ -303,4 +318,11 @@ export function formatCompact(minor, currency) {
   const text = value >= 100 ? String(Math.round(value))
     : String(Math.round(value * 10) / 10).replace('.', ',');
   return `${prefix}${text}${suffix}`;
+}
+
+/** For a square of the calendar on a phone, which holds about five characters: "288k". */
+export function formatTiny(minor, currency) {
+  const major = Math.abs(Number(minor || 0)) / 10 ** exponent(currency);
+  if (major < 1e4 || major >= 999500) return formatCompact(minor, currency);
+  return `${Number(minor) < 0 ? '-' : ''}${Math.round(major / 1000)}k`;
 }

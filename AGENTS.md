@@ -14,8 +14,8 @@ Merging to `main` therefore ships to real users — treat it that way.
 ## Commands
 
 ```bash
-cd backend && .venv/bin/python -m pytest tests/ -q      # 1426 tests
-cd frontend && npx vitest run                           # 777 tests
+cd backend && .venv/bin/python -m pytest tests/ -q      # 1452 tests
+cd frontend && npx vitest run                           # 800 tests
 cd frontend && npm run build
 ```
 

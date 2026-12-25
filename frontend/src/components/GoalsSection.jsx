@@ -3,7 +3,7 @@ import { Pencil, Plus, Target, Trash2 } from 'lucide-react';
 import { api } from '../utils/api';
 import { Button, IconButton } from './ui';
 import { fieldClass } from './ui/Field';
-import { formatMinor, parseToMinor } from '../utils/money';
+import { formatPlain, parseToMinor } from '../utils/money';
 
 /**
  * Things you are saving for.
@@ -63,7 +63,7 @@ function Verdict({ goal }) {
         {' '}needs{' '}
       </span>
       <span className="font-mono tabular-nums text-ink">
-        {formatMinor(v.required_monthly.minor, goal.currency)}
+        {formatPlain(v.required_monthly.minor, goal.currency)}
       </span>
       <span className="text-ink-muted">
         {v.months_left === 0 ? ' outright' : ' a month'}
@@ -99,9 +99,9 @@ function GoalCard({ goal, onEdit }) {
       </div>
 
       <div className="mt-1.5 flex items-baseline gap-1.5 font-mono text-sm tabular-nums">
-        <span className="text-ink">{formatMinor(goal.saved.minor, goal.currency)}</span>
+        <span className="text-ink">{formatPlain(goal.saved.minor, goal.currency)}</span>
         <span className="text-ink-faint text-xs">of</span>
-        <span className="text-ink-muted">{formatMinor(goal.target.minor, goal.currency)}</span>
+        <span className="text-ink-muted">{formatPlain(goal.target.minor, goal.currency)}</span>
         <span className="text-ink-faint text-xs">{goal.currency}</span>
         <span className="ml-auto text-xs text-ink-muted">{pct}%</span>
       </div>

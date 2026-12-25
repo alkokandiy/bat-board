@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Plus, Timer } from 'lucide-react';
+import { Check, Flame, ListChecks, Plus, Timer } from 'lucide-react';
 import { api } from '../utils/api.js';
 import { parseCapture } from '../utils/capture.js';
 import { dayKey, dayLabel, habitsAsking, missionsNow, openMissions } from '../utils/today.js';
@@ -7,6 +7,9 @@ import { PageHeader, Panel, Button, EmptyState, IconButton, fieldClass } from '.
 import BatEmblem from './timer/BatEmblem.jsx';
 import CountdownSection from './CountdownSection.jsx';
 import { AmountDialog } from './HabitsPanel.jsx';
+
+// From here on the day is for closing as much as for doing.
+const EVENING = 18;
 
 // Enough to act on. A hundred late missions is not a brief, it is the
 // missions screen, and the row underneath says how many are over there.
@@ -95,6 +98,24 @@ function HabitLine({ habit, busy, onKeep, onOpen, onFocusOn }) {
   );
 }
 
+function Move({ icon: Icon, title, text, onClick }) {
+  return (
+    <li>
+      <button type="button" onClick={onClick}
+        className="w-full flex items-center gap-4 px-4 py-4 text-left transition-colors
+          can-hover:hover:bg-white/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-self/60">
+        <span className="shrink-0 h-11 w-11 rounded-tile bg-bat-raised inline-flex items-center justify-center text-signal-self">
+          <Icon size={20} aria-hidden="true" />
+        </span>
+        <span>
+          <span className="block text-[15px] font-semibold text-ink">{title}</span>
+          <span className="block mt-0.5 text-xs text-ink-muted">{text}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
 function CaptureLine({ onCapture, now }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -124,6 +145,7 @@ function CaptureLine({ onCapture, now }) {
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
+          id="capture"
           aria-label="Add a mission"
           placeholder="Add a mission — “call the bank friday”"
           maxLength={200}
@@ -318,8 +340,26 @@ export default function Brief({
         )}
       </div>
 
+      {now.getHours() >= EVENING && !empty && (
+        <button type="button" onClick={() => onGo('debrief')}
+          className="w-full flex items-center justify-between gap-3 rounded-card bg-bat-surface ring-1 ring-bat-line
+            px-4 py-3 text-left can-hover:hover:ring-bat-line-strong transition-shadow">
+          <span>
+            <span className="block text-sm font-semibold text-ink">Close the day</span>
+            <span className="block text-xs text-ink-muted">What got done, and what to do with the rest</span>
+          </span>
+          <span aria-hidden="true" className="text-signal-self">→</span>
+        </button>
+      )}
+      {now.getHours() < EVENING && !empty && (
+        <button type="button" onClick={() => onGo('debrief')}
+          className="min-h-[44px] px-1 text-xs text-ink-muted underline-offset-4 can-hover:hover:underline">
+          Look back at your days
+        </button>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_19rem] gap-5 items-start">
-        <Panel title="Now" bodyClassName="pb-2">
+        <Panel title={empty ? 'Three ways to start' : 'Now'} bodyClassName="pb-2">
           {late.length > 0 && (
             <Group label="Late" tone="text-signal-late">{late.slice(0, SHOWN).map(missionRow)}{more(late)}</Group>
           )}
@@ -338,10 +378,17 @@ export default function Brief({
             <Group label="Next up">{next.slice(0, 3).map(missionRow)}</Group>
           )}
           {empty && (
-            <div className="px-4 py-6 space-y-3 text-sm text-ink-muted">
-              <p>Nothing here yet. Type the first thing on your mind in the line above.</p>
-              <Button size="sm" onClick={() => onGo('habits')}>Or start a habit</Button>
-            </div>
+            <ul className="divide-y divide-white/[0.04]">
+              <Move icon={ListChecks} title="Put down one thing you have to do"
+                text="Type it in the line above, with a day: “call the bank friday”"
+                onClick={() => document.getElementById('capture')?.focus()} />
+              <Move icon={Flame} title="Pick one small habit"
+                text="Something you could do even on a bad day"
+                onClick={() => onOpen('habit', 'new')} />
+              <Move icon={Timer} title="Work on something for a while"
+                text="Start the clock. It needs no setting up"
+                onClick={() => onGo('focus')} />
+            </ul>
           )}
           {clear && !empty && next.length === 0 && (
             <EmptyState compact>You are clear for today</EmptyState>

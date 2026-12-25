@@ -77,7 +77,9 @@ class CategoryResponse(BaseModel):
     id: int
     name: str
     kind: str
+    # `icon` is what they chose, or nothing. `shown_icon` is what to draw.
     icon: Optional[str]
+    shown_icon: str
     parent_id: Optional[int]
 
 

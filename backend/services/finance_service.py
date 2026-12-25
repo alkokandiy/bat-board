@@ -837,10 +837,10 @@ def category_report(db: Session, user: models.BatAccount,
     def line(cat_id, bucket, direct_of=None):
         cat = cats.get(cat_id) if cat_id else None
         if cat is not None:
-            name, icon = cat.name, cat.icon
+            name, icon = cat.name, cat.shown_icon
         elif direct_of is not None:
             # The parent's own rows, shown beside its children so the numbers add up.
-            name, icon = direct_of, None
+            name, icon = direct_of["name"], direct_of["icon"]
         else:
             name, icon = UNCATEGORISED, None
         return {"category_id": cat_id, "name": name, "icon": icon,
@@ -850,9 +850,8 @@ def category_report(db: Session, user: models.BatAccount,
     out = []
     for head_id, head in parents.items():
         row = line(head_id, head)
-        head_name = row["name"]
         row["children"] = sorted(
-            (line(cid, b, direct_of=head_name) for cid, b in head["children"].items()),
+            (line(cid, b, direct_of=row) for cid, b in head["children"].items()),
             key=lambda r: -r["amount_minor"])
         # A single child that is just the parent's own rows says nothing.
         if len(row["children"]) == 1 and row["children"][0]["category_id"] is None:
@@ -1206,8 +1205,8 @@ def category_tree(db: Session, user: models.BatAccount, kind: str) -> list:
     for row in rows:
         if row.parent_id is not None:
             children.setdefault(row.parent_id, []).append(row)
-    return [{"id": r.id, "name": r.name, "icon": r.icon,
-             "children": [{"id": c.id, "name": c.name, "icon": c.icon}
+    return [{"id": r.id, "name": r.name, "icon": r.shown_icon,
+             "children": [{"id": c.id, "name": c.name, "icon": c.shown_icon}
                           for c in children.get(r.id, [])]}
             for r in rows if r.parent_id is None]
 
