@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import HabitsPanel from '../components/HabitsPanel';
 import { api } from '../utils/api';
+import { addDays, dayKey, dayLabel } from '../utils/today';
 
 vi.mock('../utils/api', () => ({
   api: {
@@ -913,14 +914,15 @@ describe('an end date', () => {
 
   it('is set from the edit form', async () => {
     open();
+    fireEvent.click(screen.getByRole('button', { name: 'On a date' }));
     fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2027-03-01' } });
     fireEvent.click(screen.getByTestId('habit-edit-save'));
     await waitFor(() => expect(api.updateHabit.mock.calls[0][1].target_date).toBe('2027-03-01'));
   });
 
-  // Emptying the box used to be read as "leave it alone", so a date could
-  // never be taken off.
-  it('is taken off by emptying it, and left alone otherwise', async () => {
+  // Taking it off used to be read as "leave it alone", so a date could
+  // never be removed.
+  it('is taken off by choosing no end, and left alone otherwise', async () => {
     open({ target_date: '2027-03-01T00:00:00Z' });
     fireEvent.click(screen.getByTestId('habit-edit-save'));
     await waitFor(() => expect(api.updateHabit).toHaveBeenCalledTimes(1));
@@ -928,10 +930,58 @@ describe('an end date', () => {
     await waitFor(() => expect(screen.queryByTestId('habit-edit-dialog')).toBeNull());
 
     pick('Edit');
-    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'No end' }));
     fireEvent.click(screen.getByTestId('habit-edit-save'));
     await waitFor(() => expect(api.updateHabit).toHaveBeenCalledTimes(2));
     expect(api.updateHabit.mock.calls[1][1].target_date).toBeNull();
+  });
+
+  const inDays = (n) => dayKey(addDays(new Date(), n));
+  const make = () => fireEvent.click(screen.getByRole('button', { name: 'Start tracking' }));
+
+  it('can be given as a number of days when making one, today being day 1', async () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText('Habit name'), { target: { value: 'Read' } });
+    fireEvent.click(screen.getByRole('button', { name: 'For days' }));
+    fireEvent.change(screen.getByLabelText('For how many days'), { target: { value: '15' } });
+    expect(screen.getByTestId('habit-end-hint')).toHaveTextContent(`Last day: ${dayLabel(inDays(14))}`);
+    make();
+    await waitFor(() => expect(api.createHabit.mock.calls[0][0].target_date).toBe(inDays(14)));
+  });
+
+  it('can be a date when making one, and is not sent when there is none', async () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText('Habit name'), { target: { value: 'Read' } });
+    fireEvent.click(screen.getByRole('button', { name: 'On a date' }));
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: inDays(3) } });
+    make();
+    await waitFor(() => expect(api.createHabit.mock.calls[0][0].target_date).toBe(inDays(3)));
+    cleanup();
+
+    renderForm();
+    fireEvent.change(screen.getByLabelText('Habit name'), { target: { value: 'Read' } });
+    make();
+    await waitFor(() => expect(api.createHabit).toHaveBeenCalledTimes(2));
+    expect(api.createHabit.mock.calls[1][0]).not.toHaveProperty('target_date');
+  });
+
+  // Saving "for ___ days" as "for ever" would drop what they had just asked.
+  it('will not save a number of days that is not one', () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText('Habit name'), { target: { value: 'Read' } });
+    fireEvent.click(screen.getByRole('button', { name: 'For days' }));
+    for (const bad of ['', '0', '-3', '1.5']) {
+      fireEvent.change(screen.getByLabelText('For how many days'), { target: { value: bad } });
+      expect(screen.getByRole('button', { name: 'Start tracking' })).toBeDisabled();
+    }
+  });
+
+  it('can be extended by a number of days from the edit form', async () => {
+    open({ target_date: '2027-03-01T00:00:00Z' });
+    fireEvent.click(screen.getByRole('button', { name: 'For days' }));
+    fireEvent.change(screen.getByLabelText('For how many days'), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('habit-edit-save'));
+    await waitFor(() => expect(api.updateHabit.mock.calls[0][1].target_date).toBe(inDays(0)));
   });
 });
 

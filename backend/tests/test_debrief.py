@@ -144,7 +144,10 @@ def test_over_the_wire(client, headers):
     assert client.get("/api/debrief?span=week", headers=headers).json()["is_today"] is True
 
 
-def test_an_end_date_can_be_taken_off_again(client, headers):
+def test_an_end_date_can_be_taken_off_again(client, auth_headers):
+    # Its own account: the habit it leaves behind has no end, so on the shared
+    # one it turned up in every later test's day.
+    headers = auth_headers("debrief_end")
     made = client.post("/api/habits", headers=headers, json={
         "name": "Until the exam", "frequency": "daily"}).json()
     url = f"/api/habits/{made['id']}"

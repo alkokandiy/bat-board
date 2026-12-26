@@ -31,10 +31,6 @@ function keptThisPeriod(habit) {
   return last.toDateString() === now.toDateString();
 }
 
-function dateKey(value) {
-  return value ? String(value).slice(0, 10) : '';
-}
-
 /**
  * Changing a habit you already keep.
  *
@@ -50,17 +46,12 @@ function EditDialog({ habit, onClose, onSaved }) {
   const form = useHabitForm({ habit, lockedUnit: habit.working_through ? habit.unit : null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [until, setUntil] = useState(dateKey(habit.target_date));
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      await api.updateHabit(habit.id, {
-        ...form.editPayload(),
-        // Only when it changed. null takes the date off.
-        ...(until !== dateKey(habit.target_date) ? { target_date: until || null } : {}),
-      });
+      await api.updateHabit(habit.id, form.editPayload());
       await onSaved();
       onClose();
     } catch (err) {
@@ -93,16 +84,6 @@ function EditDialog({ habit, onClose, onSaved }) {
           )}
 
           <HabitFields form={form} idPrefix="habit-edit" />
-
-          <Field label="Until" hint="Leave it empty to keep going. When the day comes the habit stops asking, and keeps everything it earned.">
-            <input
-              type="date"
-              value={until}
-              onChange={(e) => setUntil(e.target.value)}
-              aria-label="End date"
-              className={fieldClass}
-            />
-          </Field>
 
           {habit.working_through && (
             <p className="text-[10px] leading-relaxed text-ink-faint">

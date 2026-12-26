@@ -243,7 +243,7 @@ def create_habit_for(db: Session, user: models.BatAccount, material_id,
                      step=None, entry_mode: str = "auto",
                      cue: str = None, minimum_viable: str = None,
                      weekdays=None, day_of_month=None, interval_days=None,
-                     times_per_period=None) -> models.BatMaterial:
+                     times_per_period=None, target_date=None) -> models.BatMaterial:
     """Make a habit for this material and point it at it, in one go.
 
     Doing this in two calls from the screen would leave a stray habit behind
@@ -279,7 +279,7 @@ def create_habit_for(db: Session, user: models.BatAccount, material_id,
             db, user, name=name, frequency=frequency, cue=cue,
             minimum_viable=minimum_viable, weekdays=weekdays,
             day_of_month=day_of_month, interval_days=interval_days,
-            times_per_period=times_per_period,
+            times_per_period=times_per_period, target_date=target_date,
             # The unit is the material's, never the caller's. Asking for it
             # twice is asking the two to disagree.
             goal=goal, step=step, unit=material.unit, entry_mode=entry_mode)

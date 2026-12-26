@@ -235,6 +235,8 @@ def _habit_dict(h):
         # carry it, rather than carrying a wrong answer.
         "working_through": getattr(h, "working_through", None),
         "last_completed": _iso(h.last_completed),
+        # The last day it asks for anything; null keeps going.
+        "target_date": h.target_date.date().isoformat() if getattr(h, "target_date", None) else None,
     }
 
 
@@ -383,6 +385,21 @@ def _parse_dt_local(value, field_name, current_user):
     if dt is None or dt.tzinfo is not None:
         return dt
     return dt.replace(tzinfo=user_tz(current_user)).astimezone(timezone.utc)
+
+
+def _habit_end(args, current_user):
+    """A habit's last day, from a date or from "for N days".
+
+    The counting is done here because a model asked to add fifteen days to a
+    date gets it wrong often enough to matter, and nobody would notice until
+    the habit stopped on the wrong day.
+    """
+    if args.get("for_days") is not None:
+        if args.get("target_date"):
+            raise ValueError("Give a number of days or an end date, not both.")
+        last = habit_schedule.last_day_of(local_today(current_user), args["for_days"])
+        return datetime(last.year, last.month, last.day)
+    return _parse_dt(args.get("target_date") or None, "target_date")
 
 
 def _parse_dt(value, field_name):
@@ -693,6 +710,8 @@ WRITE_TOOLS = [
          "day_of_month": {"type": "integer", "description": "monthly only: 1-31. The 31st is clamped to the month's last day, so it still happens in February."},
          "interval_days": {"type": "integer", "description": "interval only: every N days, counted from the day the habit was created."},
          "times_per_period": {"type": "integer", "description": "\"N times a week\", whichever days they land on — the keepable version of a habit somebody does not want pinned to fixed days. Use this OR weekdays, never both: naming the days already says how many. Omit for once per period. Not for an 'interval' habit, which happens once each time it comes round."},
+         "target_date": {"type": "string", "description": "The last day it asks for anything, YYYY-MM-DD. Only if they named a date. Leave both out and it keeps going."},
+         "for_days": {"type": "integer", "description": "How many days it should last, counting today as day 1 — for 'read for 15 days'. Pass their number and never work the date out yourself; the system does. Use this OR target_date."},
 }, "required": ["name"]}},
     {"name": "check_in_habit", "description": "Check in to a habit (streak + points).",
      "parameters": {"type": "object", "properties": {"expected_title": {"type": "string", "description": "The exact title of the record you believe this id refers to, copied from a list you have JUST read. The system compares it with the real record and refuses if they differ."}, 
@@ -727,7 +746,8 @@ WRITE_TOOLS = [
          "step": {"type": "number", "description": "What one tap adds, if they want to log it in parts: 1 page at a time toward 5. Leave it out and a tap logs the whole goal. Cannot be bigger than the goal."},
          "unit": {"type": "string", "description": "What is being counted, in their own word: pages, km, glasses, minutes. Short, lower case, no number in it."},
          "entry_mode": {"type": "string", "enum": ["auto", "manual", "all"], "description": "How they add to it: auto (a tap adds one step), manual (they type the amount), all (a tap logs the whole goal at once). Defaults to auto."},
-         "target_date": {"type": "string", "description": "ISO datetime."},
+         "target_date": {"type": "string", "description": "The last day it asks for anything, YYYY-MM-DD. Only if they named a date. Leave both out and it keeps going."},
+         "for_days": {"type": "integer", "description": "How many days it should last, counting today as day 1 — for 'read for 15 days'. Pass their number and never work the date out yourself; the system does. Use this OR target_date."},
          "clear_target_date": {"type": "boolean", "description": "Take the end date off, so the habit carries on."},
               "weekdays": {"type": "string", "description": "weekly only: which days, e.g. 'Mon,Thu' or '0,3' (Mon=0). ASK which days rather than leaving it out — 'every week' with no day means the habit shows as outstanding all seven days until it is ticked once, which is almost never what someone means."},
          "day_of_month": {"type": "integer", "description": "monthly only: 1-31. The 31st is clamped to the month's last day, so it still happens in February."},
@@ -1926,7 +1946,8 @@ def execute_tool(
             interval_days=args.get("interval_days"),
             times_per_period=args.get("times_per_period"),
             goal=args.get("goal"), step=args.get("step"),
-            unit=args.get("unit"), entry_mode=args.get("entry_mode"))
+            unit=args.get("unit"), entry_mode=args.get("entry_mode"),
+            target_date=_habit_end(args, current_user))
         return {"habit": _habit_dict(h)}
     if name == "log_habit_amount":
         try:
@@ -1961,8 +1982,8 @@ def execute_tool(
             # The same rule for the end date: None takes it off, so it is
             # only ever sent when he was asked to.
             **({"target_date": None} if args.get("clear_target_date")
-               else {"target_date": _parse_dt(args["target_date"], "target_date")}
-               if args.get("target_date") else {}))
+               else {"target_date": _habit_end(args, current_user)}
+               if args.get("target_date") or args.get("for_days") is not None else {}))
         if h is None:
             return {"error": "Habit not found"}
         return {"habit": _habit_dict(h)}
