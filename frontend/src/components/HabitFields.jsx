@@ -1,5 +1,6 @@
 import React from 'react';
 import { Field, Segmented, fieldClass } from './ui';
+import { addDays, dayKey, dayLabel, dueKey } from '../utils/today';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -24,7 +25,31 @@ const EMPTY = {
   entryMode: 'auto',
   dayOfMonth: '',
   intervalDays: '',
+  // How it ends: 'never', after a number of 'days', or on a 'date'.
+  endMode: 'never',
+  endDays: '',
+  endDate: '',
 };
+
+const MAX_END_DAYS = 3650;
+
+/**
+ * The last day it asks for anything, as YYYY-MM-DD, or '' to keep going.
+ *
+ * Today is day one: "15 days" started this morning is fifteen days of
+ * reading, not sixteen. Worked out when asked, never stored in the form, so
+ * the day shown under the box is the day that is sent.
+ */
+export function endKey(values, now = new Date()) {
+  if (values.endMode === 'date') return values.endDate;
+  if (values.endMode !== 'days' || !validDays(values.endDays)) return '';
+  return dayKey(addDays(now, Number(values.endDays) - 1));
+}
+
+function validDays(raw) {
+  const n = Number(raw);
+  return raw !== '' && Number.isInteger(n) && n >= 1 && n <= MAX_END_DAYS;
+}
 
 /**
  * @param lockedUnit  The library passes the material's unit. Counting is then
@@ -64,6 +89,8 @@ export function valuesOf(habit) {
     entryMode: habit.entry_mode || 'auto',
     dayOfMonth: habit.day_of_month ? String(habit.day_of_month) : '',
     intervalDays: habit.interval_days ? String(habit.interval_days) : '',
+    endMode: habit.target_date ? 'date' : 'never',
+    endDate: dueKey(habit.target_date),
   };
 }
 
@@ -99,6 +126,7 @@ export function useHabitForm({ lockedUnit = null, habit = null } = {}) {
       step: values.entryMode === 'auto' && Number(values.step) > 0 ? Number(values.step) : null,
       entry_mode: values.entryMode,
     } : {}),
+    ...(endKey(values) ? { target_date: endKey(values) } : {}),
   });
 
   // An edit is not a creation with fewer fields. Every Optional on the
@@ -108,8 +136,11 @@ export function useHabitForm({ lockedUnit = null, habit = null } = {}) {
   // nothing. Measured against the service, not assumed.
   const editPayload = () => {
     const weekly = values.frequency === 'weekly';
+    const { target_date: end = '', ...rest } = payload();
     return {
-      ...payload(),
+      ...rest,
+      // Only when it changed. null takes the date off.
+      ...(end !== dueKey(habit?.target_date) ? { target_date: end || null } : {}),
       description: values.description.trim(),
       cue: values.cue.trim(),
       minimum_viable: values.minimumViable.trim(),
@@ -126,9 +157,25 @@ export function useHabitForm({ lockedUnit = null, habit = null } = {}) {
     };
   };
 
-  const valid = Boolean(values.name.trim()) && (!counts || Number(values.goal) > 0);
+  // An end that was chosen and not filled in is unfinished, not "no end":
+  // saving it as one would drop the thing they had just asked for.
+  const endValid = values.endMode === 'never'
+    || (values.endMode === 'days' ? validDays(values.endDays) : Boolean(values.endDate));
+  const valid = Boolean(values.name.trim()) && (!counts || Number(values.goal) > 0) && endValid;
 
   return { values, set, reset, payload, editPayload, valid, lockedUnit, counts };
+}
+
+function endHint(values) {
+  if (values.endMode === 'never') return 'It keeps going until you stop it.';
+  if (values.endMode === 'days') {
+    if (!validDays(values.endDays)) return `How many days, from 1 to ${MAX_END_DAYS}. Today is day 1.`;
+    // "15 days" of a Mondays habit is two or three Mondays. Said here,
+    // because the other reading is a fair one.
+    const every = values.frequency === 'daily' ? '' : ' Counts every day on the calendar, not only the ones it asks for.';
+    return `Last day: ${dayLabel(endKey(values))}. Today is day 1.${every}`;
+  }
+  return 'That day is the last one it asks for. Everything it earned is kept.';
 }
 
 export default function HabitFields({ form, idPrefix = 'habit' }) {
@@ -360,6 +407,49 @@ export default function HabitFields({ form, idPrefix = 'habit' }) {
           className={`${fieldClass} h-16 resize-none`}
         />
       </Field>
+
+      <div>
+        <span className="mb-1.5 block text-[10px] font-mono uppercase tracking-[0.14em] text-ink-muted">
+          Until (optional)
+        </span>
+        <Segmented
+          label="Until"
+          value={values.endMode}
+          onChange={(v) => set('endMode', v)}
+          options={[
+            { value: 'never', label: 'No end' },
+            { value: 'days', label: 'For days' },
+            { value: 'date', label: 'On a date' },
+          ]}
+        />
+        {values.endMode === 'days' && (
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={MAX_END_DAYS}
+            value={values.endDays}
+            onChange={(e) => set('endDays', e.target.value)}
+            placeholder="15"
+            aria-label="For how many days"
+            data-testid={`${idPrefix}-end-days`}
+            className={`${fieldClass} mt-2`}
+          />
+        )}
+        {values.endMode === 'date' && (
+          <input
+            type="date"
+            min={dayKey(new Date())}
+            value={values.endDate}
+            onChange={(e) => set('endDate', e.target.value)}
+            aria-label="End date"
+            className={`${fieldClass} mt-2`}
+          />
+        )}
+        <span className="mt-1.5 block text-[10px] leading-snug text-ink-faint" data-testid={`${idPrefix}-end-hint`}>
+          {endHint(values)}
+        </span>
+      </div>
     </>
   );
 }

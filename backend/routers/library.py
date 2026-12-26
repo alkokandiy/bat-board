@@ -169,7 +169,8 @@ def create_habit_for_material(
             minimum_viable=payload.minimum_viable, weekdays=payload.weekdays,
             day_of_month=payload.day_of_month,
             interval_days=payload.interval_days,
-            times_per_period=payload.times_per_period)
+            times_per_period=payload.times_per_period,
+            target_date=payload.target_date)
     except library_service.LibraryError as exc:
         raise HTTPException(
             status_code=404 if "No such" in str(exc) else 400, detail=str(exc))

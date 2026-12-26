@@ -238,9 +238,7 @@ function HabitControl({ material, habits, onChanged }) {
     return api.createMaterialHabit(material.id, body);
   });
 
-  // `counts` is never ticked here, because a material is always counted —
-  // so the goal is checked on its own rather than through form.valid.
-  const canMake = form.values.name.trim() && Number(form.values.goal) > 0;
+  const canMake = form.valid;
 
   return (
     <div className="mt-3 space-y-2">
