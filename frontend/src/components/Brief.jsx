@@ -6,7 +6,7 @@ import { dayKey, dayLabel, habitsAsking, missionsNow, openMissions } from '../ut
 import { PageHeader, Panel, Button, EmptyState, IconButton, fieldClass } from './ui';
 import BatEmblem from './timer/BatEmblem.jsx';
 import CountdownSection from './CountdownSection.jsx';
-import { AmountDialog } from './HabitsPanel.jsx';
+import AmountDialog from './AmountDialog';
 
 // From here on the day is for closing as much as for doing.
 const EVENING = 18;

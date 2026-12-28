@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { api } from '../utils/api';
 import { StatTile, Button, EmptyState } from './ui';
+import AmountDialog from './AmountDialog';
 
 const WEEKDAY_HEADERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
@@ -77,6 +78,8 @@ export default function HabitDetailPanel({ habitId, habitName, habit = null, onC
   const [error, setError] = useState(null);
   const [busyDay, setBusyDay] = useState(null);
   const [version, setVersion] = useState(0);
+  // The day whose amount is being typed, on a habit that counts.
+  const [asking, setAsking] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -116,6 +119,13 @@ export default function HabitDetailPanel({ habitId, habitName, habit = null, onC
    */
   const toggleDay = async (day) => {
     if (!isEditable(day) || busyDay) return;
+    // A habit that counts is asked for its number, whichever way the day
+    // stands. A bare check-in here logged the whole goal, on top of anything
+    // already there, and taking one back threw the real number away.
+    if (data.goal > 0) {
+      setAsking(day);
+      return;
+    }
     setBusyDay(day.date);
     setError(null);
     try {
@@ -135,13 +145,23 @@ export default function HabitDetailPanel({ habitId, habitName, habit = null, onC
     }
   };
 
+  const saveAmount = async (id, amount, mode) => {
+    await api.logHabitAmount(id, { amount, mode, on: asking.date });
+    setVersion((v) => v + 1);
+    await onChanged?.();
+  };
+
   // Escape closes it; every other dialog on the web does, and nothing here
   // is held unsaved — each tap has already been written when it returns.
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
+    const onKey = (e) => { 
+      if (e.key !== 'Escape') return;
+      // The box on top first, then the record under it.
+      if (asking) setAsking(null); else onClose?.();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, asking]);
 
   const currentMonth = toMonthString(new Date());
   const canGoForward = month < currentMonth;
@@ -170,6 +190,7 @@ export default function HabitDetailPanel({ habitId, habitName, habit = null, onC
     // everything, so it looked like the button had done nothing and was only
     // found by scrolling. A record you have to hunt for is a record nobody
     // reads.
+    <>
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-md"
       onClick={onClose}
@@ -260,7 +281,12 @@ export default function HabitDetailPanel({ habitId, habitName, habit = null, onC
               ))}
               {data.days.map((d) => {
                 const editable = isEditable(d);
-                const label = `${d.date}: ${STATE_LABELS[d.state] || d.state}`;
+                const counted = data.goal > 0;
+                const how = counted && d.amount > 0
+                  ? `, ${d.amount} of ${data.goal}${data.unit ? ` ${data.unit}` : ''}` : '';
+                const label = `${d.date}: ${STATE_LABELS[d.state] || d.state}${how}`;
+                const does = counted ? 'Write how much you did'
+                  : d.state === 'done' ? 'Take this check-in back' : 'Check in for this day';
                 return (
                   <button
                     key={d.date}
@@ -271,11 +297,10 @@ export default function HabitDetailPanel({ habitId, habitName, habit = null, onC
                     data-editable={editable || undefined}
                     aria-pressed={editable ? d.state === 'done' : undefined}
                     aria-label={editable
-                      ? `${label}. ${d.state === 'done'
-                        ? 'Take this check-in back' : 'Check in for this day'}`
+                      ? `${label}. ${does}`
                       : label}
                     title={editable
-                      ? `${d.date} · ${STATE_LABELS[d.state]} — tap to change`
+                      ? `${d.date} · ${STATE_LABELS[d.state]}${how} — tap to change`
                       : `${d.date} · ${STATE_LABELS[d.state] || d.state}`}
                     onClick={() => toggleDay(d)}
                     className={`aspect-square w-full rounded-chip flex items-center justify-center
@@ -298,7 +323,9 @@ export default function HabitDetailPanel({ habitId, habitName, habit = null, onC
           </div>
 
           <p className="text-[10px] font-mono text-ink-faint">
-            Tap any day up to today to check in, or to take a check-in back.
+            {data.goal > 0
+              ? `Tap any day up to today to write how ${data.unit ? `many ${data.unit}` : 'much'} you did.`
+              : 'Tap any day up to today to check in, or to take a check-in back.'}
           </p>
 
           <div data-testid="habit-legend" className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -364,7 +391,7 @@ export default function HabitDetailPanel({ habitId, habitName, habit = null, onC
             </p>
           )}
 
-          <div data-testid="habit-figures" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div data-testid="habit-figures" className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <StatTile
               label="Check-in rate"
               value={data.check_in_rate == null ? '—' : `${data.check_in_rate}%`}
@@ -387,5 +414,14 @@ export default function HabitDetailPanel({ habitId, habitName, habit = null, onC
         </div>
       </div>
     </div>
+    {asking && (
+      <AmountDialog
+        habit={{ id: habitId, name: data.name, goal: data.goal, unit: data.unit }}
+        day={asking}
+        onClose={() => setAsking(null)}
+        onSubmit={saveAmount}
+      />
+    )}
+    </>
   );
 }
