@@ -137,6 +137,8 @@ class TestAdherenceCountsRealChances:
             user = db.get(models.BatAccount, uid)
             h = habit_service.create_habit(db, user, name="Gym",
                                            frequency="weekly", weekdays="Mon,Thu")
+            h.created_at = datetime.now(timezone.utc) - timedelta(days=60)
+            db.commit()
             [listed] = habit_service.list_habits(db, user)
             # Four Mondays-or-Thursdays in a fortnight, not fourteen days.
             assert listed.adherence_window == 4
@@ -148,7 +150,9 @@ class TestAdherenceCountsRealChances:
         db = SessionLocal()
         try:
             user = db.get(models.BatAccount, uid)
-            habit_service.create_habit(db, user, name="Press-ups", frequency="daily")
+            h = habit_service.create_habit(db, user, name="Press-ups", frequency="daily")
+            h.created_at = datetime.now(timezone.utc) - timedelta(days=60)
+            db.commit()
             [listed] = habit_service.list_habits(db, user)
             assert listed.adherence_window == 14
         finally:
@@ -159,7 +163,9 @@ class TestAdherenceCountsRealChances:
         db = SessionLocal()
         try:
             user = db.get(models.BatAccount, uid)
-            habit_service.create_habit(db, user, name="Read", frequency="weekly")
+            h = habit_service.create_habit(db, user, name="Read", frequency="weekly")
+            h.created_at = datetime.now(timezone.utc) - timedelta(days=60)
+            db.commit()
             [listed] = habit_service.list_habits(db, user)
             assert listed.adherence_window == 2       # 14 days // 7, as before
         finally:

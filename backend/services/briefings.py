@@ -23,6 +23,7 @@ import httpx
 import structlog
 
 import models
+from services import habit_service
 from services.timezones import user_tz, local_today, local_date, day_bounds_utc
 
 log = structlog.get_logger(__name__)
@@ -158,10 +159,9 @@ def gather_briefing_data(db, user: models.BatAccount, kind: str) -> dict:
     )
 
     habits = db.query(models.BatHabit).filter(models.BatHabit.owner_id == user.id).all()
-    habits_done, habits_left = [], []
-    for h in habits:
-        done = bool(h.last_completed and local_date(h.last_completed, tz) == today)
-        (habits_done if done else habits_left).append(h)
+    habits_left = habit_service.still_to_keep(db, user, habits)
+    habits_done = [h for h in habits
+                   if h.last_completed and local_date(h.last_completed, tz) == today]
 
     # events from now through the next 48h
     horizon = _naive(d_start + timedelta(hours=48))

@@ -1009,3 +1009,16 @@ describe('making one', () => {
     expect(screen.getByRole('dialog', { name: 'New habit' })).toBeTruthy();
   });
 });
+
+describe('correcting a number on a weekly goal', () => {
+  it('opens on what today holds, not on the week', async () => {
+    renderPanel([habit({
+      frequency: 'weekly', goal: 20, unit: 'pages', entry_mode: 'manual',
+      amount_this_period: 7, amount_today: 2,
+    })]);
+    pick('Type an amount');
+    expect(screen.getByTestId('habit-amount-input').value).toBe('2');
+    expect(screen.getByTestId('habit-amount-dialog')).toHaveTextContent('7 of 20 pages so far');
+    expect(screen.getByTestId('habit-amount-dialog')).toHaveTextContent(/just for today/i);
+  });
+});

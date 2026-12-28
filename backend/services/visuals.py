@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 from sqlalchemy.orm import Session
 
 import models
+from services import habit_service
 from services.timezones import day_bounds_utc, local_date, local_today, user_tz
 
 # bat-board palette
@@ -152,10 +153,7 @@ def render_daily_brief(db: Session, user: models.BatAccount):
 
     # habits not yet done today
     habits = db.query(models.BatHabit).filter(models.BatHabit.owner_id == user.id).all()
-    habits_left = sum(
-        1 for h in habits
-        if not (h.last_completed and local_date(h.last_completed, tz) == today)
-    )
+    habits_left = len(habit_service.still_to_keep(db, user, habits))
 
     # next calendar event today or later
     next_event = (

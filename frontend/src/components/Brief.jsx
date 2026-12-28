@@ -258,7 +258,8 @@ export default function Brief({
 
   const keep = (h) => {
     if (h.goal > 0 && h.entry_mode === 'manual') { setLogging(h); return; }
-    const before = h.amount_this_period || 0;
+    // Today's own number: undo sets the day, not the week.
+    const before = h.amount_today ?? h.amount_this_period ?? 0;
     act(`h${h.id}`, () => api.checkInHabit(h.id), onRefreshHabits, (updated) => (h.goal > 0
       ? logged(h, updated, before)
       : {
@@ -430,7 +431,7 @@ export default function Brief({
           habit={logging}
           onClose={() => setLogging(null)}
           onSubmit={async (id, amount, mode) => {
-            const before = logging.amount_this_period || 0;
+            const before = logging.amount_today ?? logging.amount_this_period ?? 0;
             const updated = await api.logHabitAmount(id, { amount, mode });
             say(logged(logging, updated, before));
             await Promise.all([onRefreshHabits(), onRefreshAccount()]);

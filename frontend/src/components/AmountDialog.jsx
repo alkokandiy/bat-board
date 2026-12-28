@@ -17,7 +17,10 @@ const spoken = (date) => new Date(`${date}T00:00:00`)
  *   box is about now.
  */
 export default function AmountDialog({ habit, day = null, onClose, onSubmit }) {
-  const logged = (day ? day.amount : habit.amount_this_period) ?? 0;
+  // Saving replaces one day, so the box opens on one day. On a weekly goal
+  // it opened on the week's total and put all of it onto today.
+  const logged = (day ? day.amount : habit.amount_today ?? habit.amount_this_period) ?? 0;
+  const inAll = day ? logged : habit.amount_this_period ?? logged;
   // A past day with nothing on it opens empty: a waiting 0 has to be deleted
   // before the real number can be typed.
   const start = day && !logged ? '' : String(logged);
@@ -74,7 +77,7 @@ export default function AmountDialog({ habit, day = null, onClose, onSubmit }) {
         <div>
           <h3 className="text-sm font-semibold text-ink">{habit.name}</h3>
           <p className="text-[11px] text-ink-faint font-mono mt-0.5">
-            {day ? `${spoken(day.date)}: ` : ''}{logged} of {habit.goal}{habit.unit ? ` ${habit.unit}` : ''}{day ? '' : ' so far'}
+            {day ? `${spoken(day.date)}: ` : ''}{inAll} of {habit.goal}{habit.unit ? ` ${habit.unit}` : ''}{day ? '' : ' so far'}
           </p>
         </div>
 
@@ -89,7 +92,8 @@ export default function AmountDialog({ habit, day = null, onClose, onSubmit }) {
         />
 
         <Field label={habit.unit ? `How many ${habit.unit}` : 'How many'}
-               hint={day && logged > 0 && mode === 'set' ? 'Put 0 to clear this day.' : undefined}>
+               hint={mode === 'set' && inAll !== logged ? 'Just for today. The other days stay as they are.'
+                 : day && logged > 0 && mode === 'set' ? 'Put 0 to clear this day.' : undefined}>
           {/* No `min` on purpose. The browser's own constraint check
               silently refuses to submit an out-of-range number, which left
               the guard in `submit` unreachable and the person staring at a

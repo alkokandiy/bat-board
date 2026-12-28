@@ -6,6 +6,10 @@ the website. A habit switched from weekly to daily kept its weekdays, and
 the two surfaces could end up disagreeing about the same habit — Alfred went
 through the service and the screen did not.
 """
+from datetime import datetime, timedelta, timezone
+
+import models
+from database import SessionLocal
 
 
 def _habit(client, h, **kw):
@@ -77,6 +81,12 @@ class TestRestDaysOverHttp:
     def test_a_rest_leaves_the_denominator(self, client, auth_headers):
         h = auth_headers("rest_denom")
         hid = _habit(client, h, name="Run")["id"]
+        # Old enough to have had more than one chance.
+        db = SessionLocal()
+        db.get(models.BatHabit, hid).created_at = (
+            datetime.now(timezone.utc) - timedelta(days=60))
+        db.commit()
+        db.close()
         before = next(x for x in client.get("/api/habits", headers=h).json()
                       if x["id"] == hid)["adherence_window"]
         client.post(f"/api/habits/{hid}/rest", headers=h, json={})
