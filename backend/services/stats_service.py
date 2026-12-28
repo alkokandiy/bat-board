@@ -294,6 +294,9 @@ def _habit_scheduled_day(habit: models.BatHabit, day: date, tz) -> bool:
     # Finished is not unfinished: past its last day it asks for nothing.
     if habit_schedule.is_over_on(habit, day):
         return False
+    # Days somebody chose are the days it asks for, wherever it was last kept.
+    if habit_schedule.is_explicitly_scheduled(habit):
+        return habit_schedule.is_due_on(habit, day)
     anchor = habit.last_completed or habit.created_at
     anchor_date = local_date(anchor, tz)
     if habit.frequency == "daily":

@@ -85,6 +85,8 @@ def test_a_weekly_habit_is_measured_in_weeks():
     try:
         user = db.get(models.BatAccount, uid)
         h = _habit(db, uid, frequency="weekly")
+        h.created_at = datetime.now(timezone.utc) - timedelta(days=60)
+        db.commit()
         _log(db, h.id, 0)
 
         [listed] = habit_service.list_habits(db, user)
@@ -131,6 +133,8 @@ def test_a_check_in_response_also_carries_it():
     try:
         user = db.get(models.BatAccount, uid)
         h = _habit(db, uid)
+        h.created_at = datetime.now(timezone.utc) - timedelta(days=60)
+        db.commit()
 
         # Set after the commit, or the refresh inside check-in wipes it.
         checked = habit_service.check_in_habit(db, user, h.id)

@@ -171,19 +171,9 @@ def build_context(db, user: models.BatAccount, local_now: datetime) -> Ctx:
     # How often each is actually being kept. Without this the signals can
     # only see the consecutive run, which is the number this codebase has
     # deliberately stopped leading with. One query for the whole list.
-    habit_service.attach_adherence(db, user, habits)
-    habits_pending = [
-        h for h in habits
-        if not (h.last_completed and local_date(h.last_completed, tz) == today)
-        # Not due today is not outstanding: a Monday-and-Thursday habit was
-        # counted as pending every day of the week, so the signals saw six
-        # failures a week in a habit being kept perfectly.
-        and getattr(h, "due_today", True)
-        # And a rest the person chose is not something to raise with them.
-        # Being nudged about a day you deliberately took off is the same
-        # noise the reminder work was about, wearing a different hat.
-        and not getattr(h, "resting_today", False)
-    ]
+    # Not due, resting, finished or already kept this week is not outstanding,
+    # and none of it is something to raise with them.
+    habits_pending = habit_service.still_to_keep(db, user, habits)
 
     focus_rows = (
         db.query(models.BatFocus)

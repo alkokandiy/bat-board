@@ -205,6 +205,8 @@ class TestRestingIsNotFailing:
         try:
             user = db.get(models.BatAccount, uid)
             h = _habit(db, uid, frequency="daily")
+            h.created_at = datetime.now(timezone.utc) - timedelta(days=60)
+            db.commit()
             plain = habit_service.recent_adherence(db, user, h)["window"]
             habit_service.skip_habit(db, user, h.id)
             rested = habit_service.recent_adherence(db, user, h)["window"]
@@ -430,6 +432,8 @@ class TestAlfredCanDoItToo:
         try:
             user = db.get(models.BatAccount, uid)
             h = _habit(db, uid, name="Run")
+            h.created_at = datetime.now(timezone.utc) - timedelta(days=60)
+            db.commit()
             out = self._run(db, user, "rest_habit",
                             {"habit_id": h.id, "note": "ill"})
             assert out["resting"] is True

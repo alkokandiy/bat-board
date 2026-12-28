@@ -34,6 +34,8 @@ from calendar import monthrange
 from datetime import date, timedelta
 from typing import List, Optional
 
+from services.timezones import local_date, user_tz
+
 WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 _WEEKDAY_NAMES = {name.lower(): i for i, name in enumerate(WEEKDAY_LABELS)}
 _WEEKDAY_NAMES.update({
@@ -83,8 +85,25 @@ def weekdays_label(csv: Optional[str]) -> str:
 
 
 def _start_date(habit) -> Optional[date]:
+    """The day it was made, on its owner's own calendar.
+
+    The UTC date is the day before for anyone east of UTC in the small hours,
+    which shifted "every other day, counted from today" onto the wrong days.
+    """
     created = getattr(habit, "created_at", None)
-    return created.date() if created else None
+    if created is None:
+        return None
+    owner = getattr(habit, "owner", None)
+    return local_date(created, user_tz(owner)) if owner else created.date()
+
+
+def is_flexible(habit) -> bool:
+    """Promised so many times a week or month, on no particular day.
+
+    No single day can have missed one of these; only the week can.
+    """
+    return (getattr(habit, "frequency", "daily") in ("weekly", "monthly")
+            and not is_explicitly_scheduled(habit))
 
 
 def ends_on(habit) -> Optional[date]:

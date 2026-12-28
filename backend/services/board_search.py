@@ -21,6 +21,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 import models
+from services import habit_service
 
 # Below this, two titles are not plausibly the same thing.
 MATCH_FLOOR = 0.45
@@ -83,8 +84,7 @@ def search(db: Session, user: models.BatAccount, query: str,
             rows.append(("mission", m.id, m.title,
                          {"status": m.status, "due_date": str(m.due_date) if m.due_date else None}))
     if want("habit"):
-        for h in db.query(models.BatHabit).filter(
-                models.BatHabit.owner_id == user.id).all():
+        for h in habit_service.list_habits(db, user):
             rows.append(("habit", h.id, h.name, {"streak": h.streak or 0}))
     if want("note"):
         for n in db.query(models.BatNote).filter(

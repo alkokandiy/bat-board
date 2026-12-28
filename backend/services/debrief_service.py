@@ -15,27 +15,13 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 import models
-from services import focus_service, habit_service
+from services import focus_service, habit_schedule, habit_service
 from services.timezones import day_bounds_utc, local_today, user_tz
 
 
 def _mission(m: models.BatMission) -> dict:
     return {"id": m.id, "title": m.title, "priority": m.priority,
             "due_date": m.due_date.date().isoformat() if m.due_date else None}
-
-
-def _is_flexible(habit: models.BatHabit) -> bool:
-    """Promised so many times a week or month, on no particular day.
-
-    No single day can be said to have missed one of these. "Run three times a
-    week" has not failed on Tuesday, and the day-by-day record, which has only
-    days to work with, would call four of the seven a miss.
-    """
-    if habit.frequency == "weekly":
-        return not habit.weekdays
-    if habit.frequency == "monthly":
-        return not habit.day_of_month
-    return False
 
 
 def debrief(db: Session, user: models.BatAccount, day: Optional[date] = None,
@@ -73,16 +59,19 @@ def debrief(db: Session, user: models.BatAccount, day: Optional[date] = None,
     for habit in (db.query(models.BatHabit)
                   .filter(models.BatHabit.owner_id == user.id)
                   .order_by(models.BatHabit.id).all()):
-        states = [d["state"]
-                  for month in sorted({d.strftime("%Y-%m") for d in dates})
+        record = [d for month in sorted({d.strftime("%Y-%m") for d in dates})
                   for d in habit_service.history(db, user, habit.id, month)["days"]
                   if d["date"] in wanted]
+        states = [d["state"] for d in record]
         kept = states.count("done")
-        if _is_flexible(habit):
+        if habit_schedule.is_flexible(habit):
             # Only the week has a number to be measured against.
             times = habit.times_per_period or 1
             asked = (times if span == "week" and habit.frequency == "weekly"
-                     and any(s in ("done", "missed", "today") for s in states) else None)
+                     and any(d["state"] not in ("before", "rested")
+                             and habit_schedule.is_due_on(
+                                 habit, date.fromisoformat(d["date"]))
+                             for d in record) else None)
         else:
             asked = sum(s in ("done", "missed", "today") for s in states)
         rested = states.count("rested")

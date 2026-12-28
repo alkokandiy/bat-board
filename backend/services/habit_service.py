@@ -8,6 +8,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional
 
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 import models
 from services import habit_quantity, habit_schedule, library_service
@@ -203,11 +204,12 @@ def _met_and_window(habit, counts: dict, skipped: frozenset,
     a week" is one kept week, not three.
     """
     target = target_of(habit)
-    met = sum(1 for key, n in counts.items()
-              if n >= target and key not in skipped)
-    window = _window_for(habit, today, days)
+    kept = {key for key, n in counts.items() if n >= target}
+    met = len(kept)
+    window = _window_for(habit, today, days, counts)
     # A rest the person chose was never a chance they had.
-    window = max(1, window - len([k for k in skipped if _within_window(
+    # One they kept anyway was, and it stays kept.
+    window = max(1, window - len([k for k in skipped - kept if _within_window(
         habit, k, today, days)]))
     return min(met, window), window
 
@@ -215,6 +217,47 @@ def _met_and_window(habit, counts: dict, skipped: frozenset,
 def _within_window(habit, key: int, today: date, days: int) -> bool:
     first = habit_schedule.occasion_key(habit, today - timedelta(days=days - 1))
     return first <= key <= habit_schedule.occasion_key(habit, today)
+
+
+def _live_streak(habit, today: date, skipped: frozenset, tz) -> int:
+    """The run as it stands today, not as it stood at the last check-in.
+
+    The stored number only moves when somebody checks in, so a run that ended
+    in October was still "12 in a row" in December, and Alfred was still
+    asking for it to be protected. One missed occasion leaves it standing
+    while the allowance could still save it.
+    """
+    if not habit.streak or habit_schedule.is_over_on(habit, today):
+        return habit.streak or 0
+    last = habit.last_met_period
+    if last is None:
+        if not habit.last_completed:
+            return habit.streak
+        last = habit_schedule.occasion_key(habit, local_date(habit.last_completed, tz))
+    missed = habit_schedule.occasions_missed_between(
+        habit, last, habit_schedule.occasion_key(habit, today), skipped)
+    spare = max(0, GRACE_PER_RUN - (habit.grace_used_in_run or 0))
+    return habit.streak if missed <= spare else 0
+
+
+def still_to_keep(db: Session, current_user: models.BatAccount,
+                  habits: Optional[List[models.BatHabit]] = None) -> List[models.BatHabit]:
+    """The habits that want something today, by one rule.
+
+    The briefing, the status picture and Alfred's own summary each asked only
+    "was it ticked today?", so a finished habit, a rest day and a Mondays-only
+    habit on a Thursday were all reported as left undone.
+    """
+    if habits is None:
+        habits = list_habits(db, current_user)
+    else:
+        attach_adherence(db, current_user, habits)
+    tz = user_tz(current_user)
+    today = local_date(datetime.now(timezone.utc), tz)
+    return [h for h in habits
+            if h.due_today and not h.resting_today
+            and h.done_this_period < h.times_target
+            and not (h.last_completed and local_date(h.last_completed, tz) == today)]
 
 
 def attach_adherence(db: Session, current_user: models.BatAccount,
@@ -237,7 +280,11 @@ def attach_adherence(db: Session, current_user: models.BatAccount,
     tz = user_tz(current_user)
     now = datetime.now(timezone.utc)
     today = local_date(now, tz)
-    since = now - timedelta(days=days)
+    # Two reaches back. The adherence window is a fortnight, but the CURRENT
+    # occasion can be a month long: read through the fortnight alone, a habit
+    # kept on the 1st came undone on the 16th.
+    window_start = now - timedelta(days=days)
+    since = now - timedelta(days=max(days, 32))
     ids = [h.id for h in habits]
 
     done_rows = (
@@ -299,7 +346,12 @@ def attach_adherence(db: Session, current_user: models.BatAccount,
     for habit in habits:
         counts = _counts_by_occasion(habit, completions[habit.id], tz)
         skipped = _keys_from_skip_rows(habit, skips[habit.id])
-        done, window = _met_and_window(habit, counts, skipped, today, days)
+        recent = _counts_by_occasion(
+            habit, [c for c in completions[habit.id]
+                    if c.replace(tzinfo=timezone.utc) >= window_start], tz)
+        done, window = _met_and_window(habit, recent, skipped, today, days)
+        # As loaded, not as an edit: a read must never write the run back.
+        set_committed_value(habit, "streak", _live_streak(habit, today, skipped, tz))
         habit.adherence_done = done
         habit.adherence_window = window
         # What the habit is working through, if anything. The screen needs
@@ -340,13 +392,17 @@ def attach_adherence(db: Session, current_user: models.BatAccount,
                 except (TypeError, ValueError):
                     continue
             habit.amount_this_period = habit_quantity.from_milli(total)
+            # Correcting a number replaces one DAY. On a weekly goal the box
+            # opened on the week's total and saved it all onto today.
+            habit.amount_today = habit_quantity.from_milli(sum(
+                m for iso, m in amounts_by_habit.get(habit.id, []) if iso == today_iso))
         else:
-            habit.amount_this_period = None
+            habit.amount_this_period = habit.amount_today = None
     return habits
 
 
 
-def _window_for(habit, today, days: int) -> int:
+def _window_for(habit, today, days: int, counts: Optional[dict] = None) -> int:
     """How many chances this habit genuinely had over the last `days`.
 
     Raw day counting punished a habit for the days it was never meant to
@@ -356,6 +412,14 @@ def _window_for(habit, today, days: int) -> int:
     today changes meaning.
     """
     start = today - timedelta(days=days - 1)
+
+    # Nor did it have any before it existed: a habit made yesterday read
+    # "1 of your last 14". A record that reaches back further than the habit
+    # was filled in on purpose, and is taken at its word.
+    made = habit_schedule._start_date(habit)
+    if (made is not None and start < made <= today
+            and all(k >= habit_schedule.occasion_key(habit, made) for k in counts or {})):
+        start = made
 
     # A habit stops having chances when it ends. Without this the fallback
     # below counted raw periods and never heard about the end date, so a
@@ -563,13 +627,15 @@ def update_habit(
         habit.name = name
     if description is not None:
         habit.description = description
-    if frequency is not None:
-        habit.frequency = frequency
     if cue is not None:
         # "" clears the cue rather than storing an empty string.
         habit.cue = cue.strip() or None
     if minimum_viable is not None:
         habit.minimum_viable = minimum_viable.strip() or None
+    was = (habit.frequency, habit.weekdays, habit.day_of_month,
+           habit.interval_days, habit.times_per_period)
+    if frequency is not None:
+        habit.frequency = frequency
     if any(v is not None for v in (frequency, weekdays, day_of_month,
                                    interval_days, times_per_period)):
         # Validated against the frequency the habit will HAVE, and applied as
@@ -591,7 +657,12 @@ def update_habit(
         # a stored one would be comparing days against week numbers. Cleared
         # rather than converted: the next check-in derives it from
         # last_completed, which is the same calendar fact read the new way.
-        habit.last_met_period = None
+        # Only when it really changed: the form sends the schedule on every
+        # save, and clearing it for a rename let the next check-in continue a
+        # run that had already broken.
+        if was != (habit.frequency, habit.weekdays, habit.day_of_month,
+                   habit.interval_days, habit.times_per_period):
+            habit.last_met_period = None
     if any(v is not _NOT_SET for v in (goal, step, unit, entry_mode)):
         # A linked habit counts the material's unit, and only a counting
         # habit can move one at all. Both are checked on the way IN to a
@@ -737,12 +808,10 @@ def _rebuild_run(db: Session, current_user: models.BatAccount, habit, tz) -> Non
     counts = _counts_by_occasion(habit, stamps, tz)
     skipped = _skip_keys(db, current_user, habit, tz)
     target = target_of(habit)
-    # `k not in skipped` mirrors `_met_and_window`, so a rested occasion is
-    # counted the same way in both. It is belt and braces rather than the
-    # protection itself: the run steps over a rest because
-    # `occasions_missed_between` is given the skip keys below, which is why
-    # removing this clause leaves every test green.
-    met = sorted(k for k, n in counts.items() if n >= target and k not in skipped)
+    # Kept is kept, rested or not, exactly as `_met_and_window` has it. One
+    # rest belongs to a whole week on a "three times a week" habit, and used
+    # to throw away a week that had already been kept.
+    met = sorted(k for k, n in counts.items() if n >= target)
 
     streak = 0
     grace = 0
@@ -856,7 +925,11 @@ def check_in_habit_on(db: Session, current_user: models.BatAccount,
 
 def remove_check_in(db: Session, current_user: models.BatAccount,
                     habit_id: int, on: Optional[str] = None):
-    """Take back every check-in on a day, and replay the run.
+    """Take back every check-in on a DAY, and replay the run.
+
+    The day, not the occasion it belongs to: on a "three times a week" habit
+    those are different things, and un-ticking Tuesday used to delete Monday
+    and Wednesday with it.
 
     Its partner. A calendar you can tap is a calendar you can mistap, and an
     edit that only goes one way is a trap rather than a correction. Each
@@ -901,12 +974,14 @@ def remove_check_in(db: Session, current_user: models.BatAccount,
     rows = (db.query(models.HabitCompletionLog)
             .filter(models.HabitCompletionLog.habit_id == habit.id).all())
     doomed = [r for r in rows if r.completed_at
-              and habit_schedule.occasion_key(
-                  habit, local_date(r.completed_at, tz)) == key]
+              and local_date(r.completed_at, tz) == day]
     if not doomed:
         return attach_adherence(db, current_user, [habit])[0]
 
-    paid_for = min(len(doomed), target_of(habit))
+    # Only the first `target` of an occasion were ever paid for.
+    held = _counts_by_occasion(habit, [r.completed_at for r in rows], tz).get(key, 0)
+    target = target_of(habit)
+    paid_for = min(held, target) - min(held - len(doomed), target)
     for row in doomed:
         db.delete(row)
     db.flush()
@@ -974,7 +1049,7 @@ def daily_amounts(db: Session, current_user: models.BatAccount, habit) -> dict:
 
 
 def _reconcile_occasion(db: Session, current_user: models.BatAccount, habit,
-                        key: int, day: date, tz) -> int:
+                        key: int, day: date, tz, grew: bool = False) -> int:
     """Make this occasion's completion rows match what its total earns.
 
     Returns the points moved, which may be negative. Adds rows at midday on
@@ -995,6 +1070,11 @@ def _reconcile_occasion(db: Session, current_user: models.BatAccount, habit,
         key=lambda r: r.completed_at)
 
     delta = deserved - len(here)
+    if grew:
+        # Doing more never takes a day back. The goal is only known as it is
+        # NOW, so without this, adding two pages to a day kept under a smaller
+        # goal un-kept it.
+        delta = max(0, delta)
     if delta == 0:
         return 0
 
@@ -1004,8 +1084,11 @@ def _reconcile_occasion(db: Session, current_user: models.BatAccount, habit,
             db.add(models.HabitCompletionLog(
                 habit_id=habit.id, completed_at=at.replace(tzinfo=None)))
     else:
-        # Newest first: the last thing logged is the thing being taken back.
-        for row in list(reversed(here))[:-delta]:
+        # The day being corrected first, then the newest. Newest alone cleared
+        # Monday's pages and un-ticked Wednesday.
+        here.sort(key=lambda r: (local_date(r.completed_at, tz) != day,
+                                 -r.completed_at.timestamp()))
+        for row in here[:-delta]:
             db.delete(row)
     db.flush()
 
@@ -1047,28 +1130,48 @@ def log_amount(db: Session, current_user: models.BatAccount, habit_id: int,
     if milli > habit_quantity.MAX_MILLI:
         raise ValueError("That amount is too large to chart.")
 
-    if mode == "set":
-        (db.query(models.BatHabitAmount)
-         .filter(models.BatHabitAmount.habit_id == habit.id,
-                 models.BatHabitAmount.owner_id == current_user.id,
-                 models.BatHabitAmount.local_date == day.isoformat())
-         .delete(synchronize_session=False))
-    elif mode != "add":
+    if mode not in ("add", "set"):
         raise ValueError("An amount is either added or set.")
 
-    # A set to zero clears the day rather than storing a row saying nothing
-    # happened, which would read as "logged 0" on every chart.
-    if milli > 0 or mode == "add":
+    # Where this one went, decided now and never again. A material's progress
+    # is the sum of the rows that say they are its.
+    material_id = habit.material_id
+    grew = mode == "add"
+    if mode == "set":
+        # The difference is applied, rather than the day rewritten: rewriting
+        # it handed every page to whatever book is linked NOW, so fixing last
+        # week's number moved it out of last week's book.
+        rows = (db.query(models.BatHabitAmount)
+                .filter(models.BatHabitAmount.habit_id == habit.id,
+                        models.BatHabitAmount.owner_id == current_user.id,
+                        models.BatHabitAmount.local_date == day.isoformat())
+                .order_by(models.BatHabitAmount.id.desc()).all())
+        change = milli - sum(int(r.amount_milli or 0) for r in rows)
+        grew = change >= 0 and milli > 0
+        if rows and day != today:
+            material_id = rows[0].material_id
+        excess = max(0, -change)
+        for row in rows:
+            cut = min(excess, int(row.amount_milli or 0))
+            excess -= cut
+            row.amount_milli = int(row.amount_milli or 0) - cut
+            if row.amount_milli == 0:
+                db.delete(row)
+        milli_to_add = max(0, change)
+    else:
+        milli_to_add = milli
+
+    # Nothing to add is no row, rather than one saying nothing happened,
+    # which would read as "logged 0" on every chart.
+    if milli_to_add > 0:
         db.add(models.BatHabitAmount(
             habit_id=habit.id, owner_id=current_user.id,
-            local_date=day.isoformat(), amount_milli=milli,
-            # Where this one went, decided now and never again. A material's
-            # progress is the sum of the rows that say they are its.
-            material_id=habit.material_id))
+            local_date=day.isoformat(), amount_milli=milli_to_add,
+            material_id=material_id))
     db.flush()
 
     key = habit_schedule.occasion_key(habit, day)
-    points = _reconcile_occasion(db, current_user, habit, key, day, tz)
+    points = _reconcile_occasion(db, current_user, habit, key, day, tz, grew=grew)
     if points:
         _pay(db, current_user, habit, points,
              (f"Reached the goal on '{habit.name}' for {day.isoformat()}"
@@ -1090,6 +1193,19 @@ def log_amount(db: Session, current_user: models.BatAccount, habit_id: int,
     db.refresh(habit)
     db.refresh(current_user)
     return attach_adherence(db, current_user, [habit])[0]
+
+
+def _replay_past(db: Session, current_user: models.BatAccount, habit, day: date) -> None:
+    """Resting a day that has gone by changes what the run is made of.
+
+    Only when the run has already walked past it. Otherwise the next check-in
+    reads the rest itself.
+    """
+    tz = user_tz(current_user)
+    last = habit.last_met_period
+    if last is not None and habit_schedule.occasion_key(habit, day) < last:
+        db.flush()
+        _rebuild_run(db, current_user, habit, tz)
 
 
 def skip_habit(db: Session, current_user: models.BatAccount, habit_id: int,
@@ -1124,6 +1240,7 @@ def skip_habit(db: Session, current_user: models.BatAccount, habit_id: int,
             "habit_id": habit.id, "name": habit.name, "date": iso,
             "note": (note or "").strip() or None,
         })
+        _replay_past(db, current_user, habit, day)
         db.commit()
     elif note:
         existing.note = note.strip() or None
@@ -1151,6 +1268,7 @@ def unskip_habit(db: Session, current_user: models.BatAccount, habit_id: int,
         auto_log_event(db, current_user.id, "habit_rest_day_cleared", {
             "habit_id": habit.id, "name": habit.name, "date": iso,
         })
+        _replay_past(db, current_user, habit, date.fromisoformat(iso))
     db.commit()
     return {"habit_id": habit.id, "name": habit.name, "date": iso,
             "resting": False, "was_resting": bool(removed)}
@@ -1250,6 +1368,17 @@ def history(db: Session, current_user: models.BatAccount, habit_id: int,
     amounts = (daily_amounts(db, current_user, habit)
                if habit_quantity.is_quantified(habit) else {})
 
+    # A promise of so many times a week is kept or missed by the WEEK. Judged
+    # day by day, "three times a week" kept perfectly was four misses.
+    flexible = habit_schedule.is_flexible(habit)
+    target = target_of(habit)
+    by_occasion: dict = {}
+    for d, n in done_counts.items():
+        k = habit_schedule.occasion_key(habit, d)
+        by_occasion[k] = by_occasion.get(k, 0) + n
+    rested_keys = {habit_schedule.occasion_key(habit, d) for d in rested}
+    end = habit_schedule.ends_on(habit)
+
     days = []
     due_count = done_in_month = rested_in_month = missed = 0
     amount_in_month = 0
@@ -1267,17 +1396,19 @@ def history(db: Session, current_user: models.BatAccount, habit_id: int,
         # as failures — telling someone they missed something that had not
         # been invented yet, which is both false and discouraging on day one.
         existed = started_on is None or day >= started_on
+        key = habit_schedule.occasion_key(habit, day)
+        occasion_met = by_occasion.get(key, 0) >= target
         if count:
             state = "done"
             done_in_month += 1
-            if is_due:
+            if is_due and not flexible:
                 done_on_due += 1
         elif not existed:
             state = "before"
         elif day in rested:
             state = "rested"
             rested_in_month += 1
-        elif not is_due:
+        elif not is_due or (flexible and (occasion_met or day < today)):
             state = "not_due"
         elif day == today:
             # Today is its OWN state, not a miss and not the future. The day
@@ -1301,7 +1432,28 @@ def history(db: Session, current_user: models.BatAccount, habit_id: int,
         else:
             state = "missed"
             missed += 1
-        if is_due and day < today and existed and state != "rested":
+        if flexible:
+            closes = day == end or habit_schedule.occasion_key(
+                habit, day + timedelta(days=1)) != key
+            if closes and is_due:
+                began = day
+                while habit_schedule.occasion_key(habit, began - timedelta(days=1)) == key:
+                    began -= timedelta(days=1)
+                if occasion_met:
+                    due_count += 1
+                    done_on_due += 1
+                elif (day < today and key not in rested_keys
+                      # A week it was made halfway through was never a whole
+                      # chance.
+                      and (started_on is None or began >= started_on)):
+                    due_count += 1
+                    missed += 1
+                    if state == "not_due":
+                        # One red square, on the day the week ran out.
+                        state = "missed"
+        elif is_due and existed and state != "rested" and (day < today or count):
+            # Today counts once it is kept. Leaving it out here and in the
+            # numerator below made two days kept out of two read as 200%.
             due_count += 1
         # Whether this square can be tapped, decided HERE rather than read off
         # the state in the browser. Three of the four things it depends on —
@@ -1346,7 +1498,7 @@ def history(db: Session, current_user: models.BatAccount, habit_id: int,
         # a division.
         "check_in_rate": round(done_on_due / due_count * 100) if due_count else None,
         "total_check_ins": sum(done_counts.values()),
-        "streak": habit.streak,
+        "streak": _live_streak(habit, today, frozenset(rested_keys), tz),
         "best_streak": habit.best_streak,
         # Null on a plain habit rather than 0: "no pages this month" and
         # "this habit has nothing to count" are different sentences.

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 import models
 from config import get_settings
-from services import alfred_tools, library_service, llm_provider
+from services import alfred_tools, habit_service, library_service, llm_provider
 from services.alfred_tools import (
     DESTRUCTIVE_TOOL_NAMES,
     TOOL_NAMES,
@@ -1223,11 +1223,7 @@ def degraded_reply(db: Session, user: models.BatAccount) -> str:
                    if m.due_date is not None and _as_aware(m.due_date) < due_cut]
         habits = db.query(models.BatHabit).filter(
             models.BatHabit.owner_id == user.id).all()
-        from services.timezones import local_date, user_tz
-        tz = user_tz(user)
-        unticked = [h for h in habits
-                    if not (h.last_completed
-                            and local_date(h.last_completed, tz) == today)]
+        unticked = habit_service.still_to_keep(db, user, habits)
 
         def _plural(n: int, word: str) -> str:
             return f"{n} {word}" if n == 1 else f"{n} {word}s"
