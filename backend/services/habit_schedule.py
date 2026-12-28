@@ -101,6 +101,17 @@ def ends_on(habit) -> Optional[date]:
     return target.date() if hasattr(target, "date") else target
 
 
+MAX_END_DAYS = 3650
+
+
+def last_day_of(start: date, days) -> date:
+    """The last day of "for N days" beginning on `start`, which is day one."""
+    count = int(days)
+    if not 1 <= count <= MAX_END_DAYS:
+        raise ValueError(f"The number of days must be between 1 and {MAX_END_DAYS}.")
+    return start + timedelta(days=count - 1)
+
+
 def is_over_on(habit, day: date) -> bool:
     """Has this habit finished by this day?
 

@@ -85,3 +85,4 @@ class NewHabitForMaterial(BaseModel):
     day_of_month: Optional[int] = Field(default=None, ge=1, le=31)
     interval_days: Optional[int] = Field(default=None, ge=1, le=365)
     times_per_period: Optional[int] = Field(default=None, ge=1, le=50)
+    target_date: Optional[datetime] = None

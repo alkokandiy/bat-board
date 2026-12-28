@@ -328,7 +328,8 @@ class BatHabitBase(BaseModel):
     entry_mode: Optional[Literal["auto", "manual", "all"]] = None
 
 class BatHabitCreate(BatHabitBase):
-    pass
+    # The last day it asks for anything. None keeps it going.
+    target_date: Optional[datetime] = None
 
 class BatHabitUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=200)
@@ -1132,6 +1133,7 @@ def create_habit(
             step=habit_data.step,
             unit=habit_data.unit,
             entry_mode=habit_data.entry_mode,
+            target_date=habit_data.target_date,
         )
     except ValueError as exc:
         # A contradictory schedule is the caller's mistake, not a crash.

@@ -15,6 +15,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 import models
+from services import habit_schedule
 from services.focus_service import FOCUS_MODES
 from services.timezones import day_bounds_utc, local_date, local_today, user_tz
 
@@ -289,6 +290,9 @@ def year_activity(db: Session, current_user: models.BatAccount, year: int) -> di
 def _habit_scheduled_day(habit: models.BatHabit, day: date, tz) -> bool:
     """Decide whether a habit is 'due' on a given local day, from its frequency field."""
     if local_date(habit.created_at, tz) > day:
+        return False
+    # Finished is not unfinished: past its last day it asks for nothing.
+    if habit_schedule.is_over_on(habit, day):
         return False
     anchor = habit.last_completed or habit.created_at
     anchor_date = local_date(anchor, tz)

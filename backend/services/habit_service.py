@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 import models
 from services import habit_quantity, habit_schedule, library_service
 from services.common import auto_log_event, calculate_bat_level
-from services.timezones import local_date, user_tz
+from services.timezones import local_date, local_today, user_tz
 
 
 def list_habits(
@@ -39,7 +39,11 @@ def create_habit(
     step=None,
     unit: Optional[str] = None,
     entry_mode: Optional[str] = None,
+    target_date: Optional[datetime] = None,
 ) -> models.BatHabit:
+    # Their day, not the server's. Today itself is fine: one day is a run.
+    if target_date is not None and target_date.date() < local_today(current_user):
+        raise ValueError("That end date has already passed.")
     schedule = habit_schedule.validate(
         frequency, weekdays=weekdays, day_of_month=day_of_month,
         interval_days=interval_days)
@@ -54,6 +58,7 @@ def create_habit(
         **schedule,
         **habit_quantity.validate(goal=goal, step=step, unit=unit,
                                   entry_mode=entry_mode),
+        target_date=target_date,
         streak=0,
         owner_id=current_user.id,
     )

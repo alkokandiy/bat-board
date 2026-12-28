@@ -10,9 +10,13 @@ earned, `best_streak` is untouched, and the days before the end still
 count for and against it exactly as they did.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
-from services import habit_schedule
+import pytest
+
+from services import habit_schedule, habit_service
+from services.alfred_tools import execute_tool
+from services.timezones import local_today
 
 
 class _Habit:
@@ -84,7 +88,9 @@ class TestNothingIsTakenBack:
                         json={"name": name, "frequency": "daily"})
         habit = r.json()
         client.post(f"/api/habits/{habit['id']}/check-in", headers=h)
-        yesterday = (date.today() - timedelta(days=1)).isoformat()
+        # The account's day (UTC), not the machine's: between the two
+        # midnights, "yesterday" here was still today there.
+        yesterday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
         client.put(f"/api/habits/{habit['id']}", headers=h,
                      json={"target_date": yesterday})
         return habit
@@ -147,7 +153,7 @@ class TestTheDenominatorIsStillSafe:
         h = auth_headers("end_div2")
         r = client.post("/api/habits", headers=h,
                         json={"name": "Over", "frequency": "daily"})
-        yesterday = (date.today() - timedelta(days=1)).isoformat()
+        yesterday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
         client.put(f"/api/habits/{r.json()['id']}", headers=h,
                    json={"target_date": yesterday})
         got = next(x for x in client.get("/api/habits", headers=h).json()
@@ -192,7 +198,115 @@ class TestAFinishedHabitStopsAccumulatingChances:
         r = client.post("/api/habits", headers=h,
                         json={"name": "Long over", "frequency": "daily"})
         client.put(f"/api/habits/{r.json()['id']}", headers=h,
-                   json={"target_date": (date.today() - timedelta(days=60)).isoformat()})
+                   json={"target_date": (datetime.now(timezone.utc).date() - timedelta(days=60)).isoformat()})
         got = next(x for x in client.get("/api/habits", headers=h).json()
                    if x["id"] == r.json()["id"])
         assert got["adherence_window"] == 1
+
+
+# --- choosing the end while making the habit --------------------------------
+
+
+def _user_and_db(name, tz="UTC"):
+    import models
+    from database import SessionLocal
+    db = SessionLocal()
+    user = models.BatAccount(username=name, hashed_password="x", timezone=tz)
+    db.add(user)
+    db.commit()
+    return db, user
+
+
+class TestChosenWhenItIsMade:
+    def test_the_first_day_is_day_one(self):
+        start = date(2026, 12, 27)
+        assert habit_schedule.last_day_of(start, 1) == start
+        end = habit_schedule.last_day_of(start, 15)
+        h = _Habit(target_date=end)
+        assert len(habit_schedule.due_days_between(
+            h, start, start + timedelta(days=60))) == 15
+
+    def test_a_number_of_days_that_is_not_one_is_refused(self):
+        for bad in (0, -1, habit_schedule.MAX_END_DAYS + 1):
+            with pytest.raises(ValueError):
+                habit_schedule.last_day_of(date(2026, 12, 27), bad)
+
+    def test_the_api_takes_it_and_refuses_one_already_gone(self, client, auth_headers):
+        h = auth_headers("end_create")
+        today = datetime.now(timezone.utc).date()
+        body = {"name": "Read", "frequency": "daily"}
+
+        def make(day):
+            return client.post("/api/habits", headers=h,
+                               json={**body, "target_date": day.isoformat()})
+
+        kept = make(today + timedelta(days=14))
+        assert kept.status_code == 201, kept.text
+        assert kept.json()["target_date"][:10] == (today + timedelta(days=14)).isoformat()
+        assert make(today + timedelta(days=2)).json()["is_over"] is False
+        gone = make(today - timedelta(days=3))
+        assert gone.status_code == 400
+        assert "already passed" in gone.json()["detail"]
+
+    def test_today_is_their_day_and_may_be_the_last(self):
+        db, user = _user_and_db("end_kiritimati", "Pacific/Kiritimati")
+        try:
+            today = local_today(user)
+            at = lambda d: datetime(d.year, d.month, d.day)
+            made = habit_service.create_habit(db, user, "Read", target_date=at(today))
+            assert habit_schedule.is_due_on(made, today)
+            with pytest.raises(ValueError):
+                habit_service.create_habit(
+                    db, user, "Read", target_date=at(today - timedelta(days=1)))
+        finally:
+            db.close()
+
+    def test_the_library_carries_it(self, client, auth_headers):
+        h = auth_headers("end_library")
+        end = (datetime.now(timezone.utc).date() + timedelta(days=14)).isoformat()
+        book = client.post("/api/library/materials", headers=h, json={
+            "title": "Nightfall", "kind": "book", "unit": "pages", "total": 320}).json()
+        made = client.post(f"/api/library/materials/{book['id']}/habit", headers=h,
+                           json={"name": "Read", "goal": 10, "target_date": end})
+        assert made.status_code == 201, made.text
+        assert client.get("/api/habits", headers=h).json()[0]["target_date"][:10] == end
+
+
+class TestTheDayStatsStopToo:
+    def test_a_finished_habit_is_not_left_undone(self, client, auth_headers):
+        h = auth_headers("end_stats")
+        end = datetime.now(timezone.utc).date() + timedelta(days=2)
+        client.post("/api/habits", headers=h, json={
+            "name": "Read", "target_date": end.isoformat()})
+        count = lambda d: client.get(
+            f"/api/stats/day?day={d.isoformat()}", headers=h).json()["total_count"]
+        assert count(end) == 1
+        assert count(end + timedelta(days=1)) == 0
+
+
+class TestAlfredCanSayForNDays:
+    def test_he_makes_moves_and_reads_one(self):
+        db, user = _user_and_db("end_alfred", "Asia/Tashkent")
+        try:
+            today = local_today(user)
+            made = execute_tool(db, user, "create_habit", {"name": "Read", "for_days": 15})["habit"]
+            assert made["target_date"] == (today + timedelta(days=14)).isoformat()
+            moved = execute_tool(db, user, "update_habit",
+                                 {"habit_id": made["id"], "for_days": 3})["habit"]
+            assert moved["target_date"] == (today + timedelta(days=2)).isoformat()
+            named = (today + timedelta(days=9)).isoformat()
+            assert execute_tool(db, user, "create_habit", {
+                "name": "Walk", "target_date": named})["habit"]["target_date"] == named
+            assert execute_tool(db, user, "create_habit",
+                                {"name": "Pray"})["habit"]["target_date"] is None
+        finally:
+            db.close()
+
+    def test_two_answers_to_one_question_are_refused(self):
+        db, user = _user_and_db("end_alfred_both")
+        try:
+            with pytest.raises(ValueError, match="not both"):
+                execute_tool(db, user, "create_habit", {
+                    "name": "Read", "for_days": 15, "target_date": "2099-01-01"})
+        finally:
+            db.close()

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import LibraryPanel from '../LibraryPanel';
 import { api } from '../../utils/api';
+import { addDays, dayKey } from '../../utils/today';
 
 vi.mock('../../utils/api', () => ({
   api: {
@@ -250,6 +251,19 @@ describe('making a habit from the library', () => {
     expect(body.step).toBe(1);
     expect(body.entry_mode).toBe('auto');
     expect(body.cue).toBe('After fajr');
+  });
+
+  it('can end after a number of days, like any habit', async () => {
+    api.createMaterialHabit.mockResolvedValue({});
+    await mount([material({ id: 7, title: 'Nightfall', unit: 'pages', habit: null })]);
+    fireEvent.click(await screen.findByTestId('material-make-habit-7'));
+    fireEvent.change(screen.getByTestId('material-habit-goal'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'For days' }));
+    expect(screen.getByTestId('material-make-save-7')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('For how many days'), { target: { value: '15' } });
+    fireEvent.click(screen.getByTestId('material-make-save-7'));
+    await waitFor(() => expect(api.createMaterialHabit).toHaveBeenCalled());
+    expect(api.createMaterialHabit.mock.calls[0][1].target_date).toBe(dayKey(addDays(new Date(), 14)));
   });
 
   // 'auto' is the default, so a test that only ever sends the default
