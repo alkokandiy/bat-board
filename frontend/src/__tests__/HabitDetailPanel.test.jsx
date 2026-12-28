@@ -9,6 +9,7 @@ vi.mock('../utils/api', () => ({
     getHabitHistory: vi.fn(),
     checkInHabit: vi.fn(),
     removeHabitCheckIn: vi.fn(),
+    logHabitAmount: vi.fn(),
   },
 }));
 
@@ -388,5 +389,72 @@ describe('today, which is the day most likely to be tapped', () => {
     expect(cell.disabled).toBe(true);
     fireEvent.click(cell);
     await waitFor(() => expect(api.checkInHabit).not.toHaveBeenCalled());
+  });
+});
+
+
+describe('a past day on a habit that counts', () => {
+  // He forgot to log yesterday, tapped it, and got ten pages he had not said
+  // he read. Today asks for the number; so does every other day.
+  const month = currentMonth();
+  const date = `${month}-01`;
+
+  const tap = async (over = {}) => {
+    const onChanged = vi.fn();
+    const onClose = vi.fn();
+    const days = buildDays(month, { [date]: over.state || 'missed' });
+    days[0].amount = over.amount || 0;
+    api.getHabitHistory.mockResolvedValue({ ...history(), month, days, goal: 10, unit: 'pages' });
+    api.logHabitAmount.mockResolvedValue({});
+    render(<HabitDetailPanel habitId={3} onClose={onClose} onChanged={onChanged} />);
+    fireEvent.click(await screen.findByTestId(`habit-day-${date}`));
+    return { onChanged, onClose, input: screen.getByTestId('habit-amount-input') };
+  };
+  const save = () => fireEvent.click(screen.getByTestId('habit-amount-save'));
+
+  it('asks how many, and logs that number on that day', async () => {
+    const { input, onChanged } = await tap();
+    expect(api.checkInHabit).not.toHaveBeenCalled();
+    expect(input.value).toBe('');
+    expect(screen.getByTestId('habit-amount-dialog')).not.toHaveTextContent(/late/);
+    fireEvent.change(input, { target: { value: '15' } });
+    save();
+    await waitFor(() => expect(api.logHabitAmount)
+      .toHaveBeenCalledWith(3, { amount: 15, mode: 'set', on: date }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.queryByTestId('habit-amount-dialog')).toBeNull();
+  });
+
+  it('opens on what is there, and does not wipe a finished day', async () => {
+    const { input } = await tap({ state: 'done', amount: 12 });
+    expect(api.removeHabitCheckIn).not.toHaveBeenCalled();
+    expect(input.value).toBe('12');
+    expect(screen.getByTestId('habit-amount-dialog')).toHaveTextContent('12 of 10 pages');
+    fireEvent.change(input, { target: { value: '0' } });
+    save();
+    await waitFor(() => expect(api.logHabitAmount)
+      .toHaveBeenCalledWith(3, { amount: 0, mode: 'set', on: date }));
+  });
+
+  it('selects the number it opens on, so typing replaces it', async () => {
+    const select = vi.spyOn(HTMLInputElement.prototype, 'select');
+    await tap({ state: 'done', amount: 15 });
+    expect(select).toHaveBeenCalled();
+    select.mockRestore();
+  });
+
+  it('says how far a short day got', async () => {
+    await tap({ amount: 5 });
+    expect(screen.getByTestId(`habit-day-${date}`).getAttribute('aria-label'))
+      .toContain('5 of 10 pages');
+  });
+
+  it('Escape closes the box before the record', async () => {
+    const { onClose } = await tap();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('habit-amount-dialog')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
   });
 });

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Moon, Pencil, Plus, SlidersHorizontal, Sunrise, Timer, Trash2 } from 'lucide-react';
 import { api } from '../utils/api';
-import { PageHeader, Panel, Button, EmptyState, Field, IconButton, RowMenu, Segmented, fieldClass } from './ui';
+import { PageHeader, Panel, Button, EmptyState, IconButton, RowMenu } from './ui';
 import HabitDetailPanel from './HabitDetailPanel';
+import AmountDialog from './AmountDialog';
 import HabitFields, { useHabitForm } from './HabitFields';
 import { dayLabel } from '../utils/today';
 
@@ -109,108 +110,6 @@ function EditDialog({ habit, onClose, onSaved }) {
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-export function AmountDialog({ habit, onClose, onSubmit }) {
-  // Pre-filled with what is already logged, in `set` mode: the commonest
-  // reason to open this box is that the number in it is wrong, and
-  // starting from blank would make correcting a day an exercise in mental
-  // arithmetic. Adding is one toggle away.
-  const [mode, setMode] = useState('set');
-  const [value, setValue] = useState(String(habit.amount_this_period ?? 0));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    const raw = String(value).trim();
-    const amount = Number(raw);
-    // Empty is rejected separately from zero. A number input hands back ""
-    // for anything it will not accept — a minus sign among them — and
-    // Number("") is 0, so treating the two the same would silently log a
-    // zero for a refusal. Zero itself is a real answer in `set` mode: it
-    // is how a day is cleared.
-    if (raw === '' || !Number.isFinite(amount) || amount < 0) {
-      setError('That is not an amount.');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await onSubmit(habit.id, amount, mode);
-      onClose();
-    } catch (err) {
-      setError(err.message || 'That did not save.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 px-0 sm:px-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Log an amount on "${habit.name}"`}
-      onClick={onClose}
-    >
-      <form
-        onSubmit={submit}
-        onClick={(e) => e.stopPropagation()}
-        data-testid="habit-amount-dialog"
-        className="w-full sm:max-w-sm bg-bat-raised ring-1 ring-bat-line
-                   rounded-t-2xl sm:rounded-card pb-safe"
-      >
-        <div className="p-4 space-y-3">
-        <div>
-          <h3 className="text-sm font-semibold text-ink">{habit.name}</h3>
-          <p className="text-[11px] text-ink-faint font-mono mt-0.5">
-            {habit.amount_this_period ?? 0} of {habit.goal}{habit.unit ? ` ${habit.unit}` : ''} so far
-          </p>
-        </div>
-
-        <Segmented
-          label="Add to it, or replace it"
-          value={mode}
-          onChange={(m) => { setMode(m); setValue(m === 'set' ? String(habit.amount_this_period ?? 0) : ''); }}
-          options={[
-            { value: 'set', label: 'Total is' },
-            { value: 'add', label: 'Add' },
-          ]}
-        />
-
-        <Field label={habit.unit ? `How many ${habit.unit}` : 'How many'}>
-          {/* No `min` on purpose. The browser's own constraint check
-              silently refuses to submit an out-of-range number, which left
-              the guard in `submit` unreachable and the person staring at a
-              Save button that did nothing. Saying why, in words, beats a
-              native bubble that cannot be worded. */}
-          <input
-            type="number"
-            step="any"
-            autoFocus
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            data-testid="habit-amount-input"
-            className={fieldClass}
-          />
-        </Field>
-
-        {error && (
-          <p className="text-[11px] text-signal-late" data-testid="habit-amount-error">{error}</p>
-        )}
-
-        <div className="flex gap-2 justify-end pt-1">
-          <Button type="button" tone="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button type="submit" tone="self" size="sm" disabled={busy}
-                  data-testid="habit-amount-save">
-            {busy ? 'Saving…' : 'Save'}
-          </Button>
-        </div>
-        </div>
-      </form>
     </div>
   );
 }
