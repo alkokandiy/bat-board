@@ -112,12 +112,14 @@ def test_destructive_gate_yes_executes(client, auth_headers, monkeypatch):
         assert pending is not None and pending.action_type == "delete_note"
     finally:
         db.close()
-    assert any("Reply YES to confirm" in c[0][2] for c in sent)
     assert "Shred me" in sent[-1][0][2]
     # Exact template match: the mocked LLM returned a bare tool call with no
     # text, so this string can only have come from the fixed server-side
     # template — the model never phrases the confirmation.
-    assert sent[-1][0][2] == "Delete the note 'Shred me'? This can't be undone. Reply YES to confirm."
+    assert sent[-1][0][2] == "Delete the note 'Shred me'? This can't be undone."
+    # Two buttons instead of "reply YES". Typing yes still works, below.
+    assert [b["text"] for b in sent[-1][1]["reply_markup"]["inline_keyboard"][0]] \
+        == ["Yes, delete", "Keep"]
 
     # "yes" executes WITHOUT another LLM call, clears the row, templates completion.
     sent.clear()
@@ -364,7 +366,7 @@ def test_full_round_trip_create_mission(client, auth_headers, monkeypatch):
         assert after == before + 2  # user turn + assistant reply stored
     finally:
         db.close()
-    assert sent[-1][0] == ("test-bot-token", "rt-chat", "Mission logged, sir. Anything else?")
+    assert sent[-1][0] == ("test-bot-token", "rt-chat", "Mission logged, sir.")
 
 
 def test_start_focus_session_result_carries_honesty_note(auth_headers):

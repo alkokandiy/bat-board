@@ -7,6 +7,7 @@ import { api } from '../utils/api';
 vi.mock('../utils/api', () => ({
   api: {
     createMission: vi.fn(),
+    startAlfredWork: vi.fn(),
     updateMission: vi.fn(),
     deleteMission: vi.fn(),
     logPastFocus: vi.fn(),
@@ -605,5 +606,24 @@ describe('the quiet row', () => {
     render(<MissionsPanel missions={[mission()]} openMission={{ id: 1, at: 1 }}
       onRefreshMissions={vi.fn()} onRefreshAccount={vi.fn()} />);
     expect(screen.getByDisplayValue('Finish the report')).toBeTruthy();
+  });
+});
+
+describe('handing it to Alfred', () => {
+  it('gives him the mission and says where the result will be', async () => {
+    api.startAlfredWork.mockResolvedValue({ id: 1 });
+    renderPanel([mission()]);
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Let Alfred do "Finish the report"' }));
+    expect(api.startAlfredWork).toHaveBeenCalledWith({ mission_id: 1 });
+    expect(await screen.findByText(/Alfred is on it/)).toBeTruthy();
+  });
+
+  it('says why when he cannot take it', async () => {
+    api.startAlfredWork.mockRejectedValue(new Error('That is the limit.'));
+    renderPanel([mission()]);
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Let Alfred/ }));
+    expect(await screen.findByText('That is the limit.')).toBeTruthy();
   });
 });

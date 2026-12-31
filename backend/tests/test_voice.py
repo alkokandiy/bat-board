@@ -176,7 +176,7 @@ def test_spoken_delete_still_hits_the_confirmation_gate(client, auth_headers, mo
     _run(process_telegram_update(_voice_update(710006), None))
 
     texts = _texts(sent)
-    assert any("Reply YES to confirm" in t for t in texts)  # gated, not deleted
+    assert any("This can't be undone" in t for t in texts)  # gated, not deleted
     assert client.get(f"/api/notes", headers=h).json()  # note still there
     assert any(n["id"] == note["id"] for n in client.get("/api/notes", headers=h).json())
 

@@ -213,7 +213,7 @@ def test_a_warning_due_now_is_sent(sink):
         _warn_now(db, uid, days_ahead=1, offset_days=1, local_now=local_now)
     finally:
         db.close()
-    summary = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary["reminders_sent"] == 1
     assert any("Tax return is due" in t for t in sink)
 
@@ -231,7 +231,7 @@ def test_pushing_the_mission_back_takes_its_warning_with_it(sink):
         db.commit()
     finally:
         db.close()
-    summary = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary["reminders_sent"] == 0
     assert not any("Tax return is due" in t for t in sink)
 
@@ -247,8 +247,7 @@ def test_pulling_the_mission_forward_brings_its_warning_with_it(sink):
         mission_id = m.id
     finally:
         db.close()
-    assert _run(scheduler.run_tick(db=SessionLocal(),
-                                   adapter_for=lambda d, u: None))["reminders_sent"] == 0
+    assert _run(scheduler.run_tick(db=SessionLocal()))["reminders_sent"] == 0
 
     db = SessionLocal()
     try:
@@ -257,7 +256,7 @@ def test_pulling_the_mission_forward_brings_its_warning_with_it(sink):
         db.commit()
     finally:
         db.close()
-    summary = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary["reminders_sent"] == 1
     assert any("Tax return is due" in t for t in sink)
 
@@ -280,7 +279,7 @@ def test_a_fixed_time_reminder_on_a_mission_still_does_not_move(sink):
         db.commit()
     finally:
         db.close()
-    summary = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary["reminders_sent"] == 1
 
 
@@ -292,8 +291,8 @@ def test_it_rings_once_for_one_deadline(sink):
         _warn_now(db, uid, days_ahead=1, offset_days=1, local_now=local_now)
     finally:
         db.close()
-    first = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
-    second = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    first = _run(scheduler.run_tick(db=SessionLocal()))
+    second = _run(scheduler.run_tick(db=SessionLocal()))
     assert first["reminders_sent"] == 1
     assert second["reminders_sent"] == 0
     assert sum("Tax return is due" in t for t in sink) == 1
@@ -317,7 +316,7 @@ def test_two_warnings_on_one_mission_are_two_reminders(sink):
         _aged(db, on_the_day, local_now)
     finally:
         db.close()
-    summary = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary["reminders_sent"] == 1
     assert any("Tax return is due" in t for t in sink)
     assert not any("TODAY" in t for t in sink)
@@ -515,8 +514,7 @@ def test_a_late_warning_is_filed_under_its_own_day_not_the_day_it_arrived(sink):
     finally:
         db.close()
 
-    assert _run(scheduler.run_tick(db=SessionLocal(),
-                                   adapter_for=lambda d, u: None))["reminders_sent"] == 1
+    assert _run(scheduler.run_tick(db=SessionLocal()))["reminders_sent"] == 1
     db = SessionLocal()
     try:
         row = db.query(models.BatReminderLog).filter(

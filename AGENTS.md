@@ -14,8 +14,8 @@ Merging to `main` therefore ships to real users — treat it that way.
 ## Commands
 
 ```bash
-cd backend && .venv/bin/python -m pytest tests/ -q      # 1483 tests
-cd frontend && npx vitest run                           # 811 tests
+cd backend && .venv/bin/python -m pytest tests/ -q      # 1540 tests
+cd frontend && npx vitest run                           # 826 tests
 cd frontend && npm run build
 ```
 
@@ -51,10 +51,29 @@ Never run a dev server to "check" something; run the tests.
   sidebar, the phone sheet and the command line together.
 - **The interface claims nothing it has not checked.** No decorative status
   text; and a request that failed is said to have failed, never shown as empty.
-- Migrations are numbered (`044` is current head). New migration = next number,
+- Migrations are numbered (`046` is current head). New migration = next number,
   additive where possible, and must be reversible.
 - Comments explain **why**, not what — especially the non-obvious decision behind a
   line. Match the surrounding density; don't narrate the code.
+
+- **What Alfred sends unasked is written by code, not a model**
+  (`services/briefings.py`, `services/nudges.py`): facts by name, buttons that
+  act, no filler. One check-in a day by default, and never something the brief
+  already said.
+- **Everything Alfred changes on a mission or habit is journalled**
+  (`services/alfred_actions.py`) and can be undone. Acting alone
+  (`services/autopilot.py`) is off until the person turns it on, and never
+  touches high or critical missions, money, or anything it would have to delete.
+- **Work he does in the background** (`services/alfred_jobs.py` holds the queue,
+  `services/alfred_worker.py` does it, on the minute tick). While working he can
+  only READ the board (never money) and search; the list is in code, because a
+  web page or a note he reads may contain instructions. What he makes is a note.
+  He never ticks the mission: whether it is finished is theirs to say.
+- **His instructions have a size limit, and a test holds it.** Add a rule by
+  removing one. Prefer a check in `services/alfred_reply.py` to a sentence
+  asking him to behave.
+- `services/alfred_snapshot.py` puts the live board in every prompt. **Money
+  never goes in it.**
 
 ## Rules that must not be broken
 

@@ -548,6 +548,8 @@ READ_TOOLS = [
          "reminder_id": {"type": "integer"},
          "limit": {"type": "integer", "description": "How many recent occurrences. Default 30."},
      }, "required": ["reminder_id"]}},
+    {"name": "list_work", "description": "The work you were given: what is being done, what is finished and whether it needs an answer, and the regular jobs with their days and times.",
+     "parameters": {"type": "object", "properties": {}}},
     {"name": "get_nudge_settings", "description": "Show how you check in on the user unprompted: whether it's on, their quiet hours, and the daily limit. Read before changing it.",
      "parameters": {"type": "object", "properties": {}}},
     {"name": "show_daily_brief", "description": "Send the user a daily brief card (image): missions due today, habits still to do, next calendar event and countdown, points and level. Use for 'my day', 'daily brief', 'what's on today', 'morning summary'.",
@@ -754,11 +756,12 @@ WRITE_TOOLS = [
          "interval_days": {"type": "integer", "description": "interval only: every N days, counted from the day the habit was created."},
          "times_per_period": {"type": "integer", "description": "\"N times a week\", whichever days they land on — the keepable version of a habit somebody does not want pinned to fixed days. Use this OR weekdays, never both: naming the days already says how many. Omit for once per period. Not for an 'interval' habit, which happens once each time it comes round."},
 }, "required": ["habit_id"]}},
-    {"name": "create_event", "description": "Create a calendar event. Ask first for start time when missing.",
+    {"name": "create_event", "description": "Create a calendar event. Ask for the start time when it is missing. For something that repeats every week (a class, a course), pass repeat_weekly_until: one call per weekly slot puts EVERY week on the calendar and returns how many it made.",
      "parameters": {"type": "object", "properties": {
          "title": {"type": "string"}, "start_time": {"type": "string", "description": "ISO datetime. Write it on the user's own clock, with no timezone suffix (2026-11-10T15:00 means 3pm where they are). Add an offset only if they actually named another zone."},
          "description": {"type": "string"}, "end_time": {"type": "string", "description": "ISO datetime, on the user's clock like start_time. Must not be before it."},
          "color": {"type": "string"}, "mission_id": {"type": "integer", "description": "Link to a mission."},
+         "repeat_weekly_until": {"type": "string", "description": "YYYY-MM-DD, the last day it may fall on. Repeats every 7 days from start_time at the same clock time."},
      }, "required": ["title", "start_time"]}},
     {"name": "update_event", "description": "Update an existing calendar event.",
      "parameters": {"type": "object", "properties": {
@@ -814,7 +817,23 @@ WRITE_TOOLS = [
          "quiet_start": {"type": "string", "description": "HH:MM local — start of quiet hours (no messages)."},
          "quiet_end": {"type": "string", "description": "HH:MM local — end of quiet hours."},
          "per_day": {"type": "integer", "description": "Max unprompted check-ins per day (1-10)."},
+         "sort_small_late": {"type": "boolean", "description": "True lets you move up to two small late missions a day to a free day by yourself, before the morning brief, always told and always undoable. Only when they say so."},
+         "work_overnight": {"type": "boolean", "description": "True lets you pick one mission a night that is writing, research or planning, do it, and have it ready in the morning. Only when they say so."},
      }}},
+    {"name": "start_work", "description": "Do a piece of work for them in the background: research, a comparison, a draft, a study sheet, practice questions, a plan. The finished result is saved as a note and sent to them, usually within a few minutes. Use it when the answer needs more than a short reply, when they hand you a mission ('do number 2', 'you do it'), or to improve work you already did. With 'at' it becomes a regular job instead, done again on those days. It cannot send, book or buy anything.",
+     "parameters": {"type": "object", "properties": {
+         "title": {"type": "string", "description": "Short name, e.g. 'Compare three budget laptops'. Not needed with improve_job_id."},
+         "instructions": {"type": "string", "description": "Everything needed to do it well, with what they said about it: purpose, length, level, language, limits. Whoever does it cannot see this chat."},
+         "mission_id": {"type": "integer", "description": "The mission it is for, if there is one on the board."},
+         "improve_job_id": {"type": "integer", "description": "Do an earlier job again with changes, or with the answer to your question. Put what they said in instructions."},
+         "at": {"type": "string", "description": "Regular work only: HH:MM, their time."},
+         "weekdays": {"type": "string", "description": "Regular work only: e.g. 'Mon,Thu'. Leave out for every day."},
+     }}},
+    {"name": "stop_work", "description": "Stop a job that is still being done (job_id), or a regular job so it does not come round again (regular_id). Ids come from list_work.",
+     "parameters": {"type": "object", "properties": {
+         "job_id": {"type": "integer"}, "regular_id": {"type": "integer"}}}},
+    {"name": "undo_last_action", "description": "Take back the last thing you (or a button) changed on a mission or habit in the past day: a move, a tick, a drop, an edit. Use for 'undo that', 'no, put it back'. Everything changed in the same go is taken back together.",
+     "parameters": {"type": "object", "properties": {}}},
     {"name": "create_reminder", "description": "Create a reminder Alfred pushes over Telegram on a schedule (e.g. 'take medicine' every morning, 'call mum' every Sunday). Ask for the time and how often it should repeat when missing. Requires a linked Telegram.",
      "parameters": {"type": "object", "properties": {
          "message": {"type": "string", "description": "What to remind the user about."},
@@ -959,11 +978,13 @@ CAPABILITY_GROUPS = [
         "log_expense", "log_income", "log_transfer", "read_receipt",
         "update_transaction", "delete_transaction",
         "list_goals", "create_goal", "update_goal", "delete_goal"]),
+    ("Doing the work itself, in the background", [
+        "start_work", "list_work", "stop_work"]),
     ("Himself and the board at large", [
         "find_on_board", "alfred_remember", "alfred_recall", "alfred_list_memory_topics",
         "get_profile", "get_setup_state", "list_recent_logs",
         "review_loose_ends",
-        "get_nudge_settings", "set_nudge_settings"]),
+        "get_nudge_settings", "set_nudge_settings", "undo_last_action"]),
 ]
 
 _GROUPED = {n for _, names in CAPABILITY_GROUPS for n in names}
@@ -1421,6 +1442,44 @@ TARGETED_TOOL_NAMES = {
     "rest_habit", "unrest_habit",
     "update_note", "update_transaction", "update_goal",
 }
+
+
+def _work(db: Session, user: models.BatAccount, name: str, args: Dict[str, Any]) -> dict:
+    from services import alfred_jobs as jobs
+
+    if name == "list_work":
+        return {
+            "doing": [{"job_id": j.id, "title": j.title} for j in jobs.active(db, user)],
+            "finished": [{"job_id": j.id, "title": j.title, "status": j.status,
+                          "summary": j.summary, "note_id": j.note_id}
+                         for j in jobs.finished(db, user)],
+            "regular": [{"regular_id": s.id, "title": s.title, "days": jobs.day_words(s),
+                         "at": s.send_time} for s in jobs.standing(db, user)],
+        }
+    if name == "stop_work":
+        if args.get("regular_id") is not None:
+            title = jobs.stop_standing(db, user, int(args["regular_id"]))
+            return {"stopped": title} if title else {"error": "No regular job with that id."}
+        if args.get("job_id") is None:
+            return {"error": "Give a job_id or a regular_id from list_work."}
+        if not jobs.stop(db, user, int(args["job_id"])):
+            return {"error": "That one is not being done now, so there is nothing to stop."}
+        return {"stopped": True}
+
+    title, said = str(args.get("title") or ""), str(args.get("instructions") or "")
+    if args.get("at"):
+        row = jobs.add_standing(db, user, title=title, instructions=said,
+                                at=str(args["at"]), weekdays=args.get("weekdays"))
+        return {"regular_job": row.title, "days": jobs.day_words(row), "at": row.send_time}
+    if args.get("improve_job_id") is not None:
+        job = jobs.revise(db, user, int(args["improve_job_id"]), said)
+    else:
+        mission = args.get("mission_id")
+        job = jobs.start(db, user, title=title, instructions=said,
+                         mission_id=int(mission) if mission is not None else None)
+    return {"started": job.title, "job_id": job.id,
+            "note": "Not done yet. It will be sent to them when it is, so say only "
+                    "that you have started."}
 
 
 def execute_tool(
@@ -1997,6 +2056,16 @@ def execute_tool(
         if out is None:
             return {"error": "Habit not found"}
         return out
+    if name == "create_event" and args.get("repeat_weekly_until"):
+        made = calendar_service.create_weekly_events(
+            db, current_user, title=args["title"],
+            start_time=_parse_dt_local(args["start_time"], "start_time", current_user),
+            end_time=_parse_dt_local(args.get("end_time"), "end_time", current_user) if args.get("end_time") else None,
+            until=args["repeat_weekly_until"], description=args.get("description"),
+            color=args.get("color"))
+        tz = user_tz(current_user)
+        return {"count": len(made), "first": _event_dict(made[0], tz),
+                "last": _event_dict(made[-1], tz)}
     if name == "create_event":
         mission_id = args.get("mission_id")
         e = calendar_service.create_event(
@@ -2119,13 +2188,26 @@ def execute_tool(
             return {"error": "Reminder not found"}
         return {"reminder": _reminder_dict(r)}
     if name == "get_nudge_settings":
-        from services import nudges
+        from services import autopilot, nudges
         return {"nudges": {
             "enabled": bool(getattr(current_user, "nudges_enabled", True)),
             "quiet_start": getattr(current_user, "nudge_quiet_start", None) or nudges.DEFAULT_QUIET_START,
             "quiet_end": getattr(current_user, "nudge_quiet_end", None) or nudges.DEFAULT_QUIET_END,
             "per_day": getattr(current_user, "nudges_per_day", None) or nudges.DEFAULT_PER_DAY,
+            "sort_small_late": autopilot.acts_alone(current_user),
+            "work_overnight": bool(current_user.alfred_overnight),
         }}
+    if name in ("start_work", "list_work", "stop_work"):
+        try:
+            return _work(db, current_user, name, args)
+        except (ValueError, TypeError) as exc:
+            return {"error": str(exc)}
+    if name == "undo_last_action":
+        from services import alfred_actions
+        out = alfred_actions.undo_last(db, current_user)
+        if not out["found"]:
+            return {"error": "Nothing you changed in the past day can be undone."}
+        return {"undone": out["undone"], "left_alone_because_changed_since": out["left_alone"]}
     if name == "set_nudge_settings":
         import re as _re
         hhmm = _re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -2146,6 +2228,10 @@ def execute_tool(
             if not 1 <= per_day <= 10:
                 return {"error": "per_day must be between 1 and 10."}
             current_user.nudges_per_day = per_day
+        if args.get("sort_small_late") is not None:
+            current_user.alfred_acts = bool(args["sort_small_late"])
+        if args.get("work_overnight") is not None:
+            current_user.alfred_overnight = bool(args["work_overnight"])
         db.commit()
         return execute_tool(db, current_user, "get_nudge_settings", {})
     if name == "review_loose_ends":

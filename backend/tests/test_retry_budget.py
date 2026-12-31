@@ -97,5 +97,6 @@ def test_the_failure_message_says_whose_fault_it_is():
 
     reply = alfred_agent.SERVICE_DOWN_REPLY.lower()
     assert "provider" in reply
-    assert "not been lost" in reply or "nothing you asked for has been lost" in reply
-    assert "/setkey" in reply
+    # And that it was not done. It used to say nothing was lost, while the
+    # person had to type the whole request again.
+    assert "haven't done that" in reply

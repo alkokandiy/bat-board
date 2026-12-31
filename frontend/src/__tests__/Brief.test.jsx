@@ -8,6 +8,7 @@ import { api } from '../utils/api.js';
 
 vi.mock('../utils/api.js', () => ({
   api: {
+    getAlfredWork: () => Promise.resolve({ doing: [], ready: [], regular: [] }),
     getCalendarEvents: vi.fn(), getCountdowns: vi.fn(), updateMission: vi.fn(),
     checkInHabit: vi.fn(), logHabitAmount: vi.fn(), removeHabitCheckIn: vi.fn(),
   },

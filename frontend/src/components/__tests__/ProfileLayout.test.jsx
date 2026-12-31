@@ -6,6 +6,9 @@ import { api } from '../../utils/api';
 
 vi.mock('../../utils/api', () => ({
   api: {
+    getAlfredSettings: () => Promise.resolve({ check_ins: true, acts_alone: false }),
+    getAlfredActions: () => Promise.resolve([]),
+    getAlfredWork: () => Promise.resolve({ doing: [], ready: [], regular: [] }),
     getFinanceSettings: vi.fn(),
     updateFinanceSettings: vi.fn(),
     getTelegramLinkStatus: vi.fn(),
@@ -100,6 +103,6 @@ describe('the order of the page', () => {
       .closest('div.rounded-card');
     const headings = within(alfred).getAllByRole('heading', { level: 3 })
       .map(h => h.textContent.trim());
-    expect(headings).toEqual(['What he calls you', 'Telegram']);
+    expect(headings).toEqual(['What he calls you', 'Telegram', 'How far he can go', 'What he changed']);
   });
 });

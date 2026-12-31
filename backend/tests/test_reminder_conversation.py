@@ -59,8 +59,8 @@ class TestHeNoticesAndSaysSo:
             n = nudges.sig_reminder_not_working(_ctx(db, uid))
             assert n is not None
             assert n.kind == "reminder_dead"
-            assert "11" in n.facts
-            assert "medicine" in n.facts
+            assert "11" in n.draft
+            assert "medicine" in n.draft
         finally:
             db.close()
 
@@ -73,17 +73,15 @@ class TestHeNoticesAndSaysSo:
         finally:
             db.close()
 
-    def test_the_warrant_tells_him_to_blame_the_cue_and_not_the_person(self):
-        """Motivational Interviewing, not a telling-off."""
+    def test_both_ways_out_are_one_tap(self):
         uid = _mk_user()
         db = SessionLocal()
         try:
-            _reminder(db, uid, suspended=True, ignored=5)
+            r = _reminder(db, uid, suspended=True, ignored=5)
             n = nudges.sig_reminder_not_working(_ctx(db, uid))
-            w = n.warrant.lower()
-            assert "their data, not their failing" in w
-            assert "drop it" in w          # retiring it is a good answer
-            assert "do not argue" in w
+            codes = [b["callback_data"] for b in n.keyboard["inline_keyboard"][0]]
+            assert codes == [f"rem:resume:{r.id}", f"rem:stop:{r.id}"]
+            assert "you" not in n.draft.lower().replace("your", "")
         finally:
             db.close()
 

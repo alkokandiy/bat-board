@@ -414,7 +414,7 @@ async def _finalize(db: Session, user: models.BatAccount, chat_id: str,
             _send_keyboard(chat_id, f"Not saved: {exc}", _model_keyboard(provider))
             return
         _clear_row(db, row)
-        _send(chat_id, f"Provider key saved: {provider} / {model}. Alfred is at your service.")
+        _send(chat_id, f"Provider key saved: {provider} / {model}. Alfred is ready.")
     else:
         # Keep the wizard at the model step AND keep the key, so only the
         # answer that was wrong needs redoing — being made to paste a secret

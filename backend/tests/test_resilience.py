@@ -69,7 +69,7 @@ def test_a_failed_full_request_is_retried_smaller_and_succeeds(monkeypatch):
                          "messages": len(messages)})
             if self.calls == 1:
                 raise llm_provider.LLMServiceError("provider API unavailable")
-            return llm_provider.LLMResponse(text="Merged them, sir.", tool_calls=[])
+            return llm_provider.LLMResponse(text="Which two do you mean?", tool_calls=[])
 
     monkeypatch.setattr(alfred_agent, "resolve_adapter_for_user", lambda db, u: Flaky())
     db = SessionLocal()
@@ -79,7 +79,7 @@ def test_a_failed_full_request_is_retried_smaller_and_succeeds(monkeypatch):
     finally:
         db.close()
 
-    assert reply == "Merged them, sir."
+    assert reply == "Which two do you mean?"
     assert len(seen) == 2
     # The second attempt is genuinely smaller — that is the whole point.
     assert len(seen[1]["system"]) * 5 < len(seen[0]["system"])
@@ -99,7 +99,7 @@ def test_the_retry_still_carries_what_the_user_asked_for(monkeypatch):
             if self.calls == 1:
                 raise llm_provider.LLMServiceError("down")
             seen["last"] = messages[-1]["content"]
-            return llm_provider.LLMResponse(text="Done.", tool_calls=[])
+            return llm_provider.LLMResponse(text="Which one?", tool_calls=[])
 
     monkeypatch.setattr(alfred_agent, "resolve_adapter_for_user", lambda db, u: Flaky())
     db = SessionLocal()

@@ -1,7 +1,7 @@
 """Phase F: proactive briefings & reminders.
 
 Covers the pure scheduling logic (windows, recurrence), the exactly-once tick,
-content building (template + provider-polish fallback + section toggles),
+content building (named items, buttons, section toggles),
 news parsing/degradation, the config service validation, and the cron endpoint
 guard. Delivery is stubbed — no real Telegram or provider calls.
 """
@@ -75,10 +75,6 @@ def sink(monkeypatch):
     return sent
 
 
-def _no_adapter(db, user):
-    return None
-
-
 # --- pure window / recurrence logic ----------------------------------------
 
 def test_within_window_fires_on_time_and_skips_late():
@@ -131,7 +127,7 @@ def test_briefing_fires_once_then_dedupes(sink):
 
     db = SessionLocal()
     try:
-        s1 = _run(scheduler.run_tick(db, adapter_for=_no_adapter))
+        s1 = _run(scheduler.run_tick(db))
     finally:
         db.close()
     assert s1["briefings_sent"] == 1
@@ -139,7 +135,7 @@ def test_briefing_fires_once_then_dedupes(sink):
 
     db = SessionLocal()
     try:
-        s2 = _run(scheduler.run_tick(db, adapter_for=_no_adapter))
+        s2 = _run(scheduler.run_tick(db))
     finally:
         db.close()
     assert s2["briefings_sent"] == 0  # already logged today
@@ -156,7 +152,7 @@ def test_disabled_briefing_does_not_fire(sink):
         db.close()
     db = SessionLocal()
     try:
-        s = _run(scheduler.run_tick(db, adapter_for=_no_adapter))
+        s = _run(scheduler.run_tick(db))
     finally:
         db.close()
     assert s["briefings_sent"] == 0
@@ -173,7 +169,7 @@ def test_user_without_telegram_is_skipped(sink):
         db.close()
     db = SessionLocal()
     try:
-        s = _run(scheduler.run_tick(db, adapter_for=_no_adapter))
+        s = _run(scheduler.run_tick(db))
     finally:
         db.close()
     assert _mine(sink, uid) == []
@@ -189,7 +185,7 @@ def test_future_briefing_not_yet_due(sink):
         db.close()
     db = SessionLocal()
     try:
-        _run(scheduler.run_tick(db, adapter_for=_no_adapter))
+        _run(scheduler.run_tick(db))
     finally:
         db.close()
     assert _mine(sink, uid) == []
@@ -208,7 +204,7 @@ def test_once_reminder_disables_after_firing(sink):
         db.close()
     db = SessionLocal()
     try:
-        s = _run(scheduler.run_tick(db, adapter_for=_no_adapter))
+        s = _run(scheduler.run_tick(db))
     finally:
         db.close()
     assert s["reminders_sent"] == 1
@@ -219,7 +215,7 @@ def test_once_reminder_disables_after_firing(sink):
         db.close()
 
 
-def test_daily_reminder_fires_with_alfred_voice(sink):
+def test_daily_reminder_fires_in_the_persons_own_words(sink):
     uid = _mk_user(tz="UTC")
     db = SessionLocal()
     try:
@@ -230,85 +226,128 @@ def test_daily_reminder_fires_with_alfred_voice(sink):
         db.close()
     db = SessionLocal()
     try:
-        _run(scheduler.run_tick(db, adapter_for=_no_adapter))
+        _run(scheduler.run_tick(db))
     finally:
         db.close()
     mine = _mine(sink, uid)
     assert len(mine) == 1
-    assert "drink water" in mine[0]
-    assert "Master Wayne" in mine[0]
+    assert mine[0].endswith("drink water")
 
 
-# --- content: template, toggles, polish fallback ---------------------------
+# --- content ---------------------------------------------------------------
 
-def test_template_contains_sections():
-    uid = _mk_user(tz="UTC")
+def _brief(db, uid, kind="morning", **kw):
+    user = db.get(models.BatAccount, uid)
+    b = briefing_service.upsert_briefing(db, user, kind=kind, send_time="07:00", **kw)
+    return _run(briefings.build_briefing(db, user, b))
+
+
+def _codes(brief):
+    rows = (brief.keyboard or {}).get("inline_keyboard", [])
+    return [b["callback_data"] for row in rows for b in row]
+
+
+def _late(db, uid, title, days=2, **kw):
+    now = datetime.now(ZoneInfo("UTC"))
+    m = models.BatMission(owner_id=uid, title=title, status=kw.pop("status", "pending"),
+                          due_date=datetime(now.year, now.month, now.day)
+                          - timedelta(days=days), **kw)
+    db.add(m)
+    db.commit()
+    return m
+
+
+def test_the_morning_names_things_and_puts_a_button_under_each():
+    uid = _mk_user()
     db = SessionLocal()
     try:
-        user = db.get(models.BatAccount, uid)
-        db.add(models.BatHabit(owner_id=uid, name="Meditate", frequency="daily", streak=3))
-        db.commit()
-        data = briefings.gather_briefing_data(db, user, "morning")
-        text = briefings.render_template(user, "morning", data)
+        habit = models.BatHabit(owner_id=uid, name="Meditate", frequency="daily")
+        db.add(habit)
+        m = _late(db, uid, "Return the lamp", 2)
+        brief = _brief(db, uid)
+        assert "1. Return the lamp (2 days late)" in brief.text
+        assert "Meditate" in brief.text
+        assert f"act:done:{m.id}" in _codes(brief)
+        assert f"act:tick:{habit.id}" in _codes(brief)
+        assert "*" not in brief.text
     finally:
         db.close()
-    assert "Good morning" in text
-    assert "Meditate" in text
-    # The briefing is something Alfred SAYS: prose, never a filed report. These
-    # are the exact shapes that made it unreadable in Telegram before.
-    assert "Habits:" not in text and "Missions:" not in text
-    assert "*" not in text and "**" not in text
-    assert not any(line.lstrip().startswith(("•", "- ", "* "))
-                   for line in text.splitlines())
 
 
-def test_build_falls_back_to_template_on_provider_failure():
-    uid = _mk_user(tz="UTC")
-
-    class BoomAdapter:
-        async def generate(self, messages, tools, system_instruction=None):
-            raise RuntimeError("provider down")
-
+def test_a_dropped_mission_is_never_called_late():
+    uid = _mk_user()
     db = SessionLocal()
     try:
-        user = db.get(models.BatAccount, uid)
-        b = briefing_service.upsert_briefing(db, user, kind="morning", send_time="07:00")
-        text = _run(briefings.build_briefing_text(db, user, b, adapter=BoomAdapter()))
+        _late(db, uid, "Abandoned plan", is_dismissed=True)
+        for kind in ("morning", "night"):
+            assert "Abandoned plan" not in _brief(db, uid, kind).text
     finally:
         db.close()
-    assert "Good morning" in text  # template, not an error
-
-
-def test_build_uses_provider_when_it_succeeds():
-    uid = _mk_user(tz="UTC")
-
-    class GoodAdapter:
-        async def generate(self, messages, tools, system_instruction=None):
-            return type("R", (), {"text": "Polished briefing, Master Wayne. All is in order."})()
-
-    db = SessionLocal()
-    try:
-        user = db.get(models.BatAccount, uid)
-        b = briefing_service.upsert_briefing(db, user, kind="morning", send_time="07:00")
-        text = _run(briefings.build_briefing_text(db, user, b, adapter=GoodAdapter()))
-    finally:
-        db.close()
-    assert text.startswith("Polished briefing")
 
 
 def test_section_toggle_removes_content():
-    uid = _mk_user(tz="UTC")
+    uid = _mk_user()
+    db = SessionLocal()
+    try:
+        db.add(models.BatHabit(owner_id=uid, name="Pushups", frequency="daily"))
+        _late(db, uid, "Return the lamp")
+        brief = _brief(db, uid, include_habits=False, include_missions=False)
+        assert "Pushups" not in brief.text and "lamp" not in brief.text
+        assert brief.keyboard is None
+    finally:
+        db.close()
+
+
+def test_he_reports_what_he_moved_with_an_undo():
+    uid = _mk_user()
+    db = SessionLocal()
+    try:
+        db.get(models.BatAccount, uid).alfred_acts = True
+        _late(db, uid, "Return the lamp")
+        brief = _brief(db, uid)
+        assert "Moved Return the lamp to today." in brief.text
+        assert any(c.startswith("undo:") for c in _codes(brief))
+    finally:
+        db.close()
+
+
+def test_asking_for_today_moves_nothing():
+    uid = _mk_user()
     db = SessionLocal()
     try:
         user = db.get(models.BatAccount, uid)
-        db.add(models.BatHabit(owner_id=uid, name="Pushups", frequency="daily"))
-        db.commit()
-        b = briefing_service.upsert_briefing(db, user, kind="morning",
-                                             send_time="07:00", include_habits=False)
-        text = _run(briefings.build_briefing_text(db, user, b, adapter=None))
+        user.alfred_acts = True
+        m = _late(db, uid, "Return the lamp")
+        was = m.due_date
+        briefings.day_brief(db, user)
+        db.refresh(m)
+        assert m.due_date == was
     finally:
         db.close()
-    assert "Pushups" not in text
+
+
+def test_the_night_brief_says_what_got_done():
+    uid = _mk_user()
+    db = SessionLocal()
+    try:
+        _late(db, uid, "Finished thing", 0, status="completed",
+              completed_at=datetime.now(ZoneInfo("UTC")).replace(tzinfo=None))
+        assert "1 done" in _brief(db, uid, "night").text
+    finally:
+        db.close()
+
+
+def test_every_code_fits_in_what_telegram_allows():
+    uid = _mk_user()
+    db = SessionLocal()
+    try:
+        for i in range(9):
+            _late(db, uid, "A very long title that goes on and on " * 3)
+            db.add(models.BatHabit(owner_id=uid, name="Habit " * 12, frequency="daily"))
+        db.commit()
+        assert all(len(c.encode()) <= 64 for c in _codes(_brief(db, uid)))
+    finally:
+        db.close()
 
 
 # --- news ------------------------------------------------------------------
@@ -321,14 +360,34 @@ _SAMPLE_RSS = """<?xml version="1.0"?><rss><channel>
 </channel></rss>"""
 
 
-def test_parse_rss_titles_limits():
-    titles = briefings._parse_rss_titles(_SAMPLE_RSS, 3)
-    assert len(titles) == 3
-    assert titles[0].startswith("Anthropic releases")
+def test_parse_rss_limits_and_splits_the_publisher():
+    found = briefings._parse_rss(_SAMPLE_RSS, 3)
+    assert len(found) == 3
+    assert found[0].title == "Anthropic releases a new model"
+    assert found[0].publisher == "The Verge"
 
 
 def test_parse_rss_handles_garbage():
-    assert briefings._parse_rss_titles("not xml <<<", 3) == []
+    assert briefings._parse_rss("not xml <<<", 3) == []
+
+
+def _h(title, link="https://example.com/a"):
+    return briefings.Headline(title, "Paper", link)
+
+
+def test_three_headlines_in_all_and_never_one_story_twice():
+    news = {"ai": [_h("Regulator fines chatbot maker over privacy"), _h("Second model story")],
+            "security": [_h("Chatbot maker fined over privacy by regulator"),
+                         _h("Hospital network restored"), _h("Password rules change")]}
+    picked = [h.title for h in briefings.pick_headlines(news)]
+    assert len(picked) == briefings.MAX_HEADLINES
+    assert "Chatbot maker fined over privacy by regulator" not in picked
+
+
+def test_only_a_web_link_becomes_a_link():
+    xml = ("<rss><channel><item><title>A - B</title><link>javascript:alert(1)</link>"
+           "</item></channel></rss>")
+    assert briefings._parse_rss(xml, 1)[0].link == ""
 
 
 def test_fetch_news_degrades_on_http_error(monkeypatch):
@@ -362,7 +421,7 @@ def test_fetch_news_parses_and_caches(monkeypatch):
     monkeypatch.setattr(briefings.httpx, "AsyncClient", lambda **kw: FakeClient())
     out1 = _run(briefings.fetch_news(["cybersecurity"]))
     out2 = _run(briefings.fetch_news(["cybersecurity"]))  # served from cache
-    assert len(out1["cybersecurity"]) == 3
+    assert len(out1["cybersecurity"]) == 4
     assert out2 == out1
     assert calls[0] == 1  # second call hit the cache
 
@@ -453,61 +512,23 @@ def test_cron_accepts_correct_secret(client, monkeypatch):
     assert r.status_code == 200 and r.json()["ok"] is True
 
 
-# --- voice contract --------------------------------------------------------
-# These guard the thing the owner actually noticed: briefings arriving as a
-# bulleted, asterisk-littered report instead of something Alfred says.
+# --- nothing between the facts and the reader -------------------------------
 
-def test_headlines_are_never_rewritten_by_the_polish_pass(monkeypatch):
-    """The personal half is polished; the headlines are appended verbatim.
-
-    A model asked to 'rewrite' a headline compresses it into a claim no outlet
-    published — which is how a briefing ends up asserting invented news.
-    """
-    uid = _mk_user(tz="UTC")
-    headline = "Anthropic breaches trigger White House reporting rules - Reuters"
-    seen_by_model = []
-
-    class GoodAdapter:
-        async def generate(self, messages, tools, system_instruction=None):
-            seen_by_model.append(messages[-1]["content"])
-            return type("R", (), {"text": "A quiet morning, Master Wayne. Nothing presses."})()
+def test_a_headline_arrives_exactly_as_published(monkeypatch):
+    """A shortened headline becomes a claim no outlet made."""
+    title = "Anthropic breaches trigger White House reporting rules"
 
     async def fake_fetch(topics):
-        return {"AI": [headline]}
+        return {"AI": [briefings.Headline(title, "Reuters", "https://example.com/x")]}
 
     monkeypatch.setattr(briefings, "fetch_news", fake_fetch)
-
+    uid = _mk_user()
     db = SessionLocal()
     try:
-        user = db.get(models.BatAccount, uid)
-        b = briefing_service.upsert_briefing(
-            db, user, kind="morning", send_time="07:00",
-            include_news=True, news_topics="AI")
-        text = _run(briefings.build_briefing_text(db, user, b, adapter=GoodAdapter()))
+        text = _brief(db, uid, include_news=True, news_topics="AI").text
     finally:
         db.close()
-
-    # The headline reached the user with its publisher intact...
-    assert "Anthropic breaches trigger White House reporting rules" in text
-    assert "Reuters" in text
-    # ...and the model was never shown it, so it could not have reworded it.
-    assert "Anthropic" not in "".join(seen_by_model)
-    assert text.startswith("A quiet morning")
-
-
-def test_polish_instructions_forbid_markdown_and_bullets():
-    """A future edit must not quietly drop the rules that keep briefings readable."""
-    from services.alfred_principles import VOICE_RULES
-
-    system = briefings._POLISH_SYSTEM.format(addr="Master Wayne", voice=VOICE_RULES)
-    lowered = system.lower()
-    assert "plain text only" in lowered
-    assert "no markdown" in lowered
-    assert "bullet" in lowered
-    assert "asterisk" in lowered
-    # The briefing is the message he sends most often, which is exactly where
-    # orders and obligation do the most damage — it said "You must" before.
-    assert "no orders and no obligation" in lowered
+    assert f"[{title}](https://example.com/x) (Reuters)" in text
 
 
 # --- news worth reading ----------------------------------------------------
@@ -538,5 +559,5 @@ def test_the_filter_runs_inside_the_rss_parse():
       <item><title>Video: a clip - NYT</title></item>
       <item><title>Lawmakers look to close cybersecurity gaps - WLBT</title></item>
     </channel></rss>"""
-    titles = briefings._parse_rss_titles(xml, 5)
-    assert titles == ["Lawmakers look to close cybersecurity gaps - WLBT"]
+    found = briefings._parse_rss(xml, 5)
+    assert [h.title for h in found] == ["Lawmakers look to close cybersecurity gaps"]

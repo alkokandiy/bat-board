@@ -70,8 +70,10 @@ document you had open. Its content is at the end of this file under
 | 55 | The first ten minutes — a new board that teaches itself | done (2026-12-25) |
 | 56 | Money from the line — "3000+5000 lunch cash" | open |
 | 57 | Money you can read at a glance — a picture on everything | done (2026-12-25) |
+| 58 | Alfred worth reading — short, true, and able to act | done (2026-12-31) |
+| 59 | Alfred does the work — in the background, on a schedule, overnight | done (2026-12-31) |
 
-**43 done, 3 open, 4 parked, 9 dropped.** 45 onward is the
+**45 done, 3 open, 4 parked, 9 dropped.** 45 onward is the
 master plan of 2026-12-25, at the end of the numbered phases.
 
 ---
@@ -2079,3 +2081,61 @@ with the title guard, like every other delete.
 Migration 044, additive and reversible. Cover pictures reuse the attachment
 store; a material whose cover fails to upload is still a material, because the
 record must never depend on a bucket being configured.
+
+---
+
+## 58 — Alfred worth reading *(done, 2026-12-31)*
+
+He had become noise. The reasons are in `reports/Making Alfred worth reading.md`;
+the short version is that he wrote too much, decided too little, and could say
+something was done when it was not.
+
+- **Unasked messages are written by code.** The brief names what is late and
+  due, numbered, with a button for each. Three headlines at most. One check-in a
+  day, only for something the brief did not already cover.
+- **Buttons instead of questions.** Done, tomorrow, drop, tick, Yes/Keep on a
+  delete, "In an hour" on a reminder, "Try again" when the provider was down.
+  Whatever a tap changed, the same button undoes.
+- **He may act alone, if told to.** `alfred_acts`, off by default: up to two
+  small late missions a day, always told, always undoable. Migration 045.
+- **He sees the board before he answers** (`alfred_snapshot`), counted by code.
+- **A claim is checked against what ran** (`alfred_reply`). Saying "done" with no
+  change behind it goes back to him once.
+- **Bigger jobs fit.** 60 changes a turn instead of 8, and what did not fit is
+  said. A weekly event covers every week up to its end date.
+- **Instructions cut by about half**, with a test on the size.
+- **Web search** where the person's own Gemini key allows it. It is a separate
+  request that carries only the query. A key without it is tried once and then
+  left alone for six hours.
+
+Not done: search for the other providers, and undo for things he created (that
+is the delete button's job).
+
+---
+
+## 59 — Alfred does the work *(done, 2026-12-31)*
+
+Phase 58 made him pleasant to read. He still only looked after the list. Now
+something on it can be handed to him: research, a comparison, a draft, a study
+sheet, practice questions, a plan.
+
+- **Handing over:** ask in chat, "Let Alfred do it" on a mission, or "Alfred,
+  you do it" in Telegram on one that keeps being put off. Any mission may be
+  handed over. If it needs hands or a phone call he says so.
+- **Coming back:** a note in the "From Alfred" category, a message in Telegram,
+  and a card on Home. "Make it shorter" does it again and keeps the old version.
+  If he needs one fact he asks one question, answerable in both places.
+- **Regular work:** "every Sunday at 19:00 plan my week". Stopped in Profile.
+- **Overnight:** `alfred_overnight`, off by default. One mission a night, only
+  writing, research or planning, told in the morning brief. Nothing suitable
+  means no message.
+- **How it runs:** a row in `bat_alfred_jobs`, claimed with one conditional
+  UPDATE after the tick has answered. A provider failure is retried three times,
+  a job cut off by a deploy is picked up again, and work the clock starts has a
+  unique key so two ticks cannot start it twice. 12 a day, 2 on the free tier.
+- **What he may touch** is a list in code: reading the board without money, and
+  web search. Nothing he reads can make him change, send or delete anything.
+
+Migration 046, additive and reversible.
+
+Not done: files as results, and reading a page the person links to.

@@ -68,49 +68,115 @@ def test_countdown_horizon_fires_at_a_mark():
         db.close()
 
 
-def test_drift_asks_rather_than_scolds():
+def _late(db, uid, n, **kw):
+    old = datetime.now(timezone.utc) - timedelta(days=5)
+    ms = [models.BatMission(owner_id=uid, title=f"Late {i}", status="pending",
+                            due_date=old, **kw) for i in range(n)]
+    db.add_all(ms)
+    db.commit()
+    return ms
+
+
+def _codes(n):
+    return [b["callback_data"] for row in (n.keyboard or {}).get("inline_keyboard", [])
+            for b in row]
+
+
+def _brief(db, uid, kind):
+    db.add(models.BatBriefing(owner_id=uid, kind=kind, enabled=True, send_time="08:00"))
+    db.commit()
+
+
+def test_late_things_are_named_with_a_button_each():
     uid = _mk_user()
     db = SessionLocal()
     try:
-        user = db.get(models.BatAccount, uid)
-        db.add(models.BatMission(owner_id=uid, title="Write report", status="pending"))
-        db.commit()
-        n = nudges.evaluate(db, user, _noon())
-        assert n is not None and n.kind == "drift"
-        assert "drifting" in n.draft.lower()
-        assert "?" in n.draft           # it asks
+        ms = _late(db, uid, 3)
+        n = nudges.evaluate(db, db.get(models.BatAccount, uid), _noon())
+        assert n.kind == "overdue"
+        assert all(m.title in n.draft and f"act:done:{m.id}" in _codes(n) for m in ms)
     finally:
         db.close()
 
 
-def test_good_day_is_acknowledged_not_only_nagging():
+def test_he_does_not_repeat_what_the_morning_brief_said():
     uid = _mk_user()
     db = SessionLocal()
     try:
-        user = db.get(models.BatAccount, uid)
-        now = datetime.now(timezone.utc)
-        db.add(models.BatFocus(owner_id=uid, start_time=now - timedelta(hours=2),
-                               end_time=now - timedelta(hours=1), duration_minutes=120))
-        db.commit()
-        n = nudges.evaluate(db, user, _noon())
-        assert n is not None and n.kind == "praise"
-        assert "2h" in n.draft
+        _late(db, uid, 3)
+        db.add(models.BatCountdown(owner_id=uid, title="Exam",
+                                   target_date=datetime.now(timezone.utc) + timedelta(days=7, hours=2)))
+        _brief(db, uid, "morning")
+        assert nudges.evaluate(db, db.get(models.BatAccount, uid), _noon()) is None
     finally:
         db.close()
 
 
-def test_overdue_pileup_offers_help():
+def test_the_night_brief_already_covers_habits():
+    uid = _mk_user()
+    db = SessionLocal()
+    try:
+        db.add(models.BatHabit(owner_id=uid, name="Stretch", frequency="daily", streak=9,
+                               minimum_viable="one minute"))
+        db.commit()
+        evening = _noon().replace(hour=20)
+        ctx = nudges.build_context(db, db.get(models.BatAccount, uid), evening)
+        n = nudges.sig_habit_at_risk(ctx)
+        assert "one minute" in n.draft and "9" not in n.draft
+        assert any(c.startswith("act:tick:") for c in _codes(n))
+        _brief(db, uid, "night")
+        ctx = nudges.build_context(db, db.get(models.BatAccount, uid), evening)
+        assert nudges.sig_habit_at_risk(ctx) is None
+    finally:
+        db.close()
+
+
+def test_a_forgotten_mission_is_a_choice_of_taps():
+    uid = _mk_user()
+    db = SessionLocal()
+    try:
+        m = models.BatMission(owner_id=uid, title="Learn the lute", status="pending",
+                              created_at=datetime.now(timezone.utc) - timedelta(days=90))
+        db.add(m)
+        db.commit()
+        n = nudges.sig_decide(nudges.build_context(db, db.get(models.BatAccount, uid), _noon()))
+        assert "Learn the lute" in n.draft
+        assert {f"act:drop:{m.id}", f"act:done:{m.id}"} <= set(_codes(n))
+    finally:
+        db.close()
+
+
+def test_an_appointment_gets_through_on_a_day_he_has_already_spoken():
     uid = _mk_user()
     db = SessionLocal()
     try:
         user = db.get(models.BatAccount, uid)
-        old = datetime.now(timezone.utc) - timedelta(days=5)
-        for i in range(3):
-            db.add(models.BatMission(owner_id=uid, title=f"Late {i}",
-                                     status="pending", due_date=old))
+        now = _noon()
+        db.add(models.CalendarEvent(owner_id=uid, title="Dentist",
+                                    start_time=(now + timedelta(minutes=45)).astimezone(timezone.utc)))
+        db.add(models.BatNudgeLog(owner_id=uid, nudge_key="x", kind="overdue",
+                                  local_date=now.date().isoformat(), sent_at=now))
         db.commit()
-        n = nudges.evaluate(db, user, _noon())
-        assert n is not None and n.kind == "overdue"
+        assert nudges.may_nudge(db, user, now) is False
+        n = nudges.evaluate(db, user, now)
+        assert n.kind == "event" and n.draft.startswith("Dentist at ")
+        nudges.record(db, user, n, now)
+        assert nudges.evaluate(db, user, now) is None
+    finally:
+        db.close()
+
+
+def test_a_settled_user_is_offered_a_morning_brief_once():
+    uid = _mk_user(created_at=datetime.now(timezone.utc) - timedelta(days=9))
+    db = SessionLocal()
+    try:
+        db.add(models.BatMission(owner_id=uid, title="X", status="pending"))
+        db.commit()
+        user = db.get(models.BatAccount, uid)
+        assert nudges.evaluate(db, user, _noon()).kind == "offer_briefing"
+        _brief(db, uid, "night")
+        assert nudges.sig_first_briefing_offer(
+            nudges.build_context(db, user, _noon())) is None
     finally:
         db.close()
 
@@ -122,8 +188,7 @@ def test_quiet_hours_block_everything():
     db = SessionLocal()
     try:
         user = db.get(models.BatAccount, uid)
-        db.add(models.BatMission(owner_id=uid, title="X", status="pending"))
-        db.commit()
+        _late(db, uid, 3)
         night = datetime.now(ZoneInfo("UTC")).replace(hour=2, minute=0, second=0, microsecond=0)
         assert nudges.in_quiet_hours(user, night) is True
         assert nudges.evaluate(db, user, night) is None
@@ -136,8 +201,7 @@ def test_disabled_user_is_never_nudged():
     db = SessionLocal()
     try:
         user = db.get(models.BatAccount, uid)
-        db.add(models.BatMission(owner_id=uid, title="X", status="pending"))
-        db.commit()
+        _late(db, uid, 3)
         assert nudges.evaluate(db, user, _noon()) is None
     finally:
         db.close()
@@ -148,7 +212,7 @@ def test_recent_conversation_suppresses_nudges():
     db = SessionLocal()
     try:
         user = db.get(models.BatAccount, uid)
-        db.add(models.BatMission(owner_id=uid, title="X", status="pending"))
+        _late(db, uid, 3)
         sess = models.BatAlfredSession(owner_id=uid, title="t")
         db.add(sess)
         db.commit()
@@ -184,8 +248,7 @@ def test_same_occasion_never_fires_twice():
     db = SessionLocal()
     try:
         user = db.get(models.BatAccount, uid)
-        db.add(models.BatMission(owner_id=uid, title="X", status="pending"))
-        db.commit()
+        _late(db, uid, 3)
         n = nudges.evaluate(db, user, _noon())
         assert n is not None
         assert nudges.record(db, user, n, _noon()) is True
@@ -234,20 +297,19 @@ def test_tick_sends_one_nudge(sink):
     finally:
         db.close()
 
-    summary = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary["nudges_sent"] >= 1
     assert any("Flight" in t for t in sink)
 
     # a second tick right after must stay quiet (cooldown + once-only key)
     sink.clear()
-    summary2 = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary2 = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary2["nudges_sent"] == 0
     assert sink == []
 
 
 def test_the_words_sent_are_remembered_for_next_time(sink):
-    """Variety depends on Alfred seeing what he actually said last time, so the
-    scheduler must store the delivered text, not just the fact of sending."""
+    """The log keeps the delivered text, not just the fact of sending."""
     uid = _mk_user()
     db = SessionLocal()
     try:
@@ -261,8 +323,7 @@ def test_the_words_sent_are_remembered_for_next_time(sink):
     finally:
         db.close()
 
-    assert _run(scheduler.run_tick(db=SessionLocal(),
-                                   adapter_for=lambda d, u: None))["nudges_sent"] >= 1
+    assert _run(scheduler.run_tick(db=SessionLocal()))["nudges_sent"] >= 1
 
     db = SessionLocal()
     try:
@@ -270,8 +331,5 @@ def test_the_words_sent_are_remembered_for_next_time(sink):
         row = (db.query(models.BatNudgeLog)
                .filter(models.BatNudgeLog.owner_id == uid).first())
         assert row.sent_text and "Viva" in row.sent_text
-        # And it comes back out through the accessor the composer uses.
-        assert any("Viva" in t for t in
-                   nudges.recent_texts(db, user, datetime.now(ZoneInfo("UTC"))))
     finally:
         db.close()

@@ -7,6 +7,7 @@ import { PageHeader, Panel, Button, EmptyState, IconButton, fieldClass } from '.
 import BatEmblem from './timer/BatEmblem.jsx';
 import CountdownSection from './CountdownSection.jsx';
 import AmountDialog from './AmountDialog';
+import AlfredWork from './AlfredWork.jsx';
 
 // From here on the day is for closing as much as for doing.
 const EVENING = 18;
@@ -340,6 +341,8 @@ export default function Brief({
           </>
         )}
       </div>
+
+      <AlfredWork onOpen={onOpen} />
 
       {now.getHours() >= EVENING && !empty && (
         <button type="button" onClick={() => onGo('debrief')}

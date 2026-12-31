@@ -44,7 +44,7 @@ describe('AlfredWidget conversations', () => {
 
   it('greets the user by their own form of address', async () => {
     await openConversations();
-    expect(screen.getByText(/Master Wayne\. The books are open/)).toBeInTheDocument();
+    expect(screen.getByText(/Master Wayne\. What do you need\?/)).toBeInTheDocument();
   });
 
   it('deleting the open conversation starts a new chat', async () => {
@@ -56,7 +56,7 @@ describe('AlfredWidget conversations', () => {
     expect(api.deleteAlfredSession).toHaveBeenCalledWith(1);
     expect(screen.queryByText('Gotham plans')).not.toBeInTheDocument();
     expect(api.createAlfredSession).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/Master Wayne\. The books are open/)).toBeInTheDocument();
+    expect(screen.getByText(/Master Wayne\. What do you need\?/)).toBeInTheDocument();
   });
 
   it('deleting another conversation keeps the open one', async () => {

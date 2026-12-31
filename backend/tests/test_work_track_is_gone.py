@@ -95,7 +95,7 @@ def test_the_telegram_help_does_not_promise_it():
     """
     text = (BACKEND / "routers" / "telegram.py").read_text().lower()
     assert "work track" not in text
-    assert "he has the run of the board" in text, (
+    assert "just talk to me. tell me what to add" in text, (
         "the help sentence moved; update this test rather than deleting it")
 
 

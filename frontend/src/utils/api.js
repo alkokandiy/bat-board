@@ -375,6 +375,18 @@ export const api = {
   resetAlfred: (eraseMemory) => request('/alfred/reset', { method: 'POST', body: { erase_memory: !!eraseMemory } }),
 
   // Alfred provider (BYOK — key never returned by any of these)
+  // Work he was given: { doing, ready, regular }.
+  getAlfredWork: () => request('/alfred/work'),
+  startAlfredWork: (body) => request('/alfred/work', { method: 'POST', body }),
+  seenAlfredWork: (id) => request(`/alfred/work/${id}/seen`, { method: 'POST' }),
+  redoAlfredWork: (id, said = '') => request(`/alfred/work/${id}/again`, { method: 'POST', body: { said } }),
+  stopAlfredWork: (id) => request(`/alfred/work/${id}/stop`, { method: 'POST' }),
+  stopRegularWork: (id) => request(`/alfred/work/regular/${id}`, { method: 'DELETE' }),
+  // How far he may go by himself, and what he did.
+  getAlfredSettings: () => request('/alfred/settings'),
+  updateAlfredSettings: (body) => request('/alfred/settings', { method: 'PUT', body }),
+  getAlfredActions: () => request('/alfred/actions'),
+  undoAlfredAction: (id) => request(`/alfred/actions/${id}/undo`, { method: 'POST' }),
   getAlfredProvider: () => request('/alfred/provider'),
   testAlfredProvider: (provider, model_name, api_key) => request('/alfred/provider/test', { method: 'POST', body: { provider, model_name, api_key } }),
   saveAlfredProvider: (provider, model_name, api_key) => request('/alfred/provider', { method: 'POST', body: { provider, model_name, api_key } }),

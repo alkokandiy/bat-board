@@ -330,7 +330,9 @@ def _send_one(bot_token: str, chat_id: str, text: str, timeout: float,
     """Send one chunk. Returns Telegram's message_id, or None if it failed."""
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
     try:
-        payload = {"chat_id": chat_id, "text": to_telegram_html(text), "parse_mode": "HTML"}
+        payload = {"chat_id": chat_id, "text": to_telegram_html(text), "parse_mode": "HTML",
+                   # A preview of the first link is taller than the message.
+                   "link_preview_options": {"is_disabled": True}}
         if reply_markup is not None:
             payload["reply_markup"] = json.dumps(reply_markup)
         resp = httpx.post(url, json=payload, timeout=timeout)
@@ -367,10 +369,29 @@ def _message_id(resp) -> Optional[int]:
         return 0
 
 
+def edit_keyboard(bot_token: str, chat_id: str, message_id: int,
+                  reply_markup: Optional[dict], timeout: float = 10.0) -> bool:
+    """Swap the buttons under a message already sent. Best-effort: the change
+    the tap asked for has been made whether or not the button catches up."""
+    try:
+        resp = httpx.post(
+            f"https://api.telegram.org/bot{bot_token}/editMessageReplyMarkup",
+            json={"chat_id": chat_id, "message_id": message_id,
+                  "reply_markup": reply_markup or {"inline_keyboard": []}},
+            timeout=timeout)
+        if resp.status_code != 200:
+            logger.warning("telegram_edit_keyboard_failed", status_code=resp.status_code)
+        return resp.status_code == 200
+    except Exception as exc:
+        logger.warning("telegram_edit_keyboard_error", error_type=type(exc).__name__)
+        return False
+
+
 # Telegram only offers a command menu for commands the bot has REGISTERED
 # with it. Without this call, typing "/" showed nothing at all and the only
 # way to discover /chats or /cancel was to be told.
 BOT_COMMANDS = [
+    ("today", "What is late, due and left today"),
     ("help", "What Alfred can do"),
     ("new", "Start a fresh conversation"),
     ("chats", "Switch between conversations"),

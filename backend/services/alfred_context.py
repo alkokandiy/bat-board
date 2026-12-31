@@ -46,7 +46,7 @@ MAX_QUOTE_CHARS = 400
 # Message origins. "chat" is a turn the user began; the rest are Alfred
 # speaking first.
 CHAT = "chat"
-PROACTIVE_ORIGINS = ("reminder", "briefing", "nudge", "focus")
+PROACTIVE_ORIGINS = ("reminder", "briefing", "nudge", "focus", "work")
 
 # What an `about` link may point at, and how to read the thing it names.
 _ABOUT_MODELS = {
@@ -54,6 +54,7 @@ _ABOUT_MODELS = {
     "mission": (models.BatMission, "title"),
     "habit": (models.BatHabit, "name"),
     "event": (models.CalendarEvent, "title"),
+    "job": (models.BatAlfredJob, "title"),
 }
 
 

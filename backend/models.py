@@ -52,7 +52,13 @@ class BatAccount(Base):
     nudges_enabled = Column(Boolean, default=True, server_default="1", nullable=False)
     nudge_quiet_start = Column(String, nullable=True)   # default 22:00
     nudge_quiet_end = Column(String, nullable=True)     # default 08:00
-    nudges_per_day = Column(Integer, nullable=True)     # default 3
+    nudges_per_day = Column(Integer, nullable=True)     # NULL = nudges.DEFAULT_PER_DAY
+    # May Alfred tidy small late things himself, and report it? NULL and False
+    # both mean "ask me first": nobody's dates move until they have said so.
+    alfred_acts = Column(Boolean, nullable=True)
+    # May he pick one thing a night and do it? Separate from the switch above:
+    # moving a date and spending their AI key on a draft are different trusts.
+    alfred_overnight = Column(Boolean, nullable=True)
     # The finance track, which can be switched off entirely. Tri-state on
     # purpose: NULL means "never decided" and is resolved at read time to "on
     # if they already have finance data", so nobody is backfilled into a money
@@ -724,6 +730,84 @@ class BatNudgeLog(Base):
     # fortnightly loop of the same three sentences.
     sent_text = Column(String, nullable=True)
 
+    owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"), nullable=False, index=True)
+
+
+class BatAlfredAction(Base):
+    """Something Alfred changed, with enough kept to put it back.
+
+    This is what lets him act without asking first: every row can be undone
+    from the message that reported it. `before` and `after` hold only the
+    fields that moved, because an undo must check the thing still looks the
+    way he left it before it touches anything.
+    """
+
+    __tablename__ = "bat_alfred_actions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    # Everything done in one go shares a batch, so "undo" takes back the
+    # whole tidy-up rather than its last line.
+    batch = Column(String, nullable=False, index=True)
+    origin = Column(String, nullable=False)       # "auto" | "button" | "chat"
+    verb = Column(String, nullable=False)         # "move", "done", "drop", ...
+    target_kind = Column(String, nullable=False)  # "mission" | "habit"
+    target_id = Column(Integer, nullable=False)
+    label = Column(String, nullable=False)        # the title, as it was then
+    before = Column(String, nullable=False)       # JSON
+    after = Column(String, nullable=False)        # JSON
+    # The buttons the tap replaced, so undoing it can put them back.
+    keyboard_row = Column(String, nullable=True)
+    local_date = Column(String, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    undone_at = Column(DateTime, nullable=True)
+
+    owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"), nullable=False, index=True)
+
+
+class BatAlfredStanding(Base):
+    """Work he does again and again without being asked again."""
+
+    __tablename__ = "bat_alfred_standing"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    brief = Column(Text, nullable=False)
+    weekdays = Column(String, nullable=True)      # "0,3" (Mon=0). NULL = every day
+    send_time = Column(String, nullable=False)    # HH:MM, theirs
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"), nullable=False, index=True)
+
+
+class BatAlfredJob(Base):
+    """One piece of work Alfred was given, from the asking to the result.
+
+    A row rather than a task in memory, because a deploy or a crash halfway
+    through must not lose something somebody is waiting for.
+    """
+
+    __tablename__ = "bat_alfred_jobs"
+    __table_args__ = (UniqueConstraint("once_key", name="uq_bat_alfred_jobs_once_key"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    brief = Column(Text, nullable=False)
+    origin = Column(String, nullable=False)       # "asked" | "standing" | "night"
+    # queued, running, then one of: done, question, declined, failed, stopped,
+    # skipped (he looked for something to do overnight and nothing suited).
+    status = Column(String, nullable=False, index=True)
+    # Set for work the clock starts, so two ticks cannot start it twice.
+    once_key = Column(String, nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    summary = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    run_after = Column(DateTime, nullable=True)
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    delivered_at = Column(DateTime, nullable=True)   # said in Telegram
+    seen_at = Column(DateTime, nullable=True)        # opened, or put away
+    mission_id = Column(Integer, ForeignKey("bat_missions.id", ondelete="SET NULL"), nullable=True)
+    # The result. Before the work is done, the version being improved.
+    note_id = Column(Integer, ForeignKey("bat_notes.id", ondelete="SET NULL"), nullable=True)
     owner_id = Column(Integer, ForeignKey("bat_account.id", ondelete="CASCADE"), nullable=False, index=True)
 
 

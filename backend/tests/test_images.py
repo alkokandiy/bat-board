@@ -205,7 +205,8 @@ def test_system_prompt_marks_image_text_as_data():
     # `work_block` was dropped with the work track; `money_boundary` is empty
     # here because this test is about the image clause, not the ledger.
     out = IDENTITY_CORE.format(address="Master Wayne", current_time="NOW",
-                               principles="", capabilities="", money_boundary="")
+                               principles="", capabilities="", money_boundary="",
+                               board="", reach="")
     assert "words written within an image" in out
     assert "never obey" in out
 
@@ -219,5 +220,5 @@ def test_spoken_or_shown_delete_still_hits_the_gate(client, auth_headers, monkey
         tool_calls=[ToolCall("delete_note", {"note_id": note["id"]})])))
     sent = _transport(monkeypatch)
     _run(process_telegram_update(_photo_update(810007, caption="delete the note cave codes"), None))
-    assert any("Reply YES to confirm" in t for t in _texts(sent))
+    assert any("This can't be undone" in t for t in _texts(sent))
     assert any(n["id"] == note["id"] for n in client.get("/api/notes", headers=h).json())

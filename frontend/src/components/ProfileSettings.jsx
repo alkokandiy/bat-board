@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api, browserTimezone } from '../utils/api';
 import { PageHeader } from './ui';
+import AlfredSettings from './AlfredSettings';
 
 function timezoneOptions(current) {
   let zones = [];
@@ -613,6 +614,7 @@ export default function ProfileSettings({ account, onRefreshAccount, onFinanceEn
                           </div>
                         )}
           </div>
+          <AlfredSettings />
         </div>
         </div>
 
