@@ -71,8 +71,9 @@ document you had open. Its content is at the end of this file under
 | 56 | Money from the line — "3000+5000 lunch cash" | open |
 | 57 | Money you can read at a glance — a picture on everything | done (2026-12-25) |
 | 58 | Alfred worth reading — short, true, and able to act | done (2026-12-31) |
+| 59 | Alfred does the work — in the background, on a schedule, overnight | done (2026-12-31) |
 
-**44 done, 3 open, 4 parked, 9 dropped.** 45 onward is the
+**45 done, 3 open, 4 parked, 9 dropped.** 45 onward is the
 master plan of 2026-12-25, at the end of the numbered phases.
 
 ---
@@ -2109,3 +2110,32 @@ something was done when it was not.
 
 Not done: search for the other providers, and undo for things he created (that
 is the delete button's job).
+
+---
+
+## 59 — Alfred does the work *(done, 2026-12-31)*
+
+Phase 58 made him pleasant to read. He still only looked after the list. Now
+something on it can be handed to him: research, a comparison, a draft, a study
+sheet, practice questions, a plan.
+
+- **Handing over:** ask in chat, "Let Alfred do it" on a mission, or "Alfred,
+  you do it" in Telegram on one that keeps being put off. Any mission may be
+  handed over. If it needs hands or a phone call he says so.
+- **Coming back:** a note in the "From Alfred" category, a message in Telegram,
+  and a card on Home. "Make it shorter" does it again and keeps the old version.
+  If he needs one fact he asks one question, answerable in both places.
+- **Regular work:** "every Sunday at 19:00 plan my week". Stopped in Profile.
+- **Overnight:** `alfred_overnight`, off by default. One mission a night, only
+  writing, research or planning, told in the morning brief. Nothing suitable
+  means no message.
+- **How it runs:** a row in `bat_alfred_jobs`, claimed with one conditional
+  UPDATE after the tick has answered. A provider failure is retried three times,
+  a job cut off by a deploy is picked up again, and work the clock starts has a
+  unique key so two ticks cannot start it twice. 12 a day, 2 on the free tier.
+- **What he may touch** is a list in code: reading the board without money, and
+  web search. Nothing he reads can make him change, send or delete anything.
+
+Migration 046, additive and reversible.
+
+Not done: files as results, and reading a page the person links to.

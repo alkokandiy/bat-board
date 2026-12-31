@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Ban, Check, ChevronDown, ChevronRight, Clock, Copy, MapPin, Pencil, Pin, Plus, Target, Timer, Trash2, X } from 'lucide-react';
+import { Ban, Check, ChevronDown, ChevronRight, Clock, Copy, MapPin, Pencil, Pin, Plus, Target, Timer, Trash2, WandSparkles, X } from 'lucide-react';
 import { api } from '../utils/api';
 import { dayLabel } from '../utils/today';
 import { PageHeader, Panel, Button, EmptyState, Field, IconButton, RowMenu, Segmented, fieldClass } from './ui';
@@ -212,7 +212,7 @@ function SubtaskEditor({ value, onChange }) {
   );
 }
 
-function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplicate, onWontDo, onLogTime, onFocusOn }) {
+function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplicate, onWontDo, onHandOver, onLogTime, onFocusOn }) {
   const isCompleted = mission.status === 'completed';
   const subtasks = parseSubtasks(mission.subtasks);
   const doneSubtasks = subtasks.filter(s => s.done).length;
@@ -330,6 +330,10 @@ function MissionCard({ mission, list, onEdit, onDelete, onToggleStatus, onDuplic
           <RowMenu
             label={`More for "${mission.title}"`}
             items={[
+              !isCompleted && !mission.is_dismissed && {
+                text: 'Let Alfred do it', label: `Let Alfred do "${mission.title}"`,
+                icon: WandSparkles, onSelect: () => onHandOver(mission),
+              },
               ...(!isCompleted && onLogTime ? [15, 30, 60].map((mins) => ({
                 text: `Log ${mins < 60 ? `${mins} minutes` : 'an hour'}`,
                 label: `Log ${mins} minutes on "${mission.title}"`,
@@ -579,7 +583,7 @@ function SectionGroupHeading({ name, count, collapsed, onToggle }) {
   );
 }
 
-function EisenhowerQuadrant({ missions, listsById, onEdit, onDelete, onToggleStatus, onDuplicate, onWontDo, onLogTime, onFocusOn }) {
+function EisenhowerQuadrant({ missions, listsById, onEdit, onDelete, onToggleStatus, onDuplicate, onWontDo, onHandOver, onLogTime, onFocusOn }) {
   const classify = (m) => {
     const urgent = m.priority === 'critical' || m.priority === 'high';
     const important = m.priority !== 'low';
@@ -598,7 +602,7 @@ function EisenhowerQuadrant({ missions, listsById, onEdit, onDelete, onToggleSta
             {ms.length === 0
               ? <EmptyState compact>Nothing here</EmptyState>
               : ms.map(m => (
-                  <MissionCard key={m.id} mission={m} list={listsById[m.list_id]} onEdit={onEdit} onDelete={onDelete} onToggleStatus={onToggleStatus} onDuplicate={onDuplicate} onWontDo={onWontDo} onLogTime={onLogTime} onFocusOn={onFocusOn} />
+                  <MissionCard key={m.id} mission={m} list={listsById[m.list_id]} onEdit={onEdit} onDelete={onDelete} onToggleStatus={onToggleStatus} onDuplicate={onDuplicate} onWontDo={onWontDo} onHandOver={onHandOver} onLogTime={onLogTime} onFocusOn={onFocusOn} />
                 ))}
           </Panel>
         );
@@ -859,6 +863,17 @@ export default function MissionsPanel({
     } catch (err) { console.error(err); }
   };
 
+  // He says so himself if it is not something he can do, so any mission may be
+  // handed over and nobody has to guess first.
+  const handleHandOver = async (mission) => {
+    try {
+      await api.startAlfredWork({ mission_id: mission.id });
+      setFlash(`Alfred is on it: "${mission.title}". It will be on Home.`);
+    } catch (err) {
+      setFlash(err.message || 'That did not reach Alfred.');
+    }
+  };
+
   const handleWontDo = async (mission) => {
     try {
       await api.updateMission(mission.id, { is_dismissed: true, status: 'dismissed' });
@@ -1093,7 +1108,7 @@ export default function MissionsPanel({
       )}
 
       {viewMode === 'eisenhower' ? (
-        <EisenhowerQuadrant missions={activeMissions} listsById={listsById} onEdit={openEdit} onDelete={handleDelete} onToggleStatus={handleToggleStatus} onDuplicate={handleDuplicate} onWontDo={handleWontDo} onLogTime={handleLogTime} onFocusOn={onFocusOn} />
+        <EisenhowerQuadrant missions={activeMissions} listsById={listsById} onEdit={openEdit} onDelete={handleDelete} onToggleStatus={handleToggleStatus} onDuplicate={handleDuplicate} onWontDo={handleWontDo} onHandOver={handleHandOver} onLogTime={handleLogTime} onFocusOn={onFocusOn} />
       ) : (
         <div className="space-y-gutter">
           {/* The order is stated, because a list you cannot explain the
@@ -1123,7 +1138,7 @@ export default function MissionsPanel({
                   {!collapsedGroups[group.id] && (
                     <div className="space-y-2">
                       {group.missions.map(m => (
-                        <MissionCard key={m.id} mission={m} list={listsById[m.list_id]} onEdit={openEdit} onDelete={handleDelete} onToggleStatus={handleToggleStatus} onDuplicate={handleDuplicate} onWontDo={handleWontDo} onLogTime={handleLogTime} onFocusOn={onFocusOn} />
+                        <MissionCard key={m.id} mission={m} list={listsById[m.list_id]} onEdit={openEdit} onDelete={handleDelete} onToggleStatus={handleToggleStatus} onDuplicate={handleDuplicate} onWontDo={handleWontDo} onHandOver={handleHandOver} onLogTime={handleLogTime} onFocusOn={onFocusOn} />
                       ))}
                     </div>
                   )}
@@ -1131,7 +1146,7 @@ export default function MissionsPanel({
               ))
             ) : (
               sortedMissions.map(m => (
-                <MissionCard key={m.id} mission={m} list={listsById[m.list_id]} onEdit={openEdit} onDelete={handleDelete} onToggleStatus={handleToggleStatus} onDuplicate={handleDuplicate} onWontDo={handleWontDo} onLogTime={handleLogTime} onFocusOn={onFocusOn} />
+                <MissionCard key={m.id} mission={m} list={listsById[m.list_id]} onEdit={openEdit} onDelete={handleDelete} onToggleStatus={handleToggleStatus} onDuplicate={handleDuplicate} onWontDo={handleWontDo} onHandOver={handleHandOver} onLogTime={handleLogTime} onFocusOn={onFocusOn} />
               ))
             )}
           </Panel>
@@ -1173,7 +1188,7 @@ export default function MissionsPanel({
               </summary>
               <div className="space-y-2 mt-2">
                 {completedMissions.map(m => (
-                  <MissionCard key={m.id} mission={m} list={listsById[m.list_id]} onEdit={openEdit} onDelete={handleDelete} onToggleStatus={handleToggleStatus} onDuplicate={handleDuplicate} onWontDo={handleWontDo} onLogTime={handleLogTime} onFocusOn={onFocusOn} />
+                  <MissionCard key={m.id} mission={m} list={listsById[m.list_id]} onEdit={openEdit} onDelete={handleDelete} onToggleStatus={handleToggleStatus} onDuplicate={handleDuplicate} onWontDo={handleWontDo} onHandOver={handleHandOver} onLogTime={handleLogTime} onFocusOn={onFocusOn} />
                 ))}
               </div>
             </details>

@@ -206,10 +206,10 @@ def test_the_profile_page_reads_changes_and_undoes(client, auth_headers):
     h = auth_headers("acts_web")
     stranger = auth_headers("acts_web_other")
     assert client.get("/api/alfred/settings", headers=h).json() == {
-        "check_ins": True, "acts_alone": False}
+        "check_ins": True, "acts_alone": False, "works_overnight": False}
     # One switch at a time: the other keeps its value.
     assert client.put("/api/alfred/settings", headers=h, json={"acts_alone": True}).json() == {
-        "check_ins": True, "acts_alone": True}
+        "check_ins": True, "acts_alone": True, "works_overnight": False}
 
     db = SessionLocal()
     try:

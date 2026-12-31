@@ -46,6 +46,8 @@ export default function AlfredSettings() {
   const [error, setError] = useState(null);
   const [note, setNote] = useState(null);
 
+  const [regular, setRegular] = useState([]);
+
   const loadActions = useCallback(
     () => api.getAlfredActions().then(setActions), []);
 
@@ -53,7 +55,22 @@ export default function AlfredSettings() {
     api.getAlfredSettings().then(setSettings)
       .catch(() => setError('Could not load these settings. Reload to try again.'));
     loadActions().catch(() => setError('Could not load what Alfred did. Reload to try again.'));
+    api.getAlfredWork().then((w) => setRegular(w.regular))
+      .catch(() => setError('Could not load his regular jobs. Reload to try again.'));
   }, [loadActions]);
+
+  const stopRegular = async (job) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.stopRegularWork(job.id);
+      setRegular((all) => all.filter((r) => r.id !== job.id));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const change = async (patch) => {
     setBusy(true);
@@ -96,11 +113,38 @@ export default function AlfredSettings() {
             Moves up to two small late missions a day to a free day and tells you.
             Never high or critical ones. He never deletes anything.
           </Switch>
+          <Switch title="Work while I sleep" on={settings.works_overnight}
+                  busy={busy} onChange={(v) => change({ works_overnight: v })}>
+            Each night he picks one mission that is writing, research or planning,
+            does it, and has it ready in the morning. It uses your AI key. He sends
+            and buys nothing.
+          </Switch>
           <Switch title="Message me first" on={settings.check_ins}
                   busy={busy} onChange={(v) => change({ check_ins: v })}>
             One short check-in a day at most, when something needs you. Your
             briefings and reminders arrive either way.
           </Switch>
+        </div>
+      )}
+
+      {regular.length > 0 && (
+        <div className="mt-4">
+          <h3 className={HEADING}>His regular jobs</h3>
+          <ul className="divide-y divide-white/[0.04]">
+            {regular.map((job) => (
+              <li key={job.id} className="flex items-center justify-between gap-3 py-2">
+                <span className="min-w-0">
+                  <span className="block text-sm text-ink break-words">{job.title}</span>
+                  <span className="block text-[11px] text-ink-muted">{job.days}, {job.at}</span>
+                </span>
+                <button type="button" disabled={busy} onClick={() => stopRegular(job)}
+                        aria-label={`Stop: ${job.title}`}
+                        className="shrink-0 min-h-[44px] px-3 text-xs font-bold text-ink-muted hover:text-signal-late disabled:opacity-50">
+                  Stop
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

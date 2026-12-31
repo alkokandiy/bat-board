@@ -8,6 +8,7 @@ vi.mock('../../utils/api', () => ({
   api: {
     getAlfredSettings: vi.fn(), updateAlfredSettings: vi.fn(),
     getAlfredActions: vi.fn(), undoAlfredAction: vi.fn(),
+    getAlfredWork: vi.fn(), stopRegularWork: vi.fn(),
   },
 }));
 
@@ -22,6 +23,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.getAlfredSettings.mockResolvedValue({ check_ins: true, acts_alone: false });
   api.getAlfredActions.mockResolvedValue([]);
+  api.getAlfredWork.mockResolvedValue({ doing: [], ready: [], regular: [] });
 });
 
 describe('how far he can go', () => {
@@ -49,6 +51,19 @@ describe('how far he can go', () => {
     await mount();
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load what Alfred did');
     expect(screen.queryByText(/Nothing yet/)).toBeNull();
+  });
+});
+
+describe('his regular jobs', () => {
+  it('lists them and stops one', async () => {
+    api.getAlfredWork.mockResolvedValue({ doing: [], ready: [], regular: [
+      { id: 4, title: 'Plan the week', days: 'Sun', at: '19:00' }] });
+    api.stopRegularWork.mockResolvedValue(null);
+    await mount();
+    expect(screen.getByText('Sun, 19:00')).toBeInTheDocument();
+    await click(screen.getByRole('button', { name: 'Stop: Plan the week' }));
+    expect(api.stopRegularWork).toHaveBeenCalledWith(4);
+    expect(screen.queryByText('Plan the week')).toBeNull();
   });
 });
 

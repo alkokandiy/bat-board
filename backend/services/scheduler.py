@@ -254,6 +254,12 @@ async def _fire_briefings(db: Session, user: models.BatAccount, chat_id: str,
             ok = False
             log.warning("briefing_build_failed", user_id=user.id, kind=b.kind, error=str(exc))
         summary["briefings_sent" if ok else "briefings_failed"] += 1
+        if ok and brief.jobs:
+            (db.query(models.BatAlfredJob)
+             .filter(models.BatAlfredJob.owner_id == user.id,
+                     models.BatAlfredJob.id.in_(brief.jobs))
+             .update({"delivered_at": datetime.now(timezone.utc)}, synchronize_session=False))
+            db.commit()
         if not ok:
             # Delivery failed — release the claim so a later tick can retry today.
             db.delete(logrow)

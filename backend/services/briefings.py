@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 import time as _time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional
 from urllib.parse import quote
@@ -24,7 +24,7 @@ import httpx
 import structlog
 
 import models
-from services import (activity, alfred_actions, alfred_buttons, autopilot,
+from services import (activity, alfred_actions, alfred_buttons, alfred_jobs, autopilot,
                       countdown_service, habit_service)
 from services.timezones import user_tz, local_today, local_date, day_bounds_utc
 
@@ -174,6 +174,8 @@ MAX_LISTED = 5
 class Brief:
     text: str
     keyboard: Optional[dict] = None
+    # Overnight work told here, so it is not also sent on its own.
+    jobs: List[int] = field(default_factory=list)
 
 
 def _pending(db, user: models.BatAccount):
@@ -284,6 +286,12 @@ def _stuck(db, user, late) -> list:
     return [m for m in late if moved.get(m.id, 0) >= autopilot.MAX_AUTO_MOVES]
 
 
+def _overnight(db, user: models.BatAccount) -> list:
+    """What he finished in the night and has not told them about yet."""
+    return [j for j in alfred_jobs.finished(db, user, unseen=True)
+            if j.origin == "night" and j.status == "done" and j.delivered_at is None]
+
+
 def day_brief(db, user: models.BatAccount, briefing=None, *,
               opening: str = "") -> Brief:
     """Late, due, habits, events: what is asking for the person today.
@@ -310,6 +318,11 @@ def day_brief(db, user: models.BatAccount, briefing=None, *,
             rows += [[alfred_buttons.undo(a.id, "Undo my changes")] for a in acts
                      if not (a.batch in seen or seen.add(a.batch))]
 
+    made = _overnight(db, user)
+    for job in made:
+        parts.append(f"While you slept I did this one: {job.title}. {job.summary or ''}".strip())
+        rows.append([alfred_buttons.button("Read it", f"job:read:{job.id}")])
+
     if missions:
         lines = _numbered(missions, today)
         first = _first(missions, today)
@@ -319,8 +332,9 @@ def day_brief(db, user: models.BatAccount, briefing=None, *,
             rows.append(alfred_buttons.mission_row(i, m))
         if stuck:
             m = stuck[0]
-            parts.append(f"I have moved {m.title} twice already. Do it, or drop it?")
-            rows.append([alfred_buttons.button("Drop it", f"act:drop:{m.id}")])
+            parts.append(f"I have moved {m.title} twice already. Do it, drop it, or give it to me?")
+            rows.append([alfred_buttons.button("Drop it", f"act:drop:{m.id}"),
+                         alfred_buttons.hand_over(m)])
         elif not autopilot.acts_alone(user) and len(data["late"]) > 1 \
                 and autopilot.plan_moves(db, user, today):
             rows.append([alfred_buttons.button("Sort the small late ones for me",
@@ -342,7 +356,7 @@ def day_brief(db, user: models.BatAccount, briefing=None, *,
         soon += [_countdown_line(c) for c in data["countdowns"]]
         if soon:
             parts.append("\n".join(soon))
-    return Brief("\n\n".join(parts), alfred_buttons.keyboard(rows))
+    return Brief("\n\n".join(parts), alfred_buttons.keyboard(rows), [j.id for j in made])
 
 
 def night_brief(db, user: models.BatAccount, briefing) -> Brief:

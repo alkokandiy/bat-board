@@ -42,12 +42,18 @@ def mission_row(number: int, mission) -> List[dict]:
             button(f"{number} → tomorrow", f"act:tomorrow:{mission.id}")]
 
 
+def hand_over(mission) -> dict:
+    """Give it to him. If it is not his kind of work he says so."""
+    return button("Alfred, you do it", f"job:do:{mission.id}")
+
+
 def decide_rows(mission) -> List[List[dict]]:
     """For a mission that keeps being put off: every honest answer, one tap each."""
     return [[button("Done", f"act:done:{mission.id}"),
              button("Tomorrow", f"act:tomorrow:{mission.id}")],
             [button("Next week", f"act:week:{mission.id}"),
-             button("Drop it", f"act:drop:{mission.id}")]]
+             button("Drop it", f"act:drop:{mission.id}")],
+            [hand_over(mission)]]
 
 
 def habit_rows(habits) -> List[List[dict]]:

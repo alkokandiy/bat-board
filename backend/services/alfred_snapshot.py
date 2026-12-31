@@ -99,6 +99,17 @@ def _focus(db: Session, user: models.BatAccount) -> list:
     return ["A focus session is running now (get_active_focus_session has the time left)."]
 
 
+def _work(db: Session, user: models.BatAccount) -> list:
+    from services import alfred_jobs
+
+    out = [f"- {_line(j.title, 80)}: being done now (job {j.id})"
+           for j in alfred_jobs.active(db, user)]
+    # Said here because "make it shorter" an hour later has to land somewhere.
+    out += [f"- {_line(j.title, 80)}: {j.status} (job {j.id})"
+            for j in alfred_jobs.finished(db, user)[:5]]
+    return ["Work you were given:"] + out if out else []
+
+
 def _memory(db: Session, user: models.BatAccount) -> list:
     from services.alfred_tools import _memory_notes
 
@@ -122,6 +133,7 @@ def build(db: Session, user: models.BatAccount) -> str:
              ("habits", lambda: _habits(db, user)),
              ("calendar", lambda: _events(db, user)),
              ("focus", lambda: _focus(db, user)),
+             ("work", lambda: _work(db, user)),
              ("memory", lambda: _memory(db, user)))
     for name, part in parts:
         try:

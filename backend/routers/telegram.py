@@ -29,7 +29,7 @@ from dependencies import (
     get_user_by_telegram_chat_id,
 )
 from services import (alfred_actions, alfred_agent, alfred_buttons, alfred_context,
-                      alfred_memory_reviewer, autopilot, briefings, focus_service,
+                      alfred_jobs, alfred_memory_reviewer, autopilot, briefings, focus_service,
                       provider_config_service, reminder_feedback, setup_wizard,
                       telegram_service)
 from services.timezones import local_date, local_today, user_tz
@@ -285,7 +285,7 @@ async def process_telegram_update(payload: dict, background_tasks) -> None:
                 if ok:
                     try:
                         provider_config_service.save_config(db, user, provider, model_name.strip(), raw_key)
-                        _reply(chat_id, f"Provider key saved: {provider} / {model_name.strip()}. Alfred is at your service.")
+                        _reply(chat_id, f"Provider key saved: {provider} / {model_name.strip()}. Alfred is ready.")
                     except ValueError as exc:
                         _reply(chat_id, f"Not saved: {exc}")
                 else:
@@ -856,6 +856,53 @@ async def _handle_retry_callback(db: Session, callback: dict) -> None:
     _deliver_media(chat_id, media)
 
 
+def _handle_job_callback(db: Session, callback: dict) -> None:
+    """Work he was given: job:do:<mission>, job:read|edit|again:<job>."""
+    user, token, chat_id, message_id = _tapped_by(db, callback)
+    if user is None or not token or not chat_id:
+        return
+    said, drop, body, job = "", False, "", None
+    try:
+        _, verb, ident = callback.get("data", "").split(":", 2)
+        if verb == "do":
+            job = alfred_jobs.start(db, user, mission_id=int(ident))
+            said, drop = "On it. I'll send it when it's ready.", True
+            alfred_context.record_action(db, user, f"[Gave you this to do: {job.title}]",
+                                         about=("job", job.id))
+        elif verb == "again":
+            alfred_jobs.revise(db, user, int(ident), "")
+            said, drop = "Trying again.", True
+        elif verb == "edit":
+            said = "Reply to this message and say what to change."
+        elif verb == "read":
+            job = alfred_jobs.get(db, user, int(ident))
+            body = alfred_jobs.result(db, job) if job else ""
+            if body:
+                alfred_jobs.seen(db, user, job.id)
+            else:
+                said = "That note is gone."
+    except ValueError as exc:
+        db.rollback()
+        said = str(exc)[:190]
+    except Exception as exc:
+        db.rollback()
+        logger.error("telegram_job_failed", error_type=type(exc).__name__, error=str(exc))
+        said = "That did not work. Nothing was started."
+    if callback.get("id"):
+        telegram_service.answer_callback_query(token, callback["id"], said)
+    if drop and message_id:
+        keyboard = (callback.get("message") or {}).get("reply_markup") or {}
+        telegram_service.edit_keyboard(
+            token, chat_id, message_id, _with_row(keyboard, callback["data"], None)[1])
+    if body:
+        sent = _reply(chat_id, body)
+        # Only the start of it goes into the conversation: the whole text would
+        # be read again with every later message. A reply still finds the job.
+        alfred_context.record_outbound(
+            db, user, f"{job.title}\n\n{body[:300]}", origin="work",
+            telegram_message_id=sent, about=("job", job.id))
+
+
 async def _handle_callback_query(db: Session, callback: dict) -> None:
     """Handle inline keyboard callbacks (reminders, wizard steps, session switch)."""
     data = callback.get("data", "")
@@ -870,6 +917,10 @@ async def _handle_callback_query(db: Session, callback: dict) -> None:
 
     if data.startswith("try:"):
         await _handle_retry_callback(db, callback)
+        return
+
+    if data.startswith("job:"):
+        _handle_job_callback(db, callback)
         return
 
     if data.startswith("rem:"):
@@ -935,6 +986,8 @@ async def _handle_callback_query(db: Session, callback: dict) -> None:
 # Everything you can type at Alfred. Anything that is not one of these is
 # simply talked to him in plain language, which is the point of him.
 HELP_TEXT = """Just talk to me. Tell me what to add, move, finish or look up, several things at once if you like. A voice note or a photo works too.
+
+I can do some of it for you: research, drafts, study sheets, plans. Say what you need and I'll bring it back finished.
 
 /today — what is late, due and left today
 /help — this list

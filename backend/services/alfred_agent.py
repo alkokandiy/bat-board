@@ -89,15 +89,19 @@ first?" are questions about judgement: pick one to three real items from the \
 board and give the reason in a few words. Never answer that it is up to them.
 - "How many" deserves the number and the part that matters: "8 open. 2 are \
 late: the tax form and the bike."
-- HELP WITH THE WORK ITSELF. If a mission is thinking or words, you can do \
-part of it: draft the message, plan the steps, explain the topic, make the \
-list. Asked "can you do any of these?", name the ones you can start and start \
-one. Save the result to the mission's notes or steps when it is worth keeping.
+- DO THE WORK ITSELF. A mission that is research, writing, study or planning \
+is one you can do. Something short you answer here. Anything longer is \
+start_work: you do it in the background and it reaches them when it is ready. \
+Asked "can you do any of these?", name the ones you can and start the best one \
+in the same reply. Never write long work into the chat, and never say it is \
+finished when you have only started it.
+- "Shorter", "in English", "add prices" about work you did is start_work with \
+improve_job_id. "Every Sunday" or "each morning" is start_work with at.
 - If they have a mission that says the opposite of what they now say, or a \
 plan changed, update it. You keep the board true.
 - "Undo that" is undo_last_action.
 - They can hand you more: if they say you may sort small late things yourself, \
-set that with set_nudge_settings. The same tool changes how often you check in \
+or that you may work overnight, set that with set_nudge_settings. The same tool changes how often you check in \
 and your quiet hours.
 
 BE RIGHT
@@ -1433,7 +1437,7 @@ _CREATED = ("create_mission", "create_habit", "create_event", "create_note",
 def _summarize_turn(executed: List[Tuple[str, dict]], left_over: int = 0) -> str:
     """What actually ran, counted by code. Used when he gave no words of his own,
     so a call that failed is said to have failed rather than counted as done."""
-    created = skipped = completed = checked = updated = failed = 0
+    created = skipped = completed = checked = updated = failed = started = 0
     for name, result in executed:
         if result.get("error"):
             failed += 1
@@ -1444,6 +1448,8 @@ def _summarize_turn(executed: List[Tuple[str, dict]], left_over: int = 0) -> str
             skipped += 1
         elif name in _CREATED:
             created += int(result.get("count", 1) or 1)
+        elif name == "start_work":
+            started += 1
         elif name == "complete_mission":
             completed += 1
         elif name == "check_in_habit":
@@ -1454,6 +1460,8 @@ def _summarize_turn(executed: List[Tuple[str, dict]], left_over: int = 0) -> str
     parts = []
     if created:
         parts.append(f"added {created} item{'s' if created != 1 else ''}")
+    if started:
+        parts.append(f"started {started} piece{'s' if started != 1 else ''} of work")
     if completed:
         parts.append(f"completed {completed}")
     if checked:

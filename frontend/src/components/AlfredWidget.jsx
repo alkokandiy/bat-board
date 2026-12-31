@@ -20,7 +20,7 @@ function greeting(account) {
   const hour = new Date().getHours();
   const part = hour < 5 ? 'evening' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
   const address = account?.alfred_address?.trim() || account?.username;
-  return `Good ${part}${address ? `, ${address}` : ''}. The books are open — what shall we log?`;
+  return `Good ${part}${address ? `, ${address}` : ''}. What do you need?`;
 }
 
 export default function AlfredWidget({ account }) {
