@@ -81,7 +81,7 @@ def test_new_reminder_for_earlier_today_stays_quiet(sink):
     finally:
         db.close()
 
-    summary = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary["reminders_sent"] == 0
     assert not any("Take medicine" in t for t in sink)
 
@@ -122,7 +122,7 @@ def test_expired_reminder_stops_and_disables(sink):
     finally:
         db.close()
 
-    summary = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary["reminders_sent"] == 0
     assert not any("Finished course" in t for t in sink)
     db = SessionLocal()
@@ -148,7 +148,7 @@ def test_unexpired_bounded_reminder_still_fires(sink):
     finally:
         db.close()
 
-    summary = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary["reminders_sent"] == 1
     assert any("Legs treatment" in t for t in sink)
 

@@ -194,9 +194,10 @@ def test_the_rest_of_this_month_is_not_failure_yet():
         user = db.get(models.BatAccount, uid)
         h = _habit(db, uid)
         today = _today(user)
-        out = habit_service.history(db, user, h.id)      # this month
+        # Tomorrow's month: the same one, except on the last day of it.
+        out = habit_service.history(db, user, h.id, f"{today + timedelta(days=1):%Y-%m}")
         later = [d for d in out["days"] if date.fromisoformat(d["date"]) > today]
-        assert later, "ran on the last day of a month; rerun tomorrow"
+        assert later
         assert {d["state"] for d in later} == {"upcoming"}
     finally:
         db.close()

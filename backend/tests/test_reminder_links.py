@@ -67,8 +67,8 @@ class TestWhatAReminderCanOffer:
                 send_time="21:00")
             assert reminder_feedback.can_start_focus(r) is False
             rows = scheduler._reminder_keyboard(r)["inline_keyboard"]
-            assert len(rows) == 1
-            assert [b["text"] for b in rows[0]] == ["Done", "Not today", "Stop this"]
+            assert [b["text"] for row in rows for b in row] \
+                == ["Done", "In an hour", "Not today", "Stop this"]
         finally:
             db.close()
 
@@ -83,9 +83,8 @@ class TestWhatAReminderCanOffer:
                 send_time="09:00", mission_id=m.id)
             assert reminder_feedback.link_of(r) == ("mission", m.id)
             rows = scheduler._reminder_keyboard(r)["inline_keyboard"]
-            assert len(rows) == 2
-            assert rows[1][0]["text"] == "Start focus"
-            assert rows[1][0]["callback_data"] == f"rem:focus:{r.id}"
+            assert rows[-1][0]["text"] == "Start focus"
+            assert rows[-1][0]["callback_data"] == f"rem:focus:{r.id}"
         finally:
             db.close()
 

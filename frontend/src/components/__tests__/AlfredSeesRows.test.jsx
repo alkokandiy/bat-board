@@ -6,6 +6,8 @@ import { api } from '../../utils/api';
 
 vi.mock('../../utils/api', () => ({
   api: {
+    getAlfredSettings: () => Promise.resolve({ check_ins: true, acts_alone: false }),
+    getAlfredActions: () => Promise.resolve([]),
     getFinanceSettings: vi.fn(),
     updateFinanceSettings: vi.fn(),
     getTelegramLinkStatus: vi.fn(),

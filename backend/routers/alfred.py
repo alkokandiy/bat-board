@@ -12,7 +12,11 @@ from sqlalchemy.orm import Session
 
 import models
 from dependencies import get_current_active_user, get_db, limiter
-from services import alfred_agent, alfred_memory_reviewer, provider_config_service
+from schemas.alfred import (AlfredActionOut, AlfredSettings, AlfredSettingsUpdate,
+                            AlfredUndoOut)
+from services import (alfred_actions, alfred_agent, alfred_memory_reviewer, autopilot,
+                      provider_config_service)
+from services.timezones import local_today
 
 
 class ProviderKeyRequest(BaseModel):
@@ -66,7 +70,7 @@ async def alfred_chat(
         reply = alfred_agent.SNAG_REPLY
     # Memory review runs after the reply is sent — never on quota/setup/failure
     # short-circuits, which need no review and no extra spend.
-    if reply not in alfred_agent.NO_REVIEW_REPLIES:
+    if alfred_agent.worth_reviewing(reply):
         alfred_memory_reviewer.schedule_memory_review(
             background_tasks, current_user.id, payload.message, reply
         )
@@ -211,3 +215,53 @@ def provider_delete(
 ):
     provider_config_service.delete_config(db, current_user)
     return {"provider": None, "model_name": None, "configured": False}
+
+
+# --- how far he may go, and what he did -------------------------------------
+
+def _settings_of(user: models.BatAccount) -> AlfredSettings:
+    return AlfredSettings(check_ins=bool(user.nudges_enabled),
+                          acts_alone=autopilot.acts_alone(user))
+
+
+@router.get("/api/alfred/settings", response_model=AlfredSettings)
+def get_alfred_settings(current_user: models.BatAccount = Depends(get_current_active_user)):
+    return _settings_of(current_user)
+
+
+@router.put("/api/alfred/settings", response_model=AlfredSettings)
+def update_alfred_settings(
+    payload: AlfredSettingsUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    if payload.check_ins is not None:
+        current_user.nudges_enabled = payload.check_ins
+    if payload.acts_alone is not None:
+        current_user.alfred_acts = payload.acts_alone
+    db.commit()
+    return _settings_of(current_user)
+
+
+@router.get("/api/alfred/actions", response_model=list[AlfredActionOut])
+def list_alfred_actions(
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    today = local_today(current_user)
+    return [AlfredActionOut(id=r.id, said=alfred_actions.describe(r, today),
+                            origin=r.origin, at=alfred_agent._as_aware(r.created_at),
+                            undone=r.undone_at is not None)
+            for r in alfred_actions.recent(db, current_user)]
+
+
+@router.post("/api/alfred/actions/{action_id}/undo", response_model=AlfredUndoOut)
+def undo_alfred_action(
+    action_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.BatAccount = Depends(get_current_active_user),
+):
+    out = alfred_actions.undo(db, current_user, action_id)
+    if not out["found"]:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Action not found")
+    return AlfredUndoOut(undone=out["undone"], left_alone=out["left_alone"])

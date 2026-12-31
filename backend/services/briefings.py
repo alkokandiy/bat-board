@@ -1,21 +1,22 @@
-"""Content for Alfred's proactive briefings.
+"""What Alfred says in the morning and at night.
 
-Pure content generation: gather the user's own bat-board data, optionally add
-a few real news headlines, and turn it into a short message in Alfred's voice.
-Scheduling and delivery live in services/scheduler.py — this module never
-touches Telegram or the clock-driven firing logic, which keeps it easy to test.
+Written by this code and never by a model. It used to be a template a model
+then rephrased, and the rephrasing is what made it unreadable: two titles
+merged into one, "four habits remain" with none of them named, and an offer
+at the end that meant nothing. Facts arranged by code cannot be garbled, cost
+nothing, and still arrive on a day the AI provider is down.
 
-Text is produced in two layers:
-  1. a template written in Alfred's voice — always available, free, factual;
-  2. an optional provider "polish" pass that rephrases the SAME facts more
-     naturally. Any failure in layer 2 falls back to layer 1, so a briefing is
-     never silently skipped.
+The test for every line is whether the reader can do something with it. A
+line that only proves he was paying attention is left out, and what can be
+acted on has a button under it.
 """
 
 from __future__ import annotations
 
+import re
 import time as _time
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional
 from urllib.parse import quote
 
@@ -23,7 +24,8 @@ import httpx
 import structlog
 
 import models
-from services import habit_service
+from services import (activity, alfred_actions, alfred_buttons, autopilot,
+                      countdown_service, habit_service)
 from services.timezones import user_tz, local_today, local_date, day_bounds_utc
 
 log = structlog.get_logger(__name__)
@@ -39,14 +41,22 @@ def _address(user: models.BatAccount) -> str:
 
 # --- news ------------------------------------------------------------------
 # Google News RSS aggregates reputable outlets, needs no API key, and returns
-# "Headline - Publisher" titles — enough to *acknowledge* the day's news
-# without a web-search-capable model. Results are cached briefly so a tick that
-# briefs several users on the same topic hits Google once.
+# "Headline - Publisher" titles with a link. Results are cached briefly so a
+# tick that briefs several users on the same topic hits Google once.
 
 NEWS_TTL_SECONDS = 600
 MAX_NEWS_TOPICS = 4
-NEWS_PER_TOPIC = 3
-_news_cache: Dict[str, tuple] = {}  # topic -> (fetched_at, [headlines])
+NEWS_PER_TOPIC = 5
+# In all, not per topic. Six headlines were skipped as a block; three get read.
+MAX_HEADLINES = 3
+_news_cache: Dict[str, tuple] = {}  # topic -> (fetched_at, [Headline])
+
+
+@dataclass(frozen=True)
+class Headline:
+    title: str
+    publisher: str
+    link: str = ""
 
 
 def parse_news_topics(raw: Optional[str]) -> List[str]:
@@ -86,29 +96,53 @@ def _is_worth_reporting(title: str) -> bool:
     return not any(m in head for m in _FILLER_MARKERS)
 
 
-def _parse_rss_titles(xml_text: str, limit: int) -> List[str]:
+def _parse_rss(xml_text: str, limit: int) -> List[Headline]:
     import xml.etree.ElementTree as ET
 
-    titles: List[str] = []
+    found: List[Headline] = []
     try:
         root = ET.fromstring(xml_text)
     except ET.ParseError:
-        return titles
+        return found
     for item in root.iter("item"):
-        t = item.findtext("title")
-        if t and t.strip():
-            cleaned = " ".join(t.split())
-            if _is_worth_reporting(cleaned):
-                titles.append(cleaned)
-        if len(titles) >= limit:
+        raw = " ".join((item.findtext("title") or "").split())
+        if raw and _is_worth_reporting(raw):
+            title, sep, publisher = raw.rpartition(" - ")
+            link = (item.findtext("link") or "").strip()
+            found.append(Headline(title if sep else raw, publisher if sep else "",
+                                  link if link.startswith("https://") else ""))
+        if len(found) >= limit:
             break
-    return titles
+    return found
 
 
-async def fetch_news(topics: List[str]) -> Dict[str, List[str]]:
+def _words(title: str) -> set:
+    return {w for w in re.findall(r"[^\W_]+", title.lower()) if len(w) > 3}
+
+
+def _same_story(a: str, b: str) -> bool:
+    """Two outlets, one event. Shared long words, measured on the shorter title."""
+    x, y = _words(a), _words(b)
+    return bool(x and y) and len(x & y) / min(len(x), len(y)) >= 0.5
+
+
+def pick_headlines(news: Dict[str, List[Headline]]) -> List[Headline]:
+    """One per topic in turn, never the same story twice, three in all."""
+    picked: List[Headline] = []
+    for depth in range(NEWS_PER_TOPIC):
+        for stories in news.values():
+            if len(picked) >= MAX_HEADLINES:
+                return picked
+            if depth < len(stories) and not any(
+                    _same_story(stories[depth].title, p.title) for p in picked):
+                picked.append(stories[depth])
+    return picked
+
+
+async def fetch_news(topics: List[str]) -> Dict[str, List[Headline]]:
     """Map each topic to a few recent headlines. Never raises; a failed topic
     simply yields no headlines, so news degrades to 'nothing to report'."""
-    out: Dict[str, List[str]] = {}
+    out: Dict[str, List[Headline]] = {}
     now = _time.time()
     async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
         for topic in topics:
@@ -119,7 +153,7 @@ async def fetch_news(topics: List[str]) -> Dict[str, List[str]]:
             try:
                 resp = await client.get(_rss_url(topic))
                 resp.raise_for_status()
-                titles = _parse_rss_titles(resp.text, NEWS_PER_TOPIC)
+                titles = _parse_rss(resp.text, NEWS_PER_TOPIC)
             except (httpx.HTTPError, ValueError) as exc:
                 log.warning("briefing_news_fetch_failed", topic=topic, error=str(exc))
                 titles = []
@@ -128,370 +162,255 @@ async def fetch_news(topics: List[str]) -> Dict[str, List[str]]:
     return out
 
 
-# --- data gathering --------------------------------------------------------
+# --- the facts -------------------------------------------------------------
 
-def gather_briefing_data(db, user: models.BatAccount, kind: str) -> dict:
-    """Collect the facts for a briefing. Pure DB reads, timezone-aware."""
+# A countdown is worth a line on these days and noise on the ones between.
+COUNTDOWN_MARKS = (0, 1, 3, 7, 14, 30)
+# Past this, a list is a wall; the rest is a count.
+MAX_LISTED = 5
+
+
+@dataclass
+class Brief:
+    text: str
+    keyboard: Optional[dict] = None
+
+
+def _pending(db, user: models.BatAccount):
+    # `is_dismissed` matters: something dropped is not late, and naming it
+    # every morning is how he taught people to stop reading.
+    return db.query(models.BatMission).filter(
+        models.BatMission.owner_id == user.id,
+        models.BatMission.status == "pending",
+        models.BatMission.is_dismissed.is_(False),
+        models.BatMission.due_date.isnot(None))
+
+
+def gather_briefing_data(db, user: models.BatAccount) -> dict:
+    """The day as it stands. Pure reads, in the person's own timezone."""
     tz = user_tz(user)
     today = local_today(user)
-    d_start, d_end = day_bounds_utc(today, tz)
-    y_start, _ = day_bounds_utc(today - timedelta(days=1), tz)
+    start, end = day_bounds_utc(today, tz)
 
-    # Due dates are calendar dates stored as UTC midnight — match on UTC date.
-    due_start = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
-    due_end = due_start + timedelta(days=1)
+    # Due dates are calendar dates held at UTC midnight, so they are compared
+    # with one, never with the local day's own bounds.
+    due_from = datetime(today.year, today.month, today.day)
+    rows = (_pending(db, user)
+            .filter(models.BatMission.due_date < due_from + timedelta(days=1)).all())
+    rows.sort(key=lambda m: (m.due_date, autopilot.rank(m), m.id))
 
-    due = (
-        db.query(models.BatMission)
-        .filter(models.BatMission.owner_id == user.id,
-                models.BatMission.due_date >= _naive(due_start),
-                models.BatMission.due_date < _naive(due_end))
-        .all()
-    )
-    overdue = (
-        db.query(models.BatMission)
-        .filter(models.BatMission.owner_id == user.id,
-                models.BatMission.status == "pending",
-                models.BatMission.due_date.isnot(None),
-                models.BatMission.due_date < _naive(due_start))
-        .order_by(models.BatMission.due_date.asc())
-        .all()
-    )
-
+    done = (db.query(models.BatMission)
+            .filter(models.BatMission.owner_id == user.id,
+                    models.BatMission.status == "completed",
+                    models.BatMission.completed_at >= _naive(start),
+                    models.BatMission.completed_at < _naive(end))
+            .order_by(models.BatMission.completed_at).all())
     habits = db.query(models.BatHabit).filter(models.BatHabit.owner_id == user.id).all()
-    habits_left = habit_service.still_to_keep(db, user, habits)
-    habits_done = [h for h in habits
-                   if h.last_completed and local_date(h.last_completed, tz) == today]
-
-    # events from now through the next 48h
-    horizon = _naive(d_start + timedelta(hours=48))
-    events = (
-        db.query(models.CalendarEvent)
-        .filter(models.CalendarEvent.owner_id == user.id,
-                models.CalendarEvent.start_time >= _naive(d_start),
-                models.CalendarEvent.start_time < horizon)
-        .order_by(models.CalendarEvent.start_time.asc())
-        .all()
-    )
-    countdowns = (
-        db.query(models.BatCountdown)
-        .filter(models.BatCountdown.owner_id == user.id,
-                models.BatCountdown.target_date >= _naive(d_start))
-        .order_by(models.BatCountdown.target_date.asc())
-        .limit(3)
-        .all()
-    )
-
-    # focus minutes: yesterday (morning brief) or today so far (night brief)
-    f_start = _naive(y_start) if kind == "morning" else _naive(d_start)
-    f_end = _naive(d_start) if kind == "morning" else _naive(d_end)
-    focus_minutes = (
-        db.query(models.BatFocus)
-        .filter(models.BatFocus.owner_id == user.id,
-                models.BatFocus.start_time >= f_start,
-                models.BatFocus.start_time < f_end)
-        .with_entities(models.BatFocus.duration_minutes)
-        .all()
-    )
-    focus_total = sum((m[0] or 0) for m in focus_minutes)
-
+    events = (db.query(models.CalendarEvent)
+              .filter(models.CalendarEvent.owner_id == user.id,
+                      models.CalendarEvent.start_time >= _naive(start),
+                      models.CalendarEvent.start_time < _naive(end + timedelta(days=1)))
+              .order_by(models.CalendarEvent.start_time).all())
+    countdowns = (db.query(models.BatCountdown)
+                  .filter(models.BatCountdown.owner_id == user.id,
+                          models.BatCountdown.target_date >= _naive(start))
+                  .order_by(models.BatCountdown.target_date).all())
+    focus = (db.query(models.BatFocus.duration_minutes)
+             .filter(models.BatFocus.owner_id == user.id,
+                     models.BatFocus.start_time >= _naive(start),
+                     models.BatFocus.start_time < _naive(end)).all())
     return {
-        "today": today,
-        "tz": tz,
-        "due": due,
-        "due_done": [m for m in due if m.status == "completed"],
-        "due_pending": [m for m in due if m.status != "completed"],
-        "overdue": overdue,
-        "habits": habits,
-        "habits_done": habits_done,
-        "habits_left": habits_left,
-        "events": events,
-        "countdowns": countdowns,
-        "focus_total": focus_total,
+        "today": today, "tz": tz,
+        "late": [m for m in rows if m.due_date.date() < today],
+        "due": [m for m in rows if m.due_date.date() == today],
+        "done": done,
+        "habits_left": habit_service.still_to_keep(db, user, habits),
+        "events_today": [e for e in events if local_date(e.start_time, tz) == today],
+        "events_tomorrow": [e for e in events if local_date(e.start_time, tz) > today],
+        "countdowns": [c for c in countdowns
+                       if countdown_service.days_remaining_for(c.target_date)
+                       in COUNTDOWN_MARKS],
+        "focus": sum(int(m or 0) for (m,) in focus),
     }
 
 
-# --- templating (Alfred's voice, always available) -------------------------
-# This reads as something Alfred SAYS, not a form he files. The old version
-# emitted "Missions:" / "Habits:" headers with bulleted children, which arrived
-# looking like a database dump and gave the polish pass a shape it simply
-# re-bulleted. Prose in means prose out.
+# --- the words -------------------------------------------------------------
 
-_NUMBER_WORDS = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five",
-                 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine"}
+def _late_by(mission, today: date) -> str:
+    days = (today - mission.due_date.date()).days
+    return "1 day late" if days == 1 else f"{days} days late"
 
 
-def _num(n: int) -> str:
-    return _NUMBER_WORDS.get(n, str(n))
+def _event_line(ev, tz) -> str:
+    at = ev.start_time
+    at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+    return f"{at.astimezone(tz).strftime('%H:%M')} {ev.title}"
 
 
-def _oxford(items: List[str]) -> str:
-    """'a', 'a and b', 'a, b and c' — how a person reads a list aloud."""
-    items = [i for i in items if i]
-    if not items:
+def _countdown_line(c) -> str:
+    days = countdown_service.days_remaining_for(c.target_date)
+    return (f"{c.title} is today." if days == 0
+            else f"{c.title} is tomorrow." if days == 1
+            else f"{c.title} is in {days} days.")
+
+
+def _numbered(missions, today: date) -> List[str]:
+    lines = []
+    for i, m in enumerate(missions[:MAX_LISTED], 1):
+        late = m.due_date.date() < today
+        lines.append(f"{i}. {m.title}" + (f" ({_late_by(m, today)})" if late else ""))
+    if len(missions) > MAX_LISTED:
+        lines.append(f"And {len(missions) - MAX_LISTED} more on the board.")
+    return lines
+
+
+def _first(missions, today: date) -> str:
+    """Which one to begin with, and why. Silent when nothing sets one apart."""
+    if len(missions) < 2:
         return ""
-    if len(items) == 1:
-        return items[0]
-    return ", ".join(items[:-1]) + f" and {items[-1]}"
+    best = min(missions, key=lambda m: (autopilot.rank(m), m.due_date, m.id))
+    if best not in missions[:MAX_LISTED]:
+        return ""
+    if (best.priority or "medium") in ("critical", "high"):
+        return f"Start with {missions.index(best) + 1}, you marked it {best.priority}."
+    if best.due_date.date() < today:
+        return f"Start with {missions.index(best) + 1}, it has waited longest."
+    return ""
 
 
-def _names(rows, limit: int, attr: str = "title") -> str:
-    """Up to `limit` names, with any remainder folded in as 'and N more' so the
-    sentence never turns into an unbounded wall."""
-    shown = [getattr(r, attr) for r in rows[:limit]]
-    rest = len(rows) - len(shown)
-    if rest > 0:
-        shown.append(f"{rest} more")
-    return _oxford(shown)
+def _stuck(db, user, late) -> list:
+    """Things he has moved as often as he is allowed to. Now it is a question."""
+    moved = autopilot.auto_moves(db, user)
+    return [m for m in late if moved.get(m.id, 0) >= autopilot.MAX_AUTO_MOVES]
 
 
-def _fmt_event(ev, tz, today) -> str:
-    """'the dentist, tomorrow at 20:00' — a phrase that fits inside a sentence."""
-    d = local_date(ev.start_time, tz)
-    if d == today:
-        when = "today"
-    elif d == today + timedelta(days=1):
-        when = "tomorrow"
-    else:
-        when = d.strftime("%A")
-    t = ev.start_time.astimezone(tz).strftime("%H:%M") if ev.start_time else ""
-    return f"{ev.title}, {when} at {t}" if t else f"{ev.title}, {when}"
+def day_brief(db, user: models.BatAccount, briefing=None, *,
+              opening: str = "") -> Brief:
+    """Late, due, habits, events: what is asking for the person today.
 
+    Shared by the morning brief and /today, so the two cannot disagree.
+    """
+    data = gather_briefing_data(db, user)
+    today, tz = data["today"], data["tz"]
 
-def _missions_sentence(kind: str, data: dict) -> str:
-    done, pending, overdue = data["due_done"], data["due_pending"], data["overdue"]
-    if kind == "morning":
-        if pending:
-            verb = "is" if len(pending) == 1 else "are"
-            noun = "mission" if len(pending) == 1 else "missions"
-            text = f"{_num(len(pending))} {noun} {verb} due today — {_names(pending, 4)}."
-        elif done:
-            text = "Everything due today is already settled."
-        elif not overdue:
-            return "Nothing is due today, and nothing is overdue."
+    def wants(section: str) -> bool:
+        return briefing is None or bool(getattr(briefing, f"include_{section}"))
+
+    parts, rows = [opening] if opening else [], []
+    missions = data["late"] + data["due"] if wants("missions") else []
+
+    if wants("missions"):
+        acts = alfred_actions.recent(db, user, origin="auto", on=today)
+        acts = [a for a in reversed(acts) if a.undone_at is None]
+        if acts:
+            said = [alfred_actions.describe(a, today) for a in acts]
+            parts.append("\n".join(f"{line}." for line in said))
+            # One undo per batch, or two buttons would do the same thing.
+            seen = set()
+            rows += [[alfred_buttons.undo(a.id, "Undo my changes")] for a in acts
+                     if not (a.batch in seen or seen.add(a.batch))]
+
+    if missions:
+        lines = _numbered(missions, today)
+        first = _first(missions, today)
+        parts.append("\n".join(lines) + (f"\n{first}" if first else ""))
+        stuck = _stuck(db, user, data["late"])
+        for i, m in enumerate(missions[:alfred_buttons.MAX_MISSIONS], 1):
+            rows.append(alfred_buttons.mission_row(i, m))
+        if stuck:
+            m = stuck[0]
+            parts.append(f"I have moved {m.title} twice already. Do it, or drop it?")
+            rows.append([alfred_buttons.button("Drop it", f"act:drop:{m.id}")])
+        elif not autopilot.acts_alone(user) and len(data["late"]) > 1 \
+                and autopilot.plan_moves(db, user, today):
+            rows.append([alfred_buttons.button("Sort the small late ones for me",
+                                               alfred_buttons.SORT)])
+    elif wants("missions"):
+        pick = autopilot.pick_for_today(db, user, today)
+        if pick is not None:
+            parts.append(f"Nothing is due. If you want one: {pick.title}.")
+            rows.append([alfred_buttons.button("Put it on today", f"act:today:{pick.id}")])
         else:
-            text = "Nothing falls due today."
-        if overdue:
-            verb = "remains" if len(overdue) == 1 else "remain"
-            text += f" {_names(overdue, 3)} {verb} overdue."
-        return text
+            parts.append("Nothing is due today.")
 
-    # night
-    noun = "mission" if len(done) == 1 else "missions"
-    if done and pending:
-        text = (f"{_num(len(done))} {noun} closed today, which leaves "
-                f"{_names(pending, 4)} open.")
-    elif done:
-        text = f"{_num(len(done))} {noun} closed today, and nothing left open."
-    elif pending:
-        text = f"Nothing closed today. {_names(pending, 4)} still stands."
+    if wants("habits") and data["habits_left"]:
+        names = [h.name for h in data["habits_left"]]
+        parts.append("Habits: " + ", ".join(names) + ".")
+        rows += alfred_buttons.habit_rows(data["habits_left"])
+    if wants("events"):
+        soon = [_event_line(e, tz) for e in data["events_today"]]
+        soon += [_countdown_line(c) for c in data["countdowns"]]
+        if soon:
+            parts.append("\n".join(soon))
+    return Brief("\n\n".join(parts), alfred_buttons.keyboard(rows))
+
+
+def night_brief(db, user: models.BatAccount, briefing) -> Brief:
+    data = gather_briefing_data(db, user)
+    today, tz = data["today"], data["tz"]
+    parts, rows = [f"Evening, {_address(user)}."], []
+
+    did = []
+    if briefing.include_missions and data["done"]:
+        did.append(f"{len(data['done'])} done")
+    if briefing.include_focus and data["focus"]:
+        did.append(f"{data['focus']} minutes of focus")
+    if did:
+        parts.append("Today: " + ", ".join(did) + ".")
+    elif briefing.include_focus and activity.looks_like_an_untracked_day(
+            activity.observed_day(db, user, today)):
+        parts.append("You were busy today but nothing is logged. "
+                     "Tell me what you did and I will add it.")
+
+    still = data["late"] + data["due"] if briefing.include_missions else []
+    if still:
+        parts.append("Still open:\n" + "\n".join(_numbered(still, today)))
+        rows += [alfred_buttons.mission_row(i, m)
+                 for i, m in enumerate(still[:alfred_buttons.MAX_MISSIONS], 1)]
+    if briefing.include_habits and data["habits_left"]:
+        parts.append("Habits left: "
+                     + ", ".join(h.name for h in data["habits_left"]) + ".")
+        rows += alfred_buttons.habit_rows(data["habits_left"])
+    if briefing.include_events and data["events_tomorrow"]:
+        parts.append("Tomorrow:\n" + "\n".join(
+            _event_line(e, tz) for e in data["events_tomorrow"]))
+    if len(parts) == 1:
+        parts.append("Nothing left open.")
+    return Brief("\n\n".join(parts), alfred_buttons.keyboard(rows))
+
+
+def render_news(news: Optional[Dict[str, List[Headline]]]) -> str:
+    """The headlines as published, each a link. Never reworded: a shortened
+    headline becomes a claim no outlet made."""
+    lines = []
+    for h in pick_headlines(news or {}):
+        # Brackets would end the link early.
+        title = h.title.replace("[", "(").replace("]", ")")
+        named = f"[{title}]({h.link})" if h.link else title
+        lines.append(f"{named} ({h.publisher})" if h.publisher else named)
+    return "News:\n" + "\n".join(lines) if lines else ""
+
+
+async def build_briefing(db, user: models.BatAccount,
+                         briefing: models.BatBriefing) -> Brief:
+    if briefing.kind == "night":
+        brief = night_brief(db, user, briefing)
     else:
-        text = "No missions were due today."
-    if overdue:
-        text += f" {_names(overdue, 3)} is still past its date." if len(overdue) == 1 \
-            else f" {_names(overdue, 3)} are still past their dates."
-    return text
-
-
-def _habits_sentence(kind: str, data: dict) -> str:
-    left, kept, habits = data["habits_left"], data["habits_done"], data["habits"]
-    if not habits:
-        return ""
-    if kind == "morning":
-        if not left:
-            return "Every habit is already kept. Quietly impressive."
-        text = (f"{_num(len(left))} habit{'' if len(left) == 1 else 's'} still to keep — "
-                f"{_names(left, 6, attr='name')}.")
-        # A streak worth protecting is the single most motivating fact here, so
-        # it earns its own clause rather than a column in a table.
-        best = max((h for h in left if (h.streak or 0) >= 3),
-                   key=lambda h: h.streak, default=None)
-        if best is not None:
-            # "Meditate. Meditate is on a 3-day run" reads like a stutter when it
-            # is the only one left, so name it only when the list has company.
-            subject = "It" if len(left) == 1 else best.name
-            text += f" {subject} is on a {best.streak}-day run; worth protecting."
-        return text
-    if not left:
-        return "Every habit kept today — the whole set."
-    if kept:
-        return (f"{_num(len(kept))} habit{'' if len(kept) == 1 else 's'} kept, "
-                f"{_names(left, 6, attr='name')} missed.")
-    return f"{_names(left, 6, attr='name')} went unkept today."
-
-
-def _horizon_sentence(kind: str, data: dict) -> str:
-    tz, today = data["tz"], data["today"]
-    events, countdowns = data["events"], data["countdowns"]
-    parts: List[str] = []
-    if kind == "morning" and events:
-        phrases = [_fmt_event(ev, tz, today) for ev in events[:4]]
-        parts.append(("Ahead of you: " if len(phrases) > 1 else "One thing ahead: ")
-                     + _oxford(phrases) + ".")
-    if countdowns:
-        from services.countdown_service import days_remaining_for
-        near = [c for c in countdowns if days_remaining_for(c.target_date) <= 14]
-        if near:
-            phrases = [f"{c.title} in {days_remaining_for(c.target_date)} days"
-                       for c in near[:3]]
-            parts.append(_oxford(phrases).capitalize() + ".")
-    return " ".join(parts)
-
-
-def _focus_sentence(kind: str, data: dict) -> str:
-    ft = data["focus_total"]
-    if kind == "morning":
-        if not ft:
-            return "Yesterday's focus went unlogged."
-        return f"You logged {ft} minutes of focus yesterday."
-    if not ft:
-        return "No focus was logged today."
-    return f"{ft} minutes of focus logged today."
-
-
-def render_template(user: models.BatAccount, kind: str, data: dict,
-                    news: Optional[Dict[str, List[str]]] = None) -> str:
-    """A complete briefing in Alfred's voice, built only from `data`/`news`.
-
-    Paragraphs, not sections: each sentence that has something to say gets a
-    line, and anything with nothing to say is simply left out rather than
-    announced as empty.
-    """
-    today = data["today"]
-    addr = _address(user)
-
-    if kind == "morning":
-        opening = f"Good morning, {addr}. {today.strftime('%A, %-d %B')}."
-    else:
-        opening = f"Good evening, {addr}. The day in review."
-
-    body = [s for s in (
-        _missions_sentence(kind, data),
-        _habits_sentence(kind, data),
-        _horizon_sentence(kind, data),
-        _focus_sentence(kind, data),
-    ) if s]
-
-    text = opening + "\n\n" + "\n\n".join(body) if body else opening
-    if kind == "night":
-        text += "\n\nThe board is secured."
-    news_block = render_news(news)
-    if news_block:
-        text += "\n\n" + news_block
-    return text.strip()
-
-
-# --- news rendering --------------------------------------------------------
-
-def render_news(news: Optional[Dict[str, List[str]]]) -> str:
-    """Headlines, verbatim, with their publisher intact.
-
-    Kept deliberately separate from the prose above because this block is NOT
-    passed through the polish pass: a model asked to 'rewrite' a headline
-    compresses it into something that was never published, which is how a
-    briefing ends up asserting things no outlet actually said.
-    """
-    if not news:
-        return ""
-    reported = {t: hs for t, hs in news.items() if hs}
-    if not reported:
-        return ""
-    lines = ["Headlines, as published:"]
-    for topic, headlines in reported.items():
-        lines.append("")
-        # Capitalise the user's own topic word, but leave acronyms like "AI"
-        # and "NATO" exactly as they typed them.
-        lines.append(topic if topic.isupper() else topic[:1].upper() + topic[1:])
-        for h in headlines:
-            # Google News titles arrive as "Headline - Publisher"; an em dash
-            # reads better and survives being shown as plain text.
-            head, sep, publisher = h.rpartition(" - ")
-            lines.append(f"- {head} — {publisher}" if sep else f"- {h}")
-    return "\n".join(lines)
-
-
-# --- optional provider polish ----------------------------------------------
-
-_POLISH_SYSTEM = (
-    "You are Alfred Pennyworth — butler and chief of staff — giving {addr} a short "
-    "spoken briefing over Telegram. Dry, composed, formal British, warm but never "
-    "wordy.\n\n"
-    "Rewrite the briefing below as something you would SAY, standing by the desk. "
-    "Use ONLY the facts given: invent nothing, add no news, no numbers and no names "
-    "that are not already there, and drop nothing that is.\n\n"
-    "Rules you must not break:\n"
-    "- Plain text only. No Markdown whatsoever — no asterisks, no underscores, no "
-    "backticks, no hash headings. Every character you type is shown literally, so a "
-    "stray asterisk is simply rubbish on their screen.\n"
-    "- No section headers and no bullet points. Not 'Missions:', not 'Habits:', not a "
-    "line beginning with a dash or a dot. Write sentences in short paragraphs.\n"
-    "- Lead with whatever actually matters most — what is late, what is close, what "
-    "went well. Let the rest follow.\n"
-    "- Join the facts up where they genuinely connect. One observation that shows you "
-    "were paying attention is worth more than a tidy inventory.\n"
-    "- Keep it under about 120 words, and end with at most one short question or "
-    "offer, only if one is actually earned.\n\n"
-    "{voice}"
-)
-
-
-async def polish_with_provider(adapter, user: models.BatAccount, draft: str) -> str:
-    """Rephrase the template through the user's provider. Caller handles failure."""
-    # The briefing had its own prompt and so never carried the voice rules —
-    # which is how a morning summary came to say "You must". Orders and
-    # obligation produce resistance precisely for the thing mentioned most
-    # often, and a daily briefing is the most often there is.
-    from services.alfred_principles import VOICE_RULES
-
-    system = _POLISH_SYSTEM.format(addr=_address(user), voice=VOICE_RULES)
-    messages = [
-        {"role": "system", "content": system},
-        {"role": "user", "content": draft},
-    ]
-    resp = await adapter.generate(messages, [], system)
-    text = (resp.text or "").strip()
-    if len(text) < 20:  # provider returned nothing useful — keep the template
-        raise ValueError("provider returned too little")
-    return text
-
-
-async def build_briefing_text(db, user: models.BatAccount, briefing: models.BatBriefing,
-                              adapter=None) -> str:
-    """Full briefing text: gather data, add news, template, optional polish."""
-    data = gather_briefing_data(db, user, briefing.kind)
-
-    # Null out sections the user turned off.
-    if not briefing.include_missions:
-        data["due"] = data["due_done"] = data["due_pending"] = data["overdue"] = []
-    if not briefing.include_habits:
-        data["habits"] = data["habits_done"] = data["habits_left"] = []
-    if not briefing.include_events:
-        data["events"] = data["countdowns"] = []
-    if not briefing.include_focus:
-        data["focus_total"] = 0
-
-    news = None
-    if briefing.include_news:
-        topics = parse_news_topics(briefing.news_topics)
-        if topics:
-            news = await fetch_news(topics)
-
-    # The personal half is polished; the headlines are appended afterwards,
-    # untouched. Letting the model rewrite a headline is how "Anthropic
-    # published X" becomes an assertion no outlet ever made.
-    draft = render_template(user, briefing.kind, data)
-    text = draft
-    if adapter is not None:
-        try:
-            text = await polish_with_provider(adapter, user, draft)
-        except Exception as exc:  # any provider/parse failure → template
-            log.info("briefing_polish_fallback", user_id=user.id, error=str(exc))
-    news_block = render_news(news)
-    return f"{text}\n\n{news_block}".strip() if news_block else text
+        today = local_today(user)
+        if briefing.include_missions:
+            autopilot.run(db, user, today)
+        brief = day_brief(db, user, briefing, opening=(
+            f"Morning, {_address(user)}. {today.strftime('%A, %-d %B')}."))
+    topics = parse_news_topics(briefing.news_topics) if briefing.include_news else []
+    if topics:
+        block = render_news(await fetch_news(topics))
+        if block:
+            brief.text += f"\n\n{block}"
+    return brief
 
 
 # --- reminders -------------------------------------------------------------
 
 def render_reminder(user: models.BatAccount, reminder: models.BatReminder) -> str:
-    """A reminder in Alfred's voice. Templated — short and user-authored."""
-    return f"A reminder, {_address(user)}: {reminder.message}"
+    """Their own words, first thing on the lock screen."""
+    return f"⏰ {reminder.message}"

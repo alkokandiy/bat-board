@@ -754,11 +754,12 @@ WRITE_TOOLS = [
          "interval_days": {"type": "integer", "description": "interval only: every N days, counted from the day the habit was created."},
          "times_per_period": {"type": "integer", "description": "\"N times a week\", whichever days they land on — the keepable version of a habit somebody does not want pinned to fixed days. Use this OR weekdays, never both: naming the days already says how many. Omit for once per period. Not for an 'interval' habit, which happens once each time it comes round."},
 }, "required": ["habit_id"]}},
-    {"name": "create_event", "description": "Create a calendar event. Ask first for start time when missing.",
+    {"name": "create_event", "description": "Create a calendar event. Ask for the start time when it is missing. For something that repeats every week (a class, a course), pass repeat_weekly_until: one call per weekly slot puts EVERY week on the calendar and returns how many it made.",
      "parameters": {"type": "object", "properties": {
          "title": {"type": "string"}, "start_time": {"type": "string", "description": "ISO datetime. Write it on the user's own clock, with no timezone suffix (2026-11-10T15:00 means 3pm where they are). Add an offset only if they actually named another zone."},
          "description": {"type": "string"}, "end_time": {"type": "string", "description": "ISO datetime, on the user's clock like start_time. Must not be before it."},
          "color": {"type": "string"}, "mission_id": {"type": "integer", "description": "Link to a mission."},
+         "repeat_weekly_until": {"type": "string", "description": "YYYY-MM-DD, the last day it may fall on. Repeats every 7 days from start_time at the same clock time."},
      }, "required": ["title", "start_time"]}},
     {"name": "update_event", "description": "Update an existing calendar event.",
      "parameters": {"type": "object", "properties": {
@@ -814,7 +815,10 @@ WRITE_TOOLS = [
          "quiet_start": {"type": "string", "description": "HH:MM local — start of quiet hours (no messages)."},
          "quiet_end": {"type": "string", "description": "HH:MM local — end of quiet hours."},
          "per_day": {"type": "integer", "description": "Max unprompted check-ins per day (1-10)."},
+         "sort_small_late": {"type": "boolean", "description": "True lets you move up to two small late missions a day to a free day by yourself, before the morning brief, always told and always undoable. Only when they say so."},
      }}},
+    {"name": "undo_last_action", "description": "Take back the last thing you (or a button) changed on a mission or habit in the past day: a move, a tick, a drop, an edit. Use for 'undo that', 'no, put it back'. Everything changed in the same go is taken back together.",
+     "parameters": {"type": "object", "properties": {}}},
     {"name": "create_reminder", "description": "Create a reminder Alfred pushes over Telegram on a schedule (e.g. 'take medicine' every morning, 'call mum' every Sunday). Ask for the time and how often it should repeat when missing. Requires a linked Telegram.",
      "parameters": {"type": "object", "properties": {
          "message": {"type": "string", "description": "What to remind the user about."},
@@ -963,7 +967,7 @@ CAPABILITY_GROUPS = [
         "find_on_board", "alfred_remember", "alfred_recall", "alfred_list_memory_topics",
         "get_profile", "get_setup_state", "list_recent_logs",
         "review_loose_ends",
-        "get_nudge_settings", "set_nudge_settings"]),
+        "get_nudge_settings", "set_nudge_settings", "undo_last_action"]),
 ]
 
 _GROUPED = {n for _, names in CAPABILITY_GROUPS for n in names}
@@ -1997,6 +2001,16 @@ def execute_tool(
         if out is None:
             return {"error": "Habit not found"}
         return out
+    if name == "create_event" and args.get("repeat_weekly_until"):
+        made = calendar_service.create_weekly_events(
+            db, current_user, title=args["title"],
+            start_time=_parse_dt_local(args["start_time"], "start_time", current_user),
+            end_time=_parse_dt_local(args.get("end_time"), "end_time", current_user) if args.get("end_time") else None,
+            until=args["repeat_weekly_until"], description=args.get("description"),
+            color=args.get("color"))
+        tz = user_tz(current_user)
+        return {"count": len(made), "first": _event_dict(made[0], tz),
+                "last": _event_dict(made[-1], tz)}
     if name == "create_event":
         mission_id = args.get("mission_id")
         e = calendar_service.create_event(
@@ -2119,13 +2133,20 @@ def execute_tool(
             return {"error": "Reminder not found"}
         return {"reminder": _reminder_dict(r)}
     if name == "get_nudge_settings":
-        from services import nudges
+        from services import autopilot, nudges
         return {"nudges": {
             "enabled": bool(getattr(current_user, "nudges_enabled", True)),
             "quiet_start": getattr(current_user, "nudge_quiet_start", None) or nudges.DEFAULT_QUIET_START,
             "quiet_end": getattr(current_user, "nudge_quiet_end", None) or nudges.DEFAULT_QUIET_END,
             "per_day": getattr(current_user, "nudges_per_day", None) or nudges.DEFAULT_PER_DAY,
+            "sort_small_late": autopilot.acts_alone(current_user),
         }}
+    if name == "undo_last_action":
+        from services import alfred_actions
+        out = alfred_actions.undo_last(db, current_user)
+        if not out["found"]:
+            return {"error": "Nothing you changed in the past day can be undone."}
+        return {"undone": out["undone"], "left_alone_because_changed_since": out["left_alone"]}
     if name == "set_nudge_settings":
         import re as _re
         hhmm = _re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -2146,6 +2167,8 @@ def execute_tool(
             if not 1 <= per_day <= 10:
                 return {"error": "per_day must be between 1 and 10."}
             current_user.nudges_per_day = per_day
+        if args.get("sort_small_late") is not None:
+            current_user.alfred_acts = bool(args["sort_small_late"])
         db.commit()
         return execute_tool(db, current_user, "get_nudge_settings", {})
     if name == "review_loose_ends":

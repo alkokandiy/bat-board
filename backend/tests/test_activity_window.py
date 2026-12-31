@@ -271,7 +271,7 @@ class TestHeAsksOnce:
             n = nudges.sig_untracked_day(self._ctx(db, uid, at_hour=20))
             assert n is not None
             assert n.kind == "offer_reconstruct"
-            assert "unaccounted" in n.facts
+            assert "add it" in n.draft
         finally:
             db.close()
 
@@ -295,17 +295,15 @@ class TestHeAsksOnce:
         finally:
             db.close()
 
-    def test_the_warrant_forbids_treating_the_window_as_a_claim(self):
+    def test_being_seen_online_is_never_presented_as_a_claim(self):
         from services import nudges
         uid = _mk_user()
         db = SessionLocal()
         try:
             self._busy_today(db, uid)
             n = nudges.sig_untracked_day(self._ctx(db, uid, at_hour=20))
-            w = n.warrant.lower()
-            assert "never present the observed window as a claim" in w
-            assert "do not imply they were idle" in w
-            assert "ask once" in w
+            assert "09:00" not in n.draft and "18:00" not in n.draft
+            assert "idle" not in n.draft.lower()
         finally:
             db.close()
 

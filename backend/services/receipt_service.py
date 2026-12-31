@@ -59,9 +59,9 @@ READABLE_FIELDS = ("amount", "date", "merchant", "category", "account")
 # a disclosure at all; repeated on every receipt it would be read by nobody
 # past the third one.
 FIRST_RECEIPT_NOTICE = (
-    "Before I read this, sir — a receipt goes to your AI provider as a "
-    "picture, and a receipt can carry a card number, a name or a signature. "
-    "I keep it beside the record afterwards. I shan't mention it again.")
+    "One thing first: a receipt goes to your AI provider as a picture, and it "
+    "can carry a card number, a name or a signature. I keep the picture beside "
+    "the record. I won't mention this again.")
 
 
 class ReceiptError(ValueError):

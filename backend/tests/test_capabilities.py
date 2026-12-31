@@ -92,7 +92,9 @@ def test_the_prompt_teaches_composition_rather_than_listing_cases():
     assert "NEVER ANNOUNCE A LIMIT YOU HAVE NOT CHECKED" in prompt
     assert "QUANTITY IS NEVER THE OBSTACLE" in prompt
     # And the short, honest list of what really is beyond him.
-    assert "outside bat-board" in prompt
+    assert "{reach}" in prompt
+    assert "outside bat-board" in alfred_agent.REACH_NO_WEB
+    assert "outside bat-board" in alfred_agent.REACH_WEB
 
 
 def test_a_partial_job_is_reported_rather_than_refused():

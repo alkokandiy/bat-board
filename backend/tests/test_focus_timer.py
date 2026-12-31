@@ -135,11 +135,11 @@ def test_cron_autoends_due_timed_session_and_pings(sink):
         db.close()
     sid = _timed_session(uid, started_minutes_ago=26, planned=25, mission_id=mid)
 
-    summary = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary["focus_autoended"] == 1
     assert summary["focus_pings_sent"] == 1
     mine = _mine(sink, uid)
-    assert len(mine) == 1 and "Focus complete" in mine[0] and "Write report" in mine[0]
+    assert len(mine) == 1 and "25 minutes logged" in mine[0] and "Write report" in mine[0]
 
     db = SessionLocal()
     try:
@@ -163,7 +163,7 @@ def test_cron_leaves_unfinished_and_untimed_sessions(sink):
     finally:
         db.close()
 
-    summary = _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    summary = _run(scheduler.run_tick(db=SessionLocal()))
     assert summary["focus_autoended"] == 0
     assert _mine(sink, uid) == []
     db = SessionLocal()

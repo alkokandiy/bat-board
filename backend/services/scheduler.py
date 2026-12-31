@@ -211,6 +211,8 @@ def _reminder_keyboard(reminder) -> dict:
     """
     rows = [[
         {"text": "Done", "callback_data": f"rem:done:{reminder.id}"},
+        {"text": "In an hour", "callback_data": f"rem:snoozed:{reminder.id}"},
+    ], [
         {"text": "Not today", "callback_data": f"rem:skipped:{reminder.id}"},
         {"text": "Stop this", "callback_data": f"rem:stop:{reminder.id}"},
     ]]
@@ -222,7 +224,7 @@ def _reminder_keyboard(reminder) -> dict:
 
 
 async def _fire_briefings(db: Session, user: models.BatAccount, chat_id: str,
-                          local_now: datetime, adapter, summary: dict) -> None:
+                          local_now: datetime, summary: dict) -> None:
     briefs = (
         db.query(models.BatBriefing)
         .filter(models.BatBriefing.owner_id == user.id,
@@ -245,8 +247,9 @@ async def _fire_briefings(db: Session, user: models.BatAccount, chat_id: str,
             continue
 
         try:
-            text = await briefings.build_briefing_text(db, user, b, adapter=adapter)
-            ok = _send(db, user, chat_id, text, origin="briefing")
+            brief = await briefings.build_briefing(db, user, b)
+            ok = _send(db, user, chat_id, brief.text, reply_markup=brief.keyboard,
+                       origin="briefing")
         except Exception as exc:
             ok = False
             log.warning("briefing_build_failed", user_id=user.id, kind=b.kind, error=str(exc))
@@ -375,10 +378,8 @@ def _fire_due_focus(db: Session, now_utc: datetime, summary: dict) -> None:
         chat_id = _chat_id_for(db, owner)
         if not chat_id:
             continue
-        addr = (getattr(owner, "alfred_address", None) or "").strip() or owner.username
         tgt = f" on {target}" if target else ""
-        if _send(db, owner, chat_id,
-                 f"Focus complete, {addr} — {planned} minutes logged{tgt}. Well done.",
+        if _send(db, owner, chat_id, f"Time's up. {planned} minutes logged{tgt}.",
                  origin="focus"):
             summary["focus_pings_sent"] += 1
 
@@ -402,9 +403,9 @@ def _fire_due_focus(db: Session, now_utc: datetime, summary: dict) -> None:
         summary["focus_stale_closed"] += 1
 
 
-async def _fire_nudges(db: Session, user: models.BatAccount, chat_id: str,
-                       local_now: datetime, adapter, summary: dict) -> None:
-    """One proactive check-in, if anything genuinely deserves a word."""
+def _fire_nudges(db: Session, user: models.BatAccount, chat_id: str,
+                 local_now: datetime, summary: dict) -> None:
+    """One thing he noticed, if anything deserves a word."""
     from services import nudges
 
     nudge = nudges.evaluate(db, user, local_now)
@@ -413,21 +414,13 @@ async def _fire_nudges(db: Session, user: models.BatAccount, chat_id: str,
     if not nudges.record(db, user, nudge, local_now):
         return  # another tick claimed it
     try:
-        # His own recent phrasings go in so the new message can avoid them.
-        recent = nudges.recent_texts(db, user, local_now)
-        text = await nudges.compose(user, nudge, adapter=adapter, recent=recent)
-        if text is None:
-            # He considered it and judged it not worth saying. The claim row
-            # STAYS: the occasion is spent, which both honours the decision and
-            # stops him reconsidering the same thing on every tick all day.
-            summary["nudges_declined"] = summary.get("nudges_declined", 0) + 1
-            return
-        ok = _send(db, user, chat_id, text, origin="nudge")
+        ok = _send(db, user, chat_id, nudge.draft, reply_markup=nudge.keyboard,
+                   origin="nudge", about=nudge.about)
     except Exception as exc:
         ok = False
         log.warning("nudge_send_failed", user_id=user.id, kind=nudge.kind, error=str(exc))
     if ok:
-        nudges.remember_text(db, user, nudge.key, text)
+        nudges.remember_text(db, user, nudge.key, nudge.draft)
         summary["nudges_sent"] += 1
     else:
         # Release the claim so a later tick can try again.
@@ -437,31 +430,20 @@ async def _fire_nudges(db: Session, user: models.BatAccount, chat_id: str,
         db.commit()
 
 
-async def run_tick(db: Session, adapter_for=None) -> dict:
+async def run_tick(db: Session) -> dict:
     """Fire every briefing/reminder due right now, for every eligible user,
     and auto-end any timed focus session whose time is up.
 
-    `adapter_for(db, user)` returns that user's LLM adapter or None; it is a
-    parameter so tests can stub provider behaviour. Users without a linked
-    Telegram chat are skipped silently.
+    No model is involved: everything sent unasked is written by code. Users
+    without a linked Telegram chat are skipped silently.
     """
     summary = {"users": 0, "briefings_sent": 0, "briefings_failed": 0,
                "reminders_sent": 0, "reminders_failed": 0, "reminders_suspended": 0,
                "focus_autoended": 0, "focus_pings_sent": 0,
-               "focus_stale_closed": 0, "nudges_sent": 0, "nudges_declined": 0,
-              }
+               "focus_stale_closed": 0, "nudges_sent": 0}
 
     # Timed focus sessions auto-end on their own clock, for everyone.
     _fire_due_focus(db, datetime.now(timezone.utc), summary)
-
-    if adapter_for is None:
-        from services import alfred_agent
-
-        def adapter_for(_db, _user):
-            try:
-                return alfred_agent.resolve_adapter_for_user(_db, _user)
-            except Exception:
-                return None
 
     # Users with an enabled briefing or reminder — plus everyone who can be
     # checked in on proactively (any Telegram-linked account with nudges on).
@@ -485,9 +467,8 @@ async def run_tick(db: Session, adapter_for=None) -> dict:
             continue  # no linked Telegram — nothing to deliver to
         summary["users"] += 1
         local_now = datetime.now(user_tz(user))
-        adapter = adapter_for(db, user)
-        await _fire_briefings(db, user, chat_id, local_now, adapter, summary)
+        await _fire_briefings(db, user, chat_id, local_now, summary)
         _fire_reminders(db, user, chat_id, local_now, summary)
-        await _fire_nudges(db, user, chat_id, local_now, adapter, summary)
+        _fire_nudges(db, user, chat_id, local_now, summary)
 
     return summary

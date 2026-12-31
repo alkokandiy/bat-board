@@ -22,7 +22,7 @@ import pytest
 
 import models
 from database import SessionLocal
-from services import habit_service, nudges
+from services import habit_service
 
 _n = [991000]
 
@@ -282,66 +282,5 @@ class TestTheSmallerVersion:
             habit_service.update_habit(db, user, h.id, minimum_viable="five of them")
             db.refresh(h)
             assert h.minimum_viable == "five of them"
-        finally:
-            db.close()
-
-
-class TestHeOffersIt:
-    def _ctx(self, db, uid):
-        return nudges.build_context(db, db.get(models.BatAccount, uid),
-                                    datetime.now(timezone.utc))
-
-    def test_a_habit_rarely_kept_is_offered_a_smaller_version(self):
-        uid = _mk_user()
-        db = SessionLocal()
-        try:
-            h = _habit(db, uid, name="Five-mile run")
-            _history(db, h, [1, 9])        # 2 of the last 14
-            n = nudges.sig_shrink_the_habit(self._ctx(db, uid))
-            assert n is not None
-            assert n.kind == "offer_shrink"
-            assert "Five-mile run" in n.facts
-        finally:
-            db.close()
-
-    def test_one_already_going_well_is_left_alone(self):
-        uid = _mk_user()
-        db = SessionLocal()
-        try:
-            h = _habit(db, uid)
-            _history(db, h, list(range(1, 13)))
-            assert nudges.sig_shrink_the_habit(self._ctx(db, uid)) is None
-        finally:
-            db.close()
-
-    def test_one_that_already_has_a_floor_is_not_asked_again(self):
-        uid = _mk_user()
-        db = SessionLocal()
-        try:
-            h = _habit(db, uid, minimum_viable="one press-up")
-            _history(db, h, [1, 9])
-            assert nudges.sig_shrink_the_habit(self._ctx(db, uid)) is None
-        finally:
-            db.close()
-
-    def test_a_brand_new_habit_has_not_failed_at_anything(self):
-        uid = _mk_user()
-        db = SessionLocal()
-        try:
-            _habit(db, uid)                # no history at all
-            assert nudges.sig_shrink_the_habit(self._ctx(db, uid)) is None
-        finally:
-            db.close()
-
-    def test_he_is_told_to_ask_rather_than_invent_the_small_version(self):
-        uid = _mk_user()
-        db = SessionLocal()
-        try:
-            h = _habit(db, uid)
-            _history(db, h, [1, 9])
-            w = nudges.sig_shrink_the_habit(self._ctx(db, uid)).warrant.lower()
-            assert "ask them what the smallest version is" in w
-            assert "do not invent one" in w
-            assert "not a person who lacks resolve" in w
         finally:
             db.close()

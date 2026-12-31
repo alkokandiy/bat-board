@@ -4,7 +4,7 @@ Plain importable functions — no FastAPI request/response objects.
 Alfred's tool layer will call these directly later.
 """
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
 from sqlalchemy.orm import Session
@@ -86,6 +86,54 @@ def create_event(
     db.commit()
     db.refresh(event)
     return event
+
+
+# A year of weekly classes. Past that it is a typo in the year, not a course.
+MAX_WEEKLY = 53
+
+
+def create_weekly_events(db: Session, current_user: models.BatAccount, *, title: str,
+                         start_time: datetime, until: str,
+                         end_time: Optional[datetime] = None,
+                         description: Optional[str] = None,
+                         color: Optional[str] = None) -> list:
+    """The same event every seven days, up to and including `until`.
+
+    Plain rows, one per week: each can then be moved or cancelled alone, which
+    is what happens to classes. Stepped on the person's own clock, so a 18:00
+    class stays at 18:00 when the clocks change.
+    """
+    from services.timezones import user_tz
+
+    ensure_time_order(start_time, end_time)
+    try:
+        last = date.fromisoformat(str(until).strip()[:10])
+    except ValueError:
+        raise ValueError("repeat_weekly_until must be a date, YYYY-MM-DD.")
+    tz = user_tz(current_user)
+
+    def local(dt):
+        return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(tz)
+
+    first = local(start_time)
+    length = (_naive_utc(end_time) - _naive_utc(start_time)) if end_time else None
+    if last < first.date():
+        raise ValueError("The last day is before the first event.")
+    if (last - first.date()).days // 7 + 1 > MAX_WEEKLY:
+        raise ValueError(f"That is more than {MAX_WEEKLY} weeks. Check the end date.")
+
+    made, day = [], first.date()
+    while day <= last:
+        at = datetime.combine(day, first.time(), tzinfo=tz).astimezone(timezone.utc)
+        event = models.CalendarEvent(
+            title=title, description=description, color=color, start_time=at,
+            end_time=at + length if length is not None else None,
+            owner_id=current_user.id)
+        db.add(event)
+        made.append(event)
+        day += timedelta(days=7)
+    db.commit()
+    return made
 
 
 def update_event(

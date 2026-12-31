@@ -26,7 +26,7 @@ def _run(coro):
 
 
 def _tick():
-    return _run(scheduler.run_tick(db=SessionLocal(), adapter_for=lambda d, u: None))
+    return _run(scheduler.run_tick(db=SessionLocal()))
 
 
 @pytest.fixture
@@ -82,8 +82,8 @@ def test_it_goes_out_with_something_to_press(sink):
     _tick()
     mine = [m for m in sink if "medicine" in m["text"]]
     assert mine, "the reminder did not fire at all"
-    buttons = mine[0]["markup"]["inline_keyboard"][0]
-    assert [b["text"] for b in buttons] == ["Done", "Not today", "Stop this"]
+    buttons = [b for row in mine[0]["markup"]["inline_keyboard"] for b in row]
+    assert [b["text"] for b in buttons] == ["Done", "In an hour", "Not today", "Stop this"]
     assert all(b["callback_data"].startswith("rem:") for b in buttons)
 
 
@@ -96,7 +96,7 @@ def _reminders_in(sink):
     — which is the whole point of retiring it out loud rather than silently.
     """
     return [m for m in sink
-            if "rem:" in str(m.get("markup") or "")]
+            if "rem:done" in str(m.get("markup") or "")]
 
 
 def test_a_run_of_silence_retires_it(sink):

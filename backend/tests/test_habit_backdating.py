@@ -404,10 +404,15 @@ class TestWhatTheMonthViewSaysIsEditable:
     """The month view decides this, because the browser cannot: the device's
     local date is not the day the person's habits run on."""
 
-    def _days(self, db, uid, habit):
+    def _days(self, db, uid, habit, month=None):
         user = db.get(models.BatAccount, uid)
         return {d["date"]: d
-                for d in habit_service.history(db, user, habit.id)["days"]}
+                for d in habit_service.history(db, user, habit.id, month)["days"]}
+
+    def _days_with_tomorrow(self, db, uid, habit):
+        """Tomorrow's month: this one, except on the last day of it."""
+        return self._days(db, uid, habit,
+                          f"{_today() + timedelta(days=1):%Y-%m}")
 
     def test_today_is_its_own_state_and_can_be_tapped(self):
         """The 14th of December. Today was filed with next Thursday under
@@ -477,7 +482,7 @@ class TestWhatTheMonthViewSaysIsEditable:
         db = SessionLocal()
         try:
             h = _habit(db, uid)
-            days = self._days(db, uid, h)
+            days = self._days_with_tomorrow(db, uid, h)
             later = [d for d in days.values()
                      if d["date"] > _today().isoformat()]
             assert later, "the month needs a future day in it"
@@ -510,7 +515,7 @@ class TestWhatTheMonthViewSaysIsEditable:
         db = SessionLocal()
         try:
             h = _habit(db, uid)
-            days = self._days(db, uid, h)
+            days = self._days_with_tomorrow(db, uid, h)
             later = [d for d in days.values()
                      if d["date"] > _today().isoformat()]
             assert later, "the month needs a future day in it"

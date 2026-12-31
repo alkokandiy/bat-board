@@ -375,6 +375,11 @@ export const api = {
   resetAlfred: (eraseMemory) => request('/alfred/reset', { method: 'POST', body: { erase_memory: !!eraseMemory } }),
 
   // Alfred provider (BYOK — key never returned by any of these)
+  // How far he may go by himself, and what he did.
+  getAlfredSettings: () => request('/alfred/settings'),
+  updateAlfredSettings: (body) => request('/alfred/settings', { method: 'PUT', body }),
+  getAlfredActions: () => request('/alfred/actions'),
+  undoAlfredAction: (id) => request(`/alfred/actions/${id}/undo`, { method: 'POST' }),
   getAlfredProvider: () => request('/alfred/provider'),
   testAlfredProvider: (provider, model_name, api_key) => request('/alfred/provider/test', { method: 'POST', body: { provider, model_name, api_key } }),
   saveAlfredProvider: (provider, model_name, api_key) => request('/alfred/provider', { method: 'POST', body: { provider, model_name, api_key } }),

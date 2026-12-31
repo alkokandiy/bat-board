@@ -70,8 +70,9 @@ document you had open. Its content is at the end of this file under
 | 55 | The first ten minutes — a new board that teaches itself | done (2026-12-25) |
 | 56 | Money from the line — "3000+5000 lunch cash" | open |
 | 57 | Money you can read at a glance — a picture on everything | done (2026-12-25) |
+| 58 | Alfred worth reading — short, true, and able to act | done (2026-12-31) |
 
-**43 done, 3 open, 4 parked, 9 dropped.** 45 onward is the
+**44 done, 3 open, 4 parked, 9 dropped.** 45 onward is the
 master plan of 2026-12-25, at the end of the numbered phases.
 
 ---
@@ -2079,3 +2080,32 @@ with the title guard, like every other delete.
 Migration 044, additive and reversible. Cover pictures reuse the attachment
 store; a material whose cover fails to upload is still a material, because the
 record must never depend on a bucket being configured.
+
+---
+
+## 58 — Alfred worth reading *(done, 2026-12-31)*
+
+He had become noise. The reasons are in `reports/Making Alfred worth reading.md`;
+the short version is that he wrote too much, decided too little, and could say
+something was done when it was not.
+
+- **Unasked messages are written by code.** The brief names what is late and
+  due, numbered, with a button for each. Three headlines at most. One check-in a
+  day, only for something the brief did not already cover.
+- **Buttons instead of questions.** Done, tomorrow, drop, tick, Yes/Keep on a
+  delete, "In an hour" on a reminder, "Try again" when the provider was down.
+  Whatever a tap changed, the same button undoes.
+- **He may act alone, if told to.** `alfred_acts`, off by default: up to two
+  small late missions a day, always told, always undoable. Migration 045.
+- **He sees the board before he answers** (`alfred_snapshot`), counted by code.
+- **A claim is checked against what ran** (`alfred_reply`). Saying "done" with no
+  change behind it goes back to him once.
+- **Bigger jobs fit.** 60 changes a turn instead of 8, and what did not fit is
+  said. A weekly event covers every week up to its end date.
+- **Instructions cut by about half**, with a test on the size.
+- **Web search** where the person's own Gemini key allows it. It is a separate
+  request that carries only the query. A key without it is tried once and then
+  left alone for six hours.
+
+Not done: search for the other providers, and undo for things he created (that
+is the delete button's job).

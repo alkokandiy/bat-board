@@ -8,6 +8,7 @@ never waits on (or retries) slow model calls.
 
 import asyncio
 import re
+from datetime import datetime, timezone
 from typing import Optional
 import secrets as secrets_lib
 
@@ -27,9 +28,11 @@ from dependencies import (
     get_db,
     get_user_by_telegram_chat_id,
 )
-from services import (alfred_agent, alfred_context, alfred_memory_reviewer, focus_service,
+from services import (alfred_actions, alfred_agent, alfred_buttons, alfred_context,
+                      alfred_memory_reviewer, autopilot, briefings, focus_service,
                       provider_config_service, reminder_feedback, setup_wizard,
                       telegram_service)
+from services.timezones import local_date, local_today, user_tz
 
 logger = structlog.get_logger()
 
@@ -49,12 +52,11 @@ LINK_SUCCESS_REPLY = (
     "Linked ✓ — this Telegram account is now connected to your bat-board account."
 )
 WELCOME_REPLY = (
-    "Good day. I'm Alfred — your companion for bat-board, the operations room for "
-    "your days. You can simply speak to me here: set missions and habits, start a "
-    "focus timer, ask what's on today — by text, a voice note, or a photo. "
-    "What shall we begin with?\n\n"
-    "(Your account is ready — everything works right here in Telegram. A web "
-    "dashboard with charts is optional and can be set up later.)"
+    "Hi, I'm Alfred. I look after your tasks, habits, focus time, notes and "
+    "reminders in bat-board.\n\n"
+    "Just talk to me, by text, voice note or photo. For example: \"remind me to "
+    "call the bank tomorrow at 10\", or \"what do I have today?\"\n\n"
+    "Your account is ready. What's one thing you need to do this week?"
 )
 SIGNUP_FAILED_REPLY = (
     "I couldn't open an account just now — do try again in a moment."
@@ -244,6 +246,15 @@ async def process_telegram_update(payload: dict, background_tasks) -> None:
                                 if pending else "Nothing was pending.")
                 return
 
+            if text == "/today":
+                # No model involved, so it answers with no key and no quota.
+                brief = briefings.day_brief(db, user)
+                if brief.keyboard:
+                    _reply_markup(chat_id, brief.text, brief.keyboard)
+                else:
+                    _reply(chat_id, brief.text)
+                return
+
             if text == "/new":
                 session = alfred_agent.create_session(db, user, "New conversation")
                 alfred_agent.set_active_session(db, user, session.id)
@@ -356,14 +367,16 @@ async def process_telegram_update(payload: dict, background_tasks) -> None:
         except alfred_agent.TurnBusyError:
             _reply(chat_id, alfred_agent.STILL_WORKING_REPLY)
             return
-        sent_id = _reply(chat_id, reply)
+        # Not offered on a quoted reply: what it pointed at is not stored, and
+        # "tomorrow" on its own would be tried again meaning something else.
+        sent_id = _send_answer(db, user, chat_id, reply, can_retry=quoted is None)
         # Without this, replying to something Alfred said in conversation
         # resolves to nothing — only his scheduled messages would be known.
         alfred_context.attach_reply_id(db, user, reply, sent_id)
         _deliver_media(chat_id, media)
         # Memory review runs after the reply is already sent — never on
         # quota/setup short-circuits, which need no review and no extra spend.
-        if reply not in alfred_agent.NO_REVIEW_REPLIES:
+        if alfred_agent.worth_reviewing(reply):
             alfred_memory_reviewer.schedule_memory_review(background_tasks, user.id, text, reply)
     except Exception as exc:
         logger.error("telegram_process_failed", error_type=type(exc).__name__, error=str(exc))
@@ -446,10 +459,10 @@ async def _handle_photo(db: Session, user, chat_id: str, image: dict, message: d
         images=[{"data": data, "mime_type": mime}], store_text=store_text, media_sink=media,
         user_message_id=message.get("message_id"),
     )
-    sent_id = _reply(chat_id, reply)
+    sent_id = _send_answer(db, user, chat_id, reply)
     alfred_context.attach_reply_id(db, user, reply, sent_id)
     _deliver_media(chat_id, media)
-    if reply not in alfred_agent.NO_REVIEW_REPLIES:
+    if alfred_agent.worth_reviewing(reply):
         alfred_memory_reviewer.schedule_memory_review(background_tasks, user.id, store_text, reply)
 
 
@@ -513,10 +526,10 @@ async def _handle_voice(db: Session, user, chat_id: str, voice: dict, background
     reply = await alfred_agent.run_turn(
         db, user, asked, session_id=session_id, media_sink=media,
         store_text=transcript, user_message_id=(message or {}).get("message_id"))
-    sent_id = _reply(chat_id, reply)
+    sent_id = _send_answer(db, user, chat_id, reply)
     alfred_context.attach_reply_id(db, user, reply, sent_id)
     _deliver_media(chat_id, media)
-    if reply not in alfred_agent.NO_REVIEW_REPLIES:
+    if alfred_agent.worth_reviewing(reply):
         alfred_memory_reviewer.schedule_memory_review(background_tasks, user.id, transcript, reply)
 
 
@@ -592,6 +605,18 @@ def _handle_reminder_callback(db: Session, callback: dict) -> None:
         .first()
     )
 
+    if action == "resume":
+        if reminder is None:
+            _answer("That reminder is gone already.")
+            return
+        reminder.enabled = True
+        reminder.suspended_at = None
+        reminder.consecutive_ignored = 0
+        db.commit()
+        _note("Restarted", reminder)
+        _answer("It is back on.")
+        return
+
     if action == "focus":
         # Only offered where the reminder points at something, so there is
         # always a real target to attach the session to.
@@ -635,12 +660,217 @@ def _handle_reminder_callback(db: Session, callback: dict) -> None:
         except Exception:
             pass          # the outcome is already recorded; never lose that
 
-    _answer("Noted." if action == "done" else "Noted — not today.")
+    if action == "snoozed" and reminder is not None:
+        at = reminder_feedback.snooze(db, user, reminder)
+        _answer(f"I'll remind you again at {at:%H:%M}.")
+        return
+
+    _answer("Noted." if action == "done" else "Noted, not today.")
+
+
+SORTED_NOTE = ("From now on I will sort small late things each morning and tell you what "
+               "I moved. High and critical ones I leave alone. You can turn this off in "
+               "Profile, or just tell me to stop.")
+
+
+def _with_row(keyboard: dict, data: str, new_row: Optional[list]) -> tuple:
+    """(the row holding `data`, the keyboard with that row swapped)."""
+    rows = list((keyboard or {}).get("inline_keyboard") or [])
+    for i, row in enumerate(rows):
+        if any(b.get("callback_data") == data for b in row):
+            return row, {"inline_keyboard": rows[:i] + ([new_row] if new_row else [])
+                         + rows[i + 1:]}
+    return None, {"inline_keyboard": rows}
+
+
+def _message_day(message: dict, user):
+    """The person's local day this message was sent on."""
+    sent = message.get("date")
+    if not sent:
+        return local_today(user)
+    return local_date(datetime.fromtimestamp(int(sent), timezone.utc), user_tz(user))
+
+
+def _handle_action_callback(db: Session, callback: dict) -> None:
+    """A tap that does something: act:<verb>:<id>, undo:<id>, srt:<go|always>.
+
+    The spinner is always answered, and the tapped row becomes its own undo.
+    """
+    data = callback.get("data", "")
+    user = _callback_user(db, callback)
+    token = get_settings().telegram_bot_token
+    message = callback.get("message") or {}
+    chat_id = str((message.get("chat") or {}).get("id") or "")
+    if user is None or not token:
+        return
+    keyboard = message.get("reply_markup") or {}
+    said, swapped = "", None
+    try:
+        kind, _, rest = data.partition(":")
+        if kind == "act":
+            verb, _, ident = rest.partition(":")
+            day = _message_day(message, user)
+            row, _ = _with_row(keyboard, data, None)
+            if verb in alfred_actions.HABIT_VERBS \
+                    and (local_today(user) - day).days > 1:
+                said = "That message is a few days old. Log it from the habit's calendar."
+            else:
+                action, said = alfred_actions.perform(
+                    db, user, verb, int(ident), keyboard_row=row, on=day)
+                if action is not None:
+                    # In the conversation too, or he raises it again an hour on.
+                    alfred_context.record_action(
+                        db, user, f"[{alfred_actions.describe(action, local_today(user))}]",
+                        about=(action.target_kind, action.target_id))
+                    swapped = _with_row(keyboard, data, [alfred_buttons.undo(
+                        action.id, alfred_buttons.undo_label(action.label))])[1]
+        elif kind == "undo":
+            before = alfred_actions.keyboard_row(db, user, int(rest))
+            out = alfred_actions.undo(db, user, int(rest))
+            if out["undone"]:
+                said = "Undone."
+                if out["left_alone"]:
+                    said = "Undone, except what you changed since."
+                swapped = _with_row(keyboard, data, before)[1]
+            else:
+                said = ("You changed that since, so I left it." if out["left_alone"]
+                        else "Nothing left to undo there.")
+        elif data == alfred_buttons.SORT:
+            rows = autopilot.sort_late(db, user, local_today(user), origin="button")
+            swapped = _with_row(keyboard, data, None)[1]
+            said = "Sorted." if rows else "Nothing small is late."
+            if rows and chat_id:
+                today = local_today(user)
+                _reply_markup(chat_id, "\n".join(
+                    f"{alfred_actions.describe(r, today)}." for r in rows),
+                    alfred_buttons.keyboard([[alfred_buttons.undo(rows[0].id)],
+                                             [alfred_buttons.button("Always do this",
+                                                                    alfred_buttons.ALWAYS)]]))
+        elif data == alfred_buttons.ALWAYS:
+            user.alfred_acts = True
+            db.commit()
+            swapped = _with_row(keyboard, data, None)[1]
+            said = "Got it."
+            if chat_id:
+                _reply(chat_id, SORTED_NOTE)
+    except ValueError as exc:
+        # A rule refused it. The rule's own words say why.
+        db.rollback()
+        said = str(exc)[:190]
+    except Exception as exc:
+        db.rollback()
+        logger.error("telegram_action_failed", error_type=type(exc).__name__, error=str(exc))
+        said = "That did not work. Nothing was changed."
+    finally:
+        if callback.get("id"):
+            telegram_service.answer_callback_query(token, callback["id"], said)
+    if swapped is not None and chat_id and message.get("message_id"):
+        telegram_service.edit_keyboard(token, chat_id, message["message_id"], swapped)
+
+
+def _send_answer(db: Session, user, chat_id: str, reply: str, *,
+                 can_retry: bool = False) -> Optional[int]:
+    """Alfred's reply, with buttons where the next step is one of two taps."""
+    keyboard, shown = None, reply
+    row = alfred_agent.waiting_confirmation(db, user, reply)
+    if row is not None:
+        token = alfred_agent.confirm_token(row)
+        receipt = not (row.action_type or "").startswith("delete_")
+        # Typing YES still works. It just need not be asked for.
+        shown = reply.replace(alfred_agent.ASK_TYPED, "").rstrip()
+        keyboard = alfred_buttons.keyboard([[
+            alfred_buttons.button("Yes, save it" if receipt else "Yes, delete",
+                                  f"cfm:yes:{token}"),
+            alfred_buttons.button("No" if receipt else "Keep", f"cfm:no:{token}")]])
+    elif can_retry and alfred_agent.turn_failed(reply):
+        asked = alfred_agent.last_request(db, user)
+        if asked is not None:
+            keyboard = alfred_buttons.keyboard(
+                [[alfred_buttons.button("Try again", f"try:{asked.id}")]])
+    if keyboard is None:
+        return _reply(chat_id, reply)
+    return _reply_markup(chat_id, shown, keyboard)
+
+
+def _tapped_by(db: Session, callback: dict) -> tuple:
+    """(user, token, chat id, message id) of a tap, or a None user."""
+    message = callback.get("message") or {}
+    return (_callback_user(db, callback), get_settings().telegram_bot_token,
+            str((message.get("chat") or {}).get("id") or ""), message.get("message_id"))
+
+
+async def _handle_confirm_callback(db: Session, callback: dict) -> None:
+    """Yes or Keep, on the one confirmation this message asked for."""
+    user, token, chat_id, message_id = _tapped_by(db, callback)
+    if user is None or not token:
+        return
+    _, answer, ident = callback.get("data", "").split(":", 2)
+    try:
+        # In the turn's own slot: two quick taps must not save one receipt twice.
+        async with alfred_agent.turn_lock(db, user):
+            waiting, said = alfred_agent.answer_by_button(db, user, ident, answer == "yes")
+    except alfred_agent.TurnBusyError:
+        waiting, said = False, alfred_agent.STILL_WORKING_REPLY
+    except Exception as exc:
+        db.rollback()
+        logger.error("telegram_confirm_failed", error_type=type(exc).__name__, error=str(exc))
+        waiting, said = False, "That did not work. Nothing was changed."
+    if callback.get("id"):
+        telegram_service.answer_callback_query(token, callback["id"], "")
+    if chat_id and message_id:
+        telegram_service.edit_keyboard(token, chat_id, message_id, None)
+    if chat_id:
+        _reply(chat_id, said)
+    if waiting:
+        alfred_context.record_action(db, user, f"[{said}]")
+
+
+async def _handle_retry_callback(db: Session, callback: dict) -> None:
+    """Send the same request again, so nobody has to type it twice."""
+    user, token, chat_id, message_id = _tapped_by(db, callback)
+    if user is None or not token or not chat_id:
+        return
+    try:
+        asked = alfred_agent.request_by_id(db, user, int(callback["data"].split(":", 1)[1]))
+    except ValueError:
+        asked = None
+    if callback.get("id"):
+        telegram_service.answer_callback_query(
+            token, callback["id"], "" if asked else "Send that one again.")
+    # Before the work, not after: a second tap must not do it twice.
+    if message_id:
+        telegram_service.edit_keyboard(token, chat_id, message_id, None)
+    if asked is None:
+        return
+    text, session_id, media = asked.content, asked.session_id, []
+    try:
+        async with alfred_agent.turn_lock(db, user):
+            async with _typing(chat_id):
+                reply = await alfred_agent.run_turn(
+                    db, user, text, session_id=session_id, media_sink=media)
+    except alfred_agent.TurnBusyError:
+        _reply(chat_id, alfred_agent.STILL_WORKING_REPLY)
+        return
+    sent_id = _send_answer(db, user, chat_id, reply, can_retry=True)
+    alfred_context.attach_reply_id(db, user, reply, sent_id)
+    _deliver_media(chat_id, media)
 
 
 async def _handle_callback_query(db: Session, callback: dict) -> None:
     """Handle inline keyboard callbacks (reminders, wizard steps, session switch)."""
     data = callback.get("data", "")
+
+    if data.startswith(("act:", "undo:", "srt:")):
+        _handle_action_callback(db, callback)
+        return
+
+    if data.startswith("cfm:"):
+        await _handle_confirm_callback(db, callback)
+        return
+
+    if data.startswith("try:"):
+        await _handle_retry_callback(db, callback)
+        return
 
     if data.startswith("rem:"):
         _handle_reminder_callback(db, callback)
@@ -704,8 +934,9 @@ async def _handle_callback_query(db: Session, callback: dict) -> None:
 
 # Everything you can type at Alfred. Anything that is not one of these is
 # simply talked to him in plain language, which is the point of him.
-HELP_TEXT = """Commands, sir.
+HELP_TEXT = """Just talk to me. Tell me what to add, move, finish or look up, several things at once if you like. A voice note or a photo works too.
 
+/today — what is late, due and left today
 /help — this list
 /new — start a fresh conversation (Alfred keeps the old one)
 /chats — list recent conversations and switch between them
@@ -713,9 +944,7 @@ HELP_TEXT = """Commands, sir.
 /rename <title> — rename the current conversation
 /setkey — set up your AI provider, guided
 /setkey <provider> <model> <key> — set it in one line
-/cancel — call off anything awaiting your confirmation
-
-Everything else, just say it. He has the run of the board: missions, habits, focus sessions, notes, the calendar, countdowns, reminders and briefings. Ask for several things at once and he will do them at once."""
+/cancel — call off anything awaiting your confirmation"""
 
 
 # Telegram clears the typing indicator after ~5s, so it is refreshed while a
@@ -770,9 +999,10 @@ def _reply(chat_id: str, text: str) -> Optional[int]:
             settings.telegram_bot_token, chat_id, text))
 
 
-def _reply_markup(chat_id: str, text: str, reply_markup: dict) -> None:
+def _reply_markup(chat_id: str, text: str, reply_markup: dict) -> Optional[int]:
     settings = get_settings()
     if not settings.telegram_bot_token:
         logger.error("telegram_not_configured", hint="Set TELEGRAM_BOT_TOKEN in Railway.")
-        return
-    telegram_service.send_telegram_message(settings.telegram_bot_token, chat_id, text, reply_markup=reply_markup)
+        return None
+    return telegram_service.message_id_of(telegram_service.send_telegram_message(
+        settings.telegram_bot_token, chat_id, text, reply_markup=reply_markup))

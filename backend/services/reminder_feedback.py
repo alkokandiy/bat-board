@@ -12,7 +12,7 @@ count the silence, and say when a reminder has stopped working. What to *do*
 about that belongs to the scheduler and to Alfred.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from sqlalchemy.orm import Session
@@ -97,6 +97,29 @@ def record_outcome(db: Session, current_user: models.BatAccount,
     db.commit()
     db.refresh(row)
     return row
+
+
+SNOOZE = timedelta(hours=1)
+
+
+def snooze(db: Session, current_user: models.BatAccount, reminder) -> datetime:
+    """Say it once more in an hour, and leave its own schedule alone.
+
+    A separate one-off, because moving the reminder itself would change every
+    later day as well. Returns the local time it will arrive.
+    """
+    from services import briefing_service
+
+    at = datetime.now(user_tz(current_user)) + SNOOZE
+    when = {"send_time": at.strftime("%H:%M"), "run_date": at.date().isoformat()}
+    if (db.query(models.BatReminder)
+            .filter_by(owner_id=current_user.id, message=reminder.message,
+                       recurrence="once", **when).first()) is None:   # a double tap
+        link = link_of(reminder)
+        briefing_service.create_reminder(
+            db, current_user, message=reminder.message, recurrence="once", **when,
+            **({f"{link[0]}_id": link[1]} if link else {}))
+    return at
 
 
 def check_in_linked_habit(db: Session, current_user: models.BatAccount,

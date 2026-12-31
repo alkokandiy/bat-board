@@ -102,14 +102,18 @@ def test_list_missions_returns_everything():
     assert len(res["missions"]) == 7
 
 
-def test_summary_is_varied_and_informative():
+def test_the_summary_counts_what_ran_and_nothing_else():
     # informative counts
     s = alfred_agent._summarize_turn([("create_missions", {"created_count": 6, "skipped_duplicates": ["a", "b"]})])
     assert "added 6" in s and "skipped 2" in s
-    # opener comes from the varied set
-    assert any(s.startswith(o) for o in alfred_agent._DONE_OPENERS)
-    # empty turn keeps the gentle default
-    assert alfred_agent._summarize_turn([]) == "Done — anything else?"
+    # Nothing ran, so nothing is "done".
+    assert "done" not in alfred_agent._summarize_turn([]).lower()
+    # A call that failed is not counted as a success.
+    mixed = alfred_agent._summarize_turn(
+        [("update_mission", {}), ("update_mission", {"error": "Mission not found"})])
+    assert "updated 1" in mixed and "1 did not work" in mixed
+    # What did not fit is said out loud.
+    assert "23 more to go" in alfred_agent._summarize_turn([("update_mission", {})], 23)
     # mixed
     s2 = alfred_agent._summarize_turn([
         ("complete_mission", {}), ("check_in_habit", {}), ("update_note", {}),
